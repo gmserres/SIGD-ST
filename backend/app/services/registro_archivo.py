@@ -6,10 +6,15 @@ from app.repositories.registrar_archivo_persistence import (
     RegistrarArchivoPersistence,
 )
 from app.schemas.expediente import ExpedienteRead
+from app.core.actor_context import obtener_actor_actual
 
-
-USUARIO_REGISTRO_ARCHIVO = "Secretario Técnico"
+USUARIO_REGISTRO_ARCHIVO = "sistema"  # compatibilidad de importación; API autenticada usa el actor de la petición.
 USUARIO_REGISTRO_ARCHIVO_F6D3 = "sistema"
+
+
+def _usuario_responsable() -> str:
+    actor = obtener_actor_actual()
+    return getattr(actor, "nombre", None) or USUARIO_REGISTRO_ARCHIVO
 
 
 class FechaArchivoFuturaError(ValueError):
@@ -39,7 +44,7 @@ class RegistroArchivoService:
         actualizado = self._persistence.registrar(
             expediente_id,
             fecha_archivo,
-            USUARIO_REGISTRO_ARCHIVO,
+            _usuario_responsable(),
         )
         return ExpedienteRead(**asdict(actualizado))
 
@@ -53,6 +58,6 @@ class RegistroArchivoService:
         actualizado = self._persistence.registrar_finalizado(
             expediente_id,
             fecha_archivo,
-            USUARIO_REGISTRO_ARCHIVO_F6D3,
+            _usuario_responsable(),
         )
         return ExpedienteRead(**asdict(actualizado))

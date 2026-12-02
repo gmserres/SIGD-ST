@@ -251,6 +251,123 @@ class HabilitacionProveedorOPServiceTest(unittest.TestCase):
                 )
         self.proveedores.obtener_por_cuit.assert_not_called()
 
+    def test_fc_manual_habilita_por_contratacion_sin_solicitud(self) -> None:
+        self.expedientes.obtener.return_value = SimpleNamespace(
+            solicitud_intervencion_id=None, tipo_tramite="FONDO_COMPENSADOR"
+        )
+        self.documentos.obtener_por_id.return_value = SimpleNamespace(
+            id="DOC-1", expediente_id="EXP-1", tipo="OP",
+            contratacion_id="CTR-A", estado_op="VIGENTE",
+            numero_op="OP 990003/2026", cuit_op="30718078063",
+        )
+        self.controles.obtener_ultimo_por_documento.return_value = SimpleNamespace(
+            id_control="CTRL-A", expediente_id="EXP-1", documento_op_id="DOC-1",
+            contratacion_id="CTR-A", estado=EstadoControlProveedorOP.COINCIDE,
+            cuit_detectado="30718078063", razon_social_detectada="Proveedor FC",
+        )
+        contrataciones = MagicMock()
+        contrataciones.proveedor_contratacion_op.return_value = SimpleNamespace(
+            contratacion_id="CTR-A", estado_contratacion="VIGENTE",
+            proveedor_activo=True, proveedor_id="PROV-FC",
+            proveedor_cuit="30718078063", proveedor_razon_social="Proveedor FC",
+        )
+        servicio = EvaluarHabilitacionProveedorOPService(
+            self.expedientes, self.documentos, self.selecciones,
+            self.controles, self.proveedores,
+            contrataciones_service=contrataciones,
+        )
+        resultado = servicio.evaluar("EXP-1", "DOC-1")
+        self.assertEqual(resultado.estado, EstadoHabilitacionProveedorOP.HABILITADO)
+        self.assertIsNone(resultado.solicitud_intervencion_id)
+        self.assertEqual(resultado.contratacion_id, "CTR-A")
+        self.assertEqual(resultado.proveedor_definitivo_id, "PROV-FC")
+        self.selecciones.obtener_vigente_por_expediente.assert_not_called()
+
+    def test_fc_solicitud_y_multi_contratacion_se_evalua_por_op(self) -> None:
+        self.expedientes.obtener.return_value = SimpleNamespace(
+            solicitud_intervencion_id="SOL-1", tipo_tramite="FONDO_COMPENSADOR"
+        )
+        contratos = {
+            "CTR-A": ("30718078063", "Proveedor A"),
+            "CTR-B": ("30777777005", "Proveedor B"),
+        }
+        contrataciones = MagicMock()
+        contrataciones.proveedor_contratacion_op.side_effect = lambda _, cid: SimpleNamespace(
+            contratacion_id=cid, estado_contratacion="VIGENTE", proveedor_activo=True,
+            proveedor_id=f"PROV-{cid[-1]}", proveedor_cuit=contratos[cid][0],
+            proveedor_razon_social=contratos[cid][1],
+        )
+        servicio = EvaluarHabilitacionProveedorOPService(
+            self.expedientes, self.documentos, self.selecciones,
+            self.controles, self.proveedores,
+            contrataciones_service=contrataciones,
+        )
+        for doc_id, contract_id in (("DOC-A", "CTR-A"), ("DOC-B", "CTR-B")):
+            with self.subTest(doc_id=doc_id):
+                self.documentos.obtener_por_id.return_value = SimpleNamespace(
+                    id=doc_id, expediente_id="EXP-1", tipo="OP",
+                    contratacion_id=contract_id, estado_op="VIGENTE",
+                    numero_op=f"OP {doc_id}", cuit_op=contratos[contract_id][0],
+                )
+                self.controles.obtener_ultimo_por_documento.return_value = SimpleNamespace(
+                    id_control=f"CTRL-{doc_id}", expediente_id="EXP-1",
+                    documento_op_id=doc_id, contratacion_id=contract_id,
+                    estado=EstadoControlProveedorOP.COINCIDE,
+                    cuit_detectado=contratos[contract_id][0],
+                    razon_social_detectada=contratos[contract_id][1],
+                )
+                resultado = servicio.evaluar("EXP-1", doc_id)
+                self.assertEqual(resultado.estado, EstadoHabilitacionProveedorOP.HABILITADO)
+                self.assertEqual(resultado.contratacion_id, contract_id)
+        self.selecciones.obtener_vigente_por_expediente.assert_not_called()
+
+    def test_fc_manual_cuit_distinto_requiere_regularizar_op(self) -> None:
+        self.expedientes.obtener.return_value = SimpleNamespace(
+            solicitud_intervencion_id=None, tipo_tramite="FONDO_COMPENSADOR"
+        )
+        self.documentos.obtener_por_id.return_value = SimpleNamespace(
+            id="DOC-1", expediente_id="EXP-1", tipo="OP",
+            contratacion_id="CTR-A", estado_op="VIGENTE",
+            numero_op="OP 990001/2026", cuit_op="30777777005",
+        )
+        self.controles.obtener_ultimo_por_documento.return_value = SimpleNamespace(
+            id_control="CTRL-A", expediente_id="EXP-1", documento_op_id="DOC-1",
+            contratacion_id="CTR-A", estado=EstadoControlProveedorOP.CUIT_DIFERENTE,
+            cuit_detectado="30777777005", razon_social_detectada="Proveedor incorrecto",
+        )
+        contrataciones = MagicMock()
+        contrataciones.proveedor_contratacion_op.return_value = SimpleNamespace(
+            contratacion_id="CTR-A", estado_contratacion="VIGENTE",
+            proveedor_activo=True, proveedor_id="PROV-A",
+            proveedor_cuit="30718078063", proveedor_razon_social="Proveedor contratado",
+        )
+        servicio = EvaluarHabilitacionProveedorOPService(
+            self.expedientes, self.documentos, self.selecciones,
+            self.controles, self.proveedores,
+            contrataciones_service=contrataciones,
+        )
+        resultado = servicio.evaluar("EXP-1", "DOC-1")
+        self.assertEqual(resultado.estado, EstadoHabilitacionProveedorOP.REQUIERE_REGULARIZACION_OP)
+        self.assertIn("permanece bloqueada", resultado.mensaje)
+        self.proveedores.obtener_por_cuit.assert_not_called()
+
+    def test_fc_op_invalidada_no_es_habilitable(self) -> None:
+        self.expedientes.obtener.return_value = SimpleNamespace(
+            solicitud_intervencion_id=None, tipo_tramite="FONDO_COMPENSADOR"
+        )
+        self.documentos.obtener_por_id.return_value = SimpleNamespace(
+            id="DOC-1", expediente_id="EXP-1", tipo="OP",
+            contratacion_id="CTR-A", estado_op="INVALIDADA",
+        )
+        servicio = EvaluarHabilitacionProveedorOPService(
+            self.expedientes, self.documentos, self.selecciones,
+            self.controles, self.proveedores,
+            contrataciones_service=MagicMock(),
+        )
+        resultado = servicio.evaluar("EXP-1", "DOC-1")
+        self.assertEqual(resultado.estado, EstadoHabilitacionProveedorOP.OP_INVALIDADA)
+        self.controles.obtener_ultimo_por_documento.assert_not_called()
+
     def test_evaluacion_es_determinista_y_no_modifica_fuentes(self) -> None:
         seleccion_antes = deepcopy(self.seleccion)
         control = self.controles.obtener_ultimo_por_documento.return_value

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -138,6 +138,8 @@ class TimelineExpedienteTest(TestCase):
         )
 
         eventos = self._servicio(fuentes).obtener("EXP-A")
+        creado = next(evento for evento in eventos if evento.tipo == "EXPEDIENTE_CREADO")
+        self.assertEqual(creado.fecha_hora.utcoffset(), timedelta(hours=-3))
 
         tipos = [evento.tipo for evento in eventos]
         self.assertIn("CHECKLIST_FISICO_REGISTRADO", tipos)

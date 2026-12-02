@@ -1,6 +1,8 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.estados import EstadoExpediente
@@ -13,6 +15,7 @@ from app.infrastructure.database.mappers.expediente_mapper import a_dominio
 from app.infrastructure.database.models.disposicion_model import DisposicionModel
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.repositories.finalizacion_expediente_persistence import (
     FechaCierreAnteriorAFormalizacionError,
     FechaDesistimientoAnteriorACreacionError,
@@ -143,6 +146,7 @@ class PostgresFinalizacionExpedientePersistence:
             .where(
                 DocumentoModel.expediente_id == expediente_id,
                 DocumentoModel.tipo == "OP",
+                DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
             )
             .order_by(DocumentoModel.secuencia)
         ).all())
@@ -151,6 +155,16 @@ class PostgresFinalizacionExpedientePersistence:
         self, session: Session, expediente: ExpedienteModel
     ) -> HabilitacionCierreRead:
         ops = self._ops(session, expediente.id)
+        contratos = list(session.scalars(select(ContratacionModel).where(
+            ContratacionModel.expediente_id == expediente.id,
+        )).all())
+        contratos_vigentes = [c for c in contratos if c.estado == "VIGENTE"]
+        total_contratado = sum((c.importe_vigente for c in contratos_vigentes), Decimal("0"))
+        importe_ops = sum((
+            op.importe_bruto_op or Decimal("0")
+            for op in ops
+            if op.estado_op == "VIGENTE" and op.numero_op and op.contratacion_id
+        ), Decimal("0"))
         disposiciones = list(session.scalars(
             select(DisposicionModel).where(
                 DisposicionModel.expediente_id == expediente.id,
@@ -160,6 +174,13 @@ class PostgresFinalizacionExpedientePersistence:
         por_op = {d.documento_op_secuencia: d for d in disposiciones}
         pendientes: list[OPPendienteCierreRead] = []
         for op in ops:
+            if not op.numero_op:
+                pendientes.append(OPPendienteCierreRead(
+                    documento_op_id=op.id,
+                    nombre_archivo=op.nombre_archivo,
+                    causa="OP_SIN_IDENTIFICAR",
+                ))
+                continue
             disposicion = por_op.get(op.secuencia)
             if disposicion is None:
                 pendientes.append(OPPendienteCierreRead(
@@ -174,11 +195,26 @@ class PostgresFinalizacionExpedientePersistence:
                     causa="DISPOSICION_SIN_FORMALIZAR",
                 ))
         formalizadas = sum(d.fecha_formalizacion is not None for d in disposiciones)
+        secuencias_formalizadas = {d.documento_op_secuencia for d in disposiciones if d.fecha_formalizacion is not None}
+        importe_formalizado = sum(
+            (
+                op.importe_bruto_op or Decimal("0")
+                for op in ops
+                if op.secuencia in secuencias_formalizadas
+                and op.estado_op == "VIGENTE"
+                and op.numero_op
+            ),
+            Decimal("0"),
+        )
         base = dict(
             cantidad_op=len(ops),
             disposiciones_emitidas=len(disposiciones),
             disposiciones_formalizadas=formalizadas,
             op_pendientes=pendientes,
+            importe_contratado=total_contratado,
+            importe_op_validas=importe_ops,
+            importe_op_formalizadas=importe_formalizado,
+            saldo_pendiente=total_contratado - importe_ops,
         )
         if expediente.estado == EstadoExpediente.CERRADO.value:
             return HabilitacionCierreRead(estado="YA_CERRADO", habilitado=False, mensaje="El Expediente ya está cerrado.", proxima_accion="Consultar la documentación histórica.", **base)
@@ -188,6 +224,35 @@ class PostgresFinalizacionExpedientePersistence:
             return HabilitacionCierreRead(estado="ARCHIVADO", habilitado=False, mensaje="El Expediente está archivado.", proxima_accion="Consultar la documentación histórica.", **base)
         if expediente.estado != EstadoExpediente.VALIDADO.value:
             return HabilitacionCierreRead(estado="ESTADO_NO_APTO", habilitado=False, mensaje="El Expediente debe estar VALIDADO para cerrarse.", proxima_accion="Completar el circuito administrativo.", **base)
+        if contratos:
+            contratos_por_id = {c.id: c for c in contratos_vigentes}
+            acumulados_por_contratacion: dict[str, Decimal] = {}
+            for op in ops:
+                if op.estado_op == "VIGENTE" and op.numero_op and op.contratacion_id:
+                    acumulados_por_contratacion[op.contratacion_id] = (
+                        acumulados_por_contratacion.get(op.contratacion_id, Decimal("0"))
+                        + (op.importe_bruto_op or Decimal("0"))
+                    )
+            if any(
+                op.contratacion_id not in contratos_por_id
+                or op.estado_op != "VIGENTE"
+                or not op.numero_op
+                or op.importe_bruto_op is None
+                or op.importe_bruto_op <= 0
+                or op.cuit_op != contratos_por_id[op.contratacion_id].proveedor_cuit
+                for op in ops
+            ) or importe_ops > total_contratado or any(
+                importe > contratos_por_id[contratacion_id].importe_vigente
+                for contratacion_id, importe in acumulados_por_contratacion.items()
+                if contratacion_id in contratos_por_id
+            ):
+                return HabilitacionCierreRead(
+                    estado="ECONOMIA_INCONSISTENTE", habilitado=False,
+                    mensaje="Las Órdenes de Pago no superan los controles de identificación y economía contractual.",
+                    proxima_accion="Identificar el número de cada OP y corregir asociación, CUIT o importe.", **base,
+                )
+        if any(p.causa == "OP_SIN_IDENTIFICAR" for p in pendientes):
+            return HabilitacionCierreRead(estado="ECONOMIA_INCONSISTENTE", habilitado=False, mensaje="Hay Órdenes de Pago sin número identificado.", proxima_accion="Regularizar la identificación de cada OP.", **base)
         if not ops:
             return HabilitacionCierreRead(estado="SIN_OP", habilitado=False, mensaje="El Expediente no posee Órdenes de Pago.", proxima_accion="Evaluar el desistimiento si la intervención no se ejecutará.", **base)
         if any(p.causa == "SIN_DISPOSICION" for p in pendientes):

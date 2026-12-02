@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.composition.seleccion_proveedor import seleccion_proveedor_service
 from app.domain.seleccion_proveedor import (
@@ -17,6 +19,8 @@ from app.domain.seleccion_proveedor import (
 )
 from app.schemas.seleccion_proveedor import ReemplazoProveedorCreate, SeleccionProveedorCreate, SeleccionProveedorRead
 from app.domain.finalizacion_expediente import ExpedienteTerminalError
+from app.core.security import usuario_actual
+from app.schemas.auth import UsuarioRead
 
 
 router = APIRouter()
@@ -51,7 +55,12 @@ def _traducir_error(exc: Exception) -> HTTPException:
 
 
 @router.post("/{expediente_id}/seleccion-proveedor", response_model=SeleccionProveedorRead, status_code=status.HTTP_201_CREATED)
-def seleccionar_proveedor(expediente_id: str, data: SeleccionProveedorCreate) -> SeleccionProveedorRead:
+def seleccionar_proveedor(
+    expediente_id: str,
+    data: SeleccionProveedorCreate,
+    actor: Annotated[UsuarioRead, Depends(usuario_actual)],
+) -> SeleccionProveedorRead:
+    data = data.model_copy(update={"seleccionado_por": actor.nombre})
     try:
         return seleccion_proveedor_service.seleccionar(expediente_id, data)
     except (
@@ -90,7 +99,12 @@ def obtener_seleccion_vigente(expediente_id: str) -> SeleccionProveedorRead:
 
 
 @router.post("/{expediente_id}/seleccion-proveedor/reemplazos", response_model=SeleccionProveedorRead, status_code=status.HTTP_201_CREATED)
-def reemplazar_proveedor(expediente_id: str, data: ReemplazoProveedorCreate) -> SeleccionProveedorRead:
+def reemplazar_proveedor(
+    expediente_id: str,
+    data: ReemplazoProveedorCreate,
+    actor: Annotated[UsuarioRead, Depends(usuario_actual)],
+) -> SeleccionProveedorRead:
+    data = data.model_copy(update={"seleccionado_por": actor.nombre})
     try:
         return seleccion_proveedor_service.reemplazar(expediente_id, data)
     except (

@@ -29,12 +29,14 @@ class ProximaAccionExpedienteService:
         validacion_service,
         habilitacion_proveedor_op_service,
         disposicion_repository: DisposicionRepository,
+        contrataciones_service=None,
     ) -> None:
         self._expedientes = expediente_service
         self._documentos = documento_service
         self._validaciones = validacion_service
         self._habilitaciones = habilitacion_proveedor_op_service
         self._disposiciones = disposicion_repository
+        self._contrataciones = contrataciones_service
 
     def obtener(self, expediente_id: str) -> ProximaAccionExpedienteRead:
         return self._derivar(self._expedientes.obtener(expediente_id))
@@ -56,7 +58,7 @@ class ProximaAccionExpedienteService:
             return self._respuesta(expediente.id, _Candidata(1, Codigo.REVALIDAR_EXPEDIENTE, "Revalidar expediente", "La validación administrativa fue invalidada y debe registrarse nuevamente."))
 
         documentos = self._documentos.listar_por_expediente(expediente.id)
-        ops = sorted((documento for documento in documentos if documento.tipo.upper() == "OP"), key=lambda documento: documento.id)
+        ops = sorted((documento for documento in documentos if documento.tipo.upper() == "OP" and getattr(documento, "estado_op", None) != "INVALIDADA"), key=lambda documento: documento.id)
         candidatas: list[_Candidata] = []
         disposiciones_por_op = {
             disposicion.documento_op_id: disposicion
@@ -77,6 +79,12 @@ class ProximaAccionExpedienteService:
                 candidatas.append(_Candidata(4, Codigo.SELECCIONAR_PROVEEDOR, "Seleccionar proveedor", "Registrar el proveedor previsto para este Expediente.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.SIN_SOLICITUD_ASOCIADA:
                 candidatas.append(_Candidata(4, Codigo.COMPLETAR_PREPARACION, "Completar preparación", "Resolver la asociación administrativa del Expediente.", op.id))
+            elif estado_habilitacion == EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE:
+                candidatas.append(_Candidata(4, Codigo.VINCULAR_OP_CONTRATACION, "Vincular OP a contratación", habilitacion.mensaje, op.id))
+            elif estado_habilitacion == EstadoHabilitacionProveedorOP.PROVEEDOR_CONTRATADO_INACTIVO:
+                candidatas.append(_Candidata(4, Codigo.REVISAR_DOCUMENTACION_OP, "Regularizar proveedor contratado", habilitacion.mensaje, op.id))
+            elif estado_habilitacion == EstadoHabilitacionProveedorOP.REQUIERE_REGULARIZACION_OP:
+                candidatas.append(_Candidata(2, Codigo.REVISAR_DOCUMENTACION_OP, "Revisar proveedor de la OP", habilitacion.mensaje, op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.HABILITADO:
                 disposicion = disposiciones_por_op.get(op.id)
                 if disposicion is None:
@@ -96,7 +104,12 @@ class ProximaAccionExpedienteService:
 
         validacion = self._validaciones.obtener_vigente(expediente.id)
         if validacion is None:
-            incompleto = not all((expediente.objeto, expediente.establecimiento, expediente.solicitud_intervencion_id, expediente.decision_administrativa_id))
+            incompleto = not all((expediente.objeto, expediente.establecimiento))
+            if expediente.solicitud_intervencion_id:
+                incompleto = incompleto or not expediente.decision_administrativa_id
+            elif expediente.tipo_tramite == "FONDO_COMPENSADOR":
+                contratos = self._contrataciones.listar(expediente.id) if self._contrataciones else []
+                incompleto = incompleto or not expediente.id_suna or not contratos
             if incompleto:
                 return self._respuesta(expediente.id, _Candidata(1, Codigo.COMPLETAR_PREPARACION, "Completar preparación", "Completar los datos administrativos requeridos del Expediente."))
             return self._respuesta(expediente.id, _Candidata(1, Codigo.COMPLETAR_VALIDACION, "Completar validación", "Completar y registrar la validación administrativa."))

@@ -1,5 +1,6 @@
 import unittest
 from copy import deepcopy
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -136,6 +137,53 @@ class EvaluadorHabilitacionDisposicionTest(unittest.TestCase):
         self.validaciones.obtener_vigente.return_value = None
         self.assertEqual(self.codigos(), ["SIN_VALIDACION_VIGENTE"])
         self.validaciones.obtener_vigente.assert_called_once_with("EXP-1")
+
+    def test_fc_manual_deriva_fondo_y_no_exige_decision_local(self):
+        self.expediente.tipo_tramite = "FONDO_COMPENSADOR"
+        self.expediente.solicitud_intervencion_id = None
+        self.expediente.decision_administrativa_id = None
+        self.expediente.id_suna = "999001"
+        self.expediente.numero_disposicion = None
+        self.documentos.obtener_por_id.return_value = SimpleNamespace(
+            id="DOC-1", expediente_id="EXP-1", tipo="OP",
+            estado_op="VIGENTE", numero_op="OP 990003/2026",
+        )
+        self.analisis.reconstruir_documento.return_value = SimpleNamespace(
+            orden_pago="OP 990003/2026", importe_bruto=1500000,
+            valor_uc=1677, cantidad_uc=Decimal("894.4544"),
+            procedimiento="Factura Conformada", norma_uc="Ley 13.981",
+        )
+        habilitacion, contexto = self.evaluador.evaluar_para_emision_documento(
+            "EXP-1", "DOC-1"
+        )
+        self.assertTrue(habilitacion.habilitada)
+        self.assertIsNone(contexto.decision)
+        self.assertEqual(contexto.fondo_interviniente, "FONDO_COMPENSADOR")
+        self.decisiones.obtener_por_id.assert_not_called()
+
+    def test_fc_solicitud_con_fondo_contradictorio_bloquea(self):
+        self.expediente.tipo_tramite = "FONDO_COMPENSADOR"
+        self.expediente.solicitud_intervencion_id = "SOL-1"
+        self.documentos.obtener_por_id.return_value = SimpleNamespace(
+            id="DOC-1", expediente_id="EXP-1", tipo="OP",
+            estado_op="VIGENTE", numero_op="OP 1",
+        )
+        self.decisiones.obtener_por_id.return_value = SimpleNamespace(
+            fondo_interviniente="CUFP"
+        )
+        self.analisis.reconstruir_documento.return_value = SimpleNamespace(
+            orden_pago="OP 1", importe_bruto=1000, valor_uc=1677,
+            cantidad_uc=Decimal("0.5963"), procedimiento="Compra",
+            norma_uc="Ley 13.981",
+        )
+        habilitacion, _ = self.evaluador.evaluar_para_emision_documento(
+            "EXP-1", "DOC-1"
+        )
+        self.assertFalse(habilitacion.habilitada)
+        self.assertIn(
+            "FONDO_INTERVINIENTE_INCOMPATIBLE",
+            [motivo.codigo for motivo in habilitacion.motivos],
+        )
 
 
 class HabilitacionDisposicionApiTest(unittest.TestCase):

@@ -34,6 +34,18 @@ export async function authenticatedFetch(
     clearToken();
     window.dispatchEvent(new Event('sigd-st-auth-expired'));
   }
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (
+    response.ok
+    && !['GET', 'HEAD', 'OPTIONS'].includes(method)
+    && !new URL(String(input), window.location.href).pathname.startsWith('/auth/')
+  ) {
+    const pathname = new URL(String(input), window.location.href).pathname;
+    const match = pathname.match(/\/expedientes\/([^/]+)/);
+    window.dispatchEvent(new CustomEvent('sigd-st:api-mutated', {
+      detail: { expedienteId: match ? decodeURIComponent(match[1]) : null },
+    }));
+  }
   return response;
 }
 

@@ -12,9 +12,12 @@ from app.schemas.finalizacion_expediente import (
     HabilitacionCierreRead,
     HabilitacionDesistimientoRead,
 )
+from app.core.actor_context import obtener_actor_actual
 
 
-USUARIO_FINALIZACION = "sistema"
+def _usuario_responsable() -> str:
+    actor = obtener_actor_actual()
+    return getattr(actor, "nombre", None) or "sistema"
 
 
 class FechaFinalizacionFuturaError(ValueError):
@@ -43,7 +46,7 @@ class FinalizacionExpedienteService:
         if data.fecha_cierre > ahora.date():
             raise FechaFinalizacionFuturaError("La fecha de cierre no puede ser futura.")
         resultado = self._persistence.cerrar(
-            expediente_id, data.fecha_cierre, USUARIO_FINALIZACION, ahora
+            expediente_id, data.fecha_cierre, _usuario_responsable(), ahora
         )
         return ExpedienteRead(**asdict(resultado))
 
@@ -59,7 +62,7 @@ class FinalizacionExpedienteService:
             expediente_id,
             data.fecha_desistimiento,
             data.motivo_desistimiento,
-            USUARIO_FINALIZACION,
+            _usuario_responsable(),
             ahora,
         )
         return ExpedienteRead(**asdict(resultado))

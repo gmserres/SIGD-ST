@@ -30,6 +30,10 @@ Documentación funcional de referencia:
   circuitos modernos, compatibilidad legacy y límites de la V1;
 - [`docs/GUIA_OPERADOR_V1.md`](docs/GUIA_OPERADOR_V1.md): recorrido breve para
   la operación cotidiana.
+- [`docs/FIX_FC_03.md`](docs/FIX_FC_03.md): contrataciones, controles económicos,
+  regularización de antecedentes y límites actuales del FIX FC 03.
+- [`docs/PROTOCOLO_PRUEBAS_FUNCIONALES_FC_03.md`](docs/PROTOCOLO_PRUEBAS_FUNCIONALES_FC_03.md):
+  protocolo local con datos ficticios y resultados esperados.
 
 Requisitos básicos:
 
@@ -65,6 +69,13 @@ producción institucional sin resolver, entre otros aspectos:
 - protección operativa del almacenamiento documental;
 - configuración para acceso desde otros hosts;
 - procedimiento institucional para renovar la Configuración UC anual.
+
+El FIX FC 03 incorpora el modelo de contrataciones múltiples como parte del
+núcleo común, preparado para reutilizarse en otros fondos. Esto no implementa el
+circuito SAE. La migración 0023 y los bloqueos bajo concurrencia requieren
+validación en PostgreSQL aislado; hasta completarla, el cambio no habilita el
+uso con documentación administrativa real. Consultar
+[`ACTUALIZAR.md`](ACTUALIZAR.md) antes de preparar una instancia.
 
 Los datos de desarrollo y el escenario F6CFINAL no forman parte del bootstrap
 de una instalación nueva.

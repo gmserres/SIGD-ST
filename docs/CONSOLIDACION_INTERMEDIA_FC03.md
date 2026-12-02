@@ -1,0 +1,59 @@
+# Consolidación intermedia FC03
+
+## Alcance y estado
+
+Esta consolidación reúne el FIX FC 03 y los bloques FC03-E1 y E2.1-A/B/C, antes del inicio de FC03-B. Se implementó Fondo Compensador; no incorpora el módulo SAE ni aprueba el uso institucional o productivo.
+
+## Funcionalidades incorporadas
+
+- Contrataciones múltiples por expediente con proveedor, CUIT, objeto, importe original y vigente, estado, fecha y responsable; altas de expediente y contratos atómicas.
+- Modificaciones contractuales trazables, límites respecto de OP válidas, importes monetarios decimales y saldos por contratación/expediente.
+- OP vinculadas a una contratación. El backend contrasta CUIT, persiste CUIT y bruto analizados, rechaza duplicados y excesos, considera sólo OP vigentes y controla concurrencia.
+- OP sin identificación confiable fuera del acumulado y de la emisión hasta regularización documentada; invalidación con motivo y trazabilidad, sin borrado físico.
+- Disposición y formalización por OP, preservando controles del circuito y expedientes originados desde Solicitud o manuales.
+- Historial administrativo asociado a transacciones de origen. Eventos persistidos se escriben en la misma transacción; migración 0026 impide actualización y eliminación de eventos.
+- La aplicación de pruebas valida de forma cerrada el URL y el rol PostgreSQL antes de crear un motor. `run_tests_safe.py` usa sólo `backend/.env.test` y `sigdst_fc03_upgrade_test`.
+- Interfaz contractual/económica, normalización visible de número de OP, fechas argentinas y modo de consulta para expedientes archivados.
+
+## Migraciones
+
+- `20261126_0023_integridad_contractual_fc`: modelo de contrataciones, modificaciones e identificación OP; sin inferir importes contractuales de datos de pago históricos.
+- `20261130_0024_control_contractual_origen`: soporte de origen y controles asociados al circuito contractual.
+- `20261130_0025_historial_expediente_persistente`: tabla de historial durable y relaciones.
+- `20261201_0026_historial_inmutable_atomico`: integridad referencial y protección de inmutabilidad del historial.
+
+Las validaciones PostgreSQL de esta consolidación deben apuntar a `sigdst_fc03_upgrade_test`, revisar `current_database()` y la revisión `20261201_0026`. La base `sigdst_fc03_fresh_test` conserva los datos de validación funcional FC03-A y se consulta sólo en lectura. `sigdst` queda fuera de todo el procedimiento.
+
+## FC03-A y continuidad del historial
+
+En la validación visual aprobada, FC03-A conserva 19 actuaciones visibles. La consulta de solo lectura de esta consolidación confirma que `historial_expedientes` no contiene filas propias para el expediente. La interfaz puede reconstruir actuaciones desde las entidades históricas de origen; esto no equivale a eventos persistidos en la tabla nueva. No se reescribieron ni atribuyeron retrospectivamente esas actuaciones. Durante FC03-B se debe comprobar que cada actuación nueva quede persistida en `historial_expedientes` junto con su usuario autenticado y que un rollback de la operación de origen revierta también el evento.
+
+La base funcional mantiene el expediente archivado, 3 documentos (2 OP invalidadas y 1 vigente), 1 contratación y la disposición `990001/2026` formalizada. No alterar este registro durante pruebas posteriores.
+
+## Pruebas y restricciones de ejecución
+
+La suite completa debe ejecutarse exclusivamente mediante:
+
+```powershell
+cd backend
+$env:SIGD_ST_RUN_PG_INTEGRATION = '1'
+.\.venv-py312\Scripts\python.exe scripts\run_tests_safe.py
+Remove-Item Env:SIGD_ST_RUN_PG_INTEGRATION
+```
+
+El ejecutor comprueba el destino de escritura autorizado y no usa `.env` como fallback. No ejecutar los módulos PostgreSQL directamente ni cambiar el destino del rol de pruebas. Las pruebas opt-in de historial usan PostgreSQL real.
+
+Resultados de validación de esta consolidación:
+
+- `run_tests_safe.py` con `SIGD_ST_RUN_PG_INTEGRATION=1`: 630 pruebas backend, `OK`, incluyendo PostgreSQL real sobre el destino aislado autorizado.
+- Los módulos PostgreSQL de historial, repetidos explícitamente: 4 pruebas, `OK`. Incluyen atomicidad/rollback, rechazo de `UPDATE`/`DELETE` y fallas inyectadas para 10 operaciones críticas.
+- Frontend: `npm run typecheck` OK; `npm test` 3/3 OK; `npm run build` OK; `git diff --check` se ejecuta al cierre antes del commit.
+- El build conserva dos advertencias de `lucide-react` relacionadas con `use client`; no impiden el build.
+
+## Salvedades conocidas
+
+- FC03-A no tiene eventos propios en la tabla durable nueva aunque muestre 19 actuaciones derivadas; no hacer backfill automático ni atribuirlas retroactivamente.
+- La persistencia de actuaciones nuevas debe comprobarse específicamente durante FC03-B, incluidos actor autenticado y atomicidad ante fallas.
+- El build puede informar advertencias de directivas `use client` en `lucide-react`; revisar que el comando finalice correctamente.
+- La rama conserva cambios locales hasta el commit de consolidación autorizado. Los documentos PDF ficticios de prueba y salidas bajo `tmp/` se excluyen mediante `.gitignore`, sin eliminarlos del disco. `backend/.env`, `backend/.env.test`, entornos virtuales, logs y respaldos no se versionan.
+- No aplicar el stash de julio, cambiar de rama, publicar el commit, ejecutar FC03-B ni intervenir `sigdst` en esta etapa.

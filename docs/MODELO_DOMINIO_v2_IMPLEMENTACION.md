@@ -218,3 +218,17 @@ plan aprobado que:
 - establezca compatibilidad;
 - defina pruebas y rollback;
 - preserve los datos y funcionalidades vigentes.
+
+## 15. Contrataciones del expediente — FIX FC 03
+
+La contratación es una entidad común del núcleo del sistema relacionada con un
+expediente y un proveedor del maestro. No se modela como atributo único del
+expediente: admite múltiples registros, incluso más de uno para el mismo
+proveedor. Las OP apuntan a una contratación concreta; el historial de cambios
+contractuales y la auditoría de asociación/invalidez se conservan por separado.
+
+La revisión Alembic `20261126_0023` agrega las estructuras sin backfill de
+montos o asociaciones. Para la migración de desarrollo, los criterios de
+validación desde 0022 y sobre base vacía están en [FIX_FC_03.md](FIX_FC_03.md)
+y [ACTUALIZAR.md](../ACTUALIZAR.md). Esta capacidad común queda disponible para
+reutilización futura; no representa la implementación del módulo SAE.

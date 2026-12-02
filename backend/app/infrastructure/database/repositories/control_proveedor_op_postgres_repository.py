@@ -13,6 +13,8 @@ from app.infrastructure.database.models.control_proveedor_op_model import (
     ControlProveedorOPModel,
 )
 from app.infrastructure.database.models.documento_model import DocumentoModel
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
+from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.models.seleccion_proveedor_model import (
     SeleccionProveedorModel,
 )
@@ -38,27 +40,6 @@ class PostgresControlProveedorOPRepository:
         with self._session_factory() as session:
             try:
                 bloquear_expediente_mutable(session, control.expediente_id)
-                seleccion = session.scalar(
-                    select(SeleccionProveedorModel)
-                    .where(
-                        SeleccionProveedorModel.id_seleccion
-                        == control.seleccion_proveedor_id
-                    )
-                    .with_for_update()
-                )
-                if (
-                    seleccion is None
-                    or not seleccion.vigente
-                    or seleccion.expediente_id != control.expediente_id
-                    or str(seleccion.solicitud_intervencion_id)
-                    != control.solicitud_intervencion_id
-                    or seleccion.proveedor_cuit
-                    != control.proveedor_cuit_seleccionado
-                    or seleccion.proveedor_razon_social
-                    != control.proveedor_razon_social_seleccionada
-                ):
-                    raise SeleccionControlObsoletaError()
-
                 documento = session.get(
                     DocumentoModel,
                     documento_id_a_secuencia(control.documento_op_id),
@@ -71,6 +52,53 @@ class PostgresControlProveedorOPRepository:
                     raise ValueError(
                         "El Documento OP no corresponde al Expediente."
                     )
+                if control.contratacion_id is not None:
+                    contrato = session.scalar(
+                        select(ContratacionModel)
+                        .where(
+                            ContratacionModel.id == control.contratacion_id,
+                            ContratacionModel.expediente_id == control.expediente_id,
+                            ContratacionModel.estado == "VIGENTE",
+                        )
+                        .with_for_update()
+                    )
+                    proveedor = (
+                        session.get(ProveedorModel, contrato.proveedor_id)
+                        if contrato is not None else None
+                    )
+                    if (
+                        contrato is None
+                        or documento.contratacion_id != contrato.id
+                        or proveedor is None
+                        or not proveedor.activo
+                        or contrato.proveedor_cuit != control.proveedor_cuit_seleccionado
+                        or proveedor.razon_social != control.proveedor_razon_social_seleccionada
+                        or documento.estado_op != "VIGENTE"
+                        or documento.numero_op is None
+                        or documento.cuit_op != control.cuit_detectado
+                    ):
+                        raise SeleccionControlObsoletaError()
+                else:
+                    seleccion = session.scalar(
+                        select(SeleccionProveedorModel)
+                        .where(
+                            SeleccionProveedorModel.id_seleccion
+                            == control.seleccion_proveedor_id
+                        )
+                        .with_for_update()
+                    )
+                    if (
+                        seleccion is None
+                        or not seleccion.vigente
+                        or seleccion.expediente_id != control.expediente_id
+                        or str(seleccion.solicitud_intervencion_id)
+                        != control.solicitud_intervencion_id
+                        or seleccion.proveedor_cuit
+                        != control.proveedor_cuit_seleccionado
+                        or seleccion.proveedor_razon_social
+                        != control.proveedor_razon_social_seleccionada
+                    ):
+                        raise SeleccionControlObsoletaError()
                 modelo = a_modelo(control)
                 self._preparar_secuencia_sqlite(session, modelo)
                 session.add(modelo)

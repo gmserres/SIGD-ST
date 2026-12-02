@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -11,6 +12,7 @@ class DocumentoCreate(BaseModel):
     observaciones: Optional[str] = None
     tamano_bytes: Optional[int] = None
     mime_type: Optional[str] = None
+    contratacion_id: str | None = None
 
 
 class DocumentoRead(BaseModel):
@@ -23,3 +25,13 @@ class DocumentoRead(BaseModel):
     observaciones: Optional[str] = None
     tamano_bytes: Optional[int] = None
     mime_type: Optional[str] = None
+    contratacion_id: str | None = None
+    asociada_en: datetime | None = None
+    asociada_por: str | None = None
+    importe_bruto_op: Decimal | None = None
+    cuit_op: str | None = None
+    numero_op: str | None = None
+    estado_op: str | None = None
+    motivo_invalidacion_op: str | None = None
+    invalidada_en: datetime | None = None
+    invalidada_por: str | None = None

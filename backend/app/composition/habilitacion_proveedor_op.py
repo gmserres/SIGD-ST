@@ -7,6 +7,7 @@ from app.composition.proveedor import proveedor_repository
 from app.composition.seleccion_proveedor import (
     seleccion_proveedor_repository,
 )
+from app.composition.contrataciones import contrataciones_service
 from app.services.evaluar_habilitacion_proveedor_op_service import (
     EvaluarHabilitacionProveedorOPService,
 )
@@ -19,5 +20,6 @@ evaluar_habilitacion_proveedor_op_service = (
         seleccion_repository=seleccion_proveedor_repository,
         control_repository=control_proveedor_op_repository,
         proveedor_repository=proveedor_repository,
+        contrataciones_service=contrataciones_service,
     )
 )

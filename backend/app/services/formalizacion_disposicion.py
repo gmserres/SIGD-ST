@@ -6,9 +6,14 @@ from app.repositories.formalizacion_disposicion_persistence import (
     FormalizacionDisposicionPersistence,
 )
 from app.schemas.disposicion import DisposicionEmitidaRead
+from app.core.actor_context import obtener_actor_actual
+
+USUARIO_REGISTRO_FORMALIZACION = "sistema"  # compatibilidad de importación; API autenticada usa el actor de la petición.
 
 
-USUARIO_REGISTRO_FORMALIZACION = "sistema"
+def _usuario_responsable() -> str:
+    actor = obtener_actor_actual()
+    return getattr(actor, "nombre", None) or USUARIO_REGISTRO_FORMALIZACION
 
 
 class FechaFormalizacionFuturaError(ValueError):
@@ -35,7 +40,7 @@ class FormalizacionDisposicionService:
         disposicion = self._persistence.formalizar(
             id_disposicion,
             fecha_formalizacion,
-            USUARIO_REGISTRO_FORMALIZACION,
+            _usuario_responsable(),
             registrado_en,
         )
         return DisposicionEmitidaRead(**asdict(disposicion))

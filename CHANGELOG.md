@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## FIX FC 03 — Integridad económica y contractual
+
+- Se incorpora al núcleo común del SIGD-ST el modelo de contrataciones por expediente, con proveedor del maestro, CUIT, objeto, importes decimales, estado y responsable.
+- Se agrega el historial inmutable de modificaciones contractuales y la regularización explícita de OP históricas sin inferir contratos ni importes.
+- Cada nueva OP debe vincularse a una contratación; se registran CUIT, número e importe bruto analizados, se bloquean CUIT incompatibles, duplicados y excesos sobre el monto vigente.
+- Se agregan invalidación auditada de OP y controles de cierre por contratación y por expediente. Las OP con disposición emitida no pueden invalidarse por el circuito ordinario.
+- La migración Alembic `20261126_0023` agrega las tablas y columnas sin completar contratos o montos para registros históricos.
+- El frontend permite cargar contrataciones, revisar ejecución económica y tramitar las acciones contractuales autorizadas.
+- La migración y los bloqueos transaccionales aún requieren validación en una instancia PostgreSQL aislada antes de habilitar uso institucional.
+- La validación de dependencias detectó cuatro paquetes con avisos altos; Vite se actualizó dentro de la versión mayor 8 y npm resolvió sus dependencias transitivas. `npm audit` quedó en cero vulnerabilidades y el build se verificó.
+- Las OP sin número identificable quedan pendientes, fuera de acumulados y bloqueadas para emisión y cierre hasta reanálisis o transcripción verificada desde el archivo original, con motivo y auditoría persistente.
+
 ## Sprint 0030
 
 - Se agrega servicio de parámetros institucionales.

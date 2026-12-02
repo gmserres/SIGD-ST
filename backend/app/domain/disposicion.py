@@ -30,6 +30,7 @@ class Disposicion:
     documento_op_id: str | None = None
     control_proveedor_op_id: str | None = None
     seleccion_proveedor_id: str | None = None
+    contratacion_id: str | None = None
     proveedor_definitivo_id: str | None = None
     proveedor_definitivo_cuit: str | None = None
     proveedor_definitivo_razon_social: str | None = None
@@ -90,6 +91,7 @@ class Disposicion:
             "documento_op_id",
             "control_proveedor_op_id",
             "seleccion_proveedor_id",
+            "contratacion_id",
             "proveedor_definitivo_id",
         ):
             valor = getattr(self, nombre)

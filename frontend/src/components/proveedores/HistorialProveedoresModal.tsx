@@ -10,6 +10,7 @@ import {
 import type {
   SeleccionProveedor,
 } from '../../api/seleccionesProveedor';
+import { formatearFechaHoraArgentina } from '../../utils/fechas';
 
 type HistorialProveedoresModalProps = {
   expedienteId: string;
@@ -28,10 +29,7 @@ function mostrarCuit(cuit: string): string {
 }
 
 function mostrarFecha(fecha: string): string {
-  return new Intl.DateTimeFormat('es-AR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(fecha));
+  return formatearFechaHoraArgentina(fecha);
 }
 
 function mensajeError(error: unknown): string {

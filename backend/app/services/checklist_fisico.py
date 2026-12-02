@@ -8,6 +8,7 @@ from app.repositories.actualizar_checklist_persistence import (
 )
 from app.schemas.checklist_fisico import ChecklistFisicoCreate, ChecklistFisicoRead
 from app.services.historial import historial_service
+from app.core.actor_context import obtener_actor_actual
 
 
 class ChecklistFisicoService:
@@ -23,6 +24,8 @@ class ChecklistFisicoService:
         return self._repository.obtener_por_expediente(expediente_id)
 
     def guardar(self, expediente_id: str, data: ChecklistFisicoCreate) -> ChecklistFisicoRead:
+        actor = obtener_actor_actual()
+        usuario = getattr(actor, "nombre", None) or data.usuario
         checklist = ChecklistFisicoRead(
             expediente_id=expediente_id,
             factura=data.factura,
@@ -31,7 +34,7 @@ class ChecklistFisicoService:
             arca=data.arca,
             arba=data.arba,
             observaciones=data.observaciones,
-            usuario=data.usuario,
+            usuario=usuario,
             fecha=datetime.now(),
         )
         if self._persistence is None:
@@ -59,6 +62,7 @@ class ChecklistFisicoService:
             expediente_id,
             "CHECKLIST_FISICO_REGISTRADO",
             usuario=checklist.usuario,
+            usuario_id=getattr(actor, "id", None),
             detalle=detalle,
         )
         return checklist

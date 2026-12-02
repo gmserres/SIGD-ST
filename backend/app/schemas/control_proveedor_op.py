@@ -9,6 +9,10 @@ class EstadoControlProveedorOPAdministrativo(str, Enum):
     NO_VERIFICABLE = "NO_VERIFICABLE"
     SIN_PROVEEDOR_SELECCIONADO = "SIN_PROVEEDOR_SELECCIONADO"
     SIN_SOLICITUD_ASOCIADA = "SIN_SOLICITUD_ASOCIADA"
+    CONTRATACION_NO_VERIFICABLE = "CONTRATACION_NO_VERIFICABLE"
+    PROVEEDOR_CONTRATADO_INACTIVO = "PROVEEDOR_CONTRATADO_INACTIVO"
+    REQUIERE_REGULARIZACION_OP = "REQUIERE_REGULARIZACION_OP"
+    OP_INVALIDADA = "OP_INVALIDADA"
 
 
 class ControlProveedorOPRead(BaseModel):
@@ -16,6 +20,7 @@ class ControlProveedorOPRead(BaseModel):
     documento_op_id: str
     solicitud_intervencion_id: str | None
     seleccion_proveedor_id: str | None
+    contratacion_id: str | None = None
     estado: EstadoControlProveedorOPAdministrativo
     cuit_seleccionado: str | None
     cuit_detectado: str | None

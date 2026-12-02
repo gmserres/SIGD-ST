@@ -157,6 +157,29 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             "EXP-1", "DOC-000001"
         )
 
+    def test_emision_fc_manual_usa_contratacion_y_fondo_derivado(self) -> None:
+        self.expediente.tipo_tramite = "FONDO_COMPENSADOR"
+        self.borrador = self.borrador.model_copy(update={
+            "seleccion_proveedor_id": None,
+            "contratacion_id": "CTR-1",
+        })
+        self.borradores.obtener_exportable.return_value = self.borrador
+        self.evaluador.evaluar_para_emision_documento.return_value = (
+            HabilitacionDisposicion(True, ()),
+            ContextoEmisionDisposicion(
+                self.expediente, None, self.analisis, "DOC-000001",
+                fondo_interviniente="FONDO_COMPENSADOR",
+            ),
+        )
+        self.habilitacion.seleccion_proveedor_id = None
+        self.habilitacion.contratacion_id = "CTR-1"
+        with TemporaryDirectory() as temporal:
+            self._emitir(Path(temporal))
+        guardada = self.persistence.guardadas[0]
+        self.assertIsNone(guardada.seleccion_proveedor_id)
+        self.assertEqual(guardada.contratacion_id, "CTR-1")
+        self.assertEqual(guardada.fondo_interviniente, "FONDO_COMPENSADOR")
+
     def test_numero_manual_vacio_bloquea_antes_de_consultar(self) -> None:
         with self.assertRaises(EmisionDisposicionError):
             self.service.emitir("EXP-1", "DOC-000001", "   ")
@@ -314,8 +337,8 @@ class DisposicionDefinitivaPorOPPersistenciaTest(unittest.TestCase):
                 numero_disposicion="LEGACY/2026", creado=datetime(2026, 8, 14),
             ))
             session.add_all([
-                DocumentoModel(secuencia=1, expediente_id="EXP-1", tipo="OP", nombre_archivo="op1.pdf", ruta="op1.pdf", fecha_carga=datetime(2026, 8, 14)),
-                DocumentoModel(secuencia=3, expediente_id="EXP-1", tipo="OP", nombre_archivo="op3.pdf", ruta="op3.pdf", fecha_carga=datetime(2026, 8, 14)),
+                DocumentoModel(secuencia=1, expediente_id="EXP-1", tipo="OP", nombre_archivo="op1.pdf", ruta="op1.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="OP-1", estado_op="VIGENTE"),
+                DocumentoModel(secuencia=3, expediente_id="EXP-1", tipo="OP", nombre_archivo="op3.pdf", ruta="op3.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="OP-3", estado_op="VIGENTE"),
                 SeleccionProveedorModel(
                     id_seleccion=self.seleccion_id, expediente_id="EXP-1",
                     solicitud_intervencion_id=self.solicitud_id, decision_administrativa_id="00000000-0000-0000-0000-000000000401",

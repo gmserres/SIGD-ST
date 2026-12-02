@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.domain.seleccion_proveedor import SeleccionProveedor
+from app.domain.seleccion_proveedor import SeleccionProveedorVigenteError
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.mappers.seleccion_proveedor_mapper import a_dominio, a_modelo
 from app.infrastructure.database.models.decision_administrativa_model import DecisionAdministrativaModel
@@ -162,7 +163,7 @@ class SeleccionProveedorPersistenciaTest(unittest.TestCase):
         anterior = self._crear_seleccion()
         nueva_invalida = self._crear_nueva(id_seleccion=anterior.id_seleccion)
         self.repository.guardar(anterior)
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises(SeleccionProveedorVigenteError):
             self.repository.reemplazar(anterior, nueva_invalida)
         historial = self.repository.listar_por_expediente(EXPEDIENTE_ID)
         self.assertEqual(self.repository.obtener_vigente_por_expediente(EXPEDIENTE_ID), anterior)

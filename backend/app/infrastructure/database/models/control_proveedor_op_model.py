@@ -20,6 +20,7 @@ from app.infrastructure.database.models.expediente_model import ExpedienteModel
 from app.infrastructure.database.models.seleccion_proveedor_model import (
     SeleccionProveedorModel,
 )
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.infrastructure.database.models.solicitud_intervencion_model import (
     SolicitudIntervencionModel,
 )
@@ -38,6 +39,12 @@ class ControlProveedorOPModel(Base):
             "('COINCIDE', 'CUIT_DIFERENTE', 'NO_VERIFICABLE')",
             name="ck_controles_proveedor_op_estado",
         ),
+        CheckConstraint(
+            "(contratacion_id IS NOT NULL AND seleccion_proveedor_id IS NULL) OR "
+            "(contratacion_id IS NULL AND solicitud_intervencion_id IS NOT NULL "
+            "AND seleccion_proveedor_id IS NOT NULL)",
+            name="ck_controles_proveedor_op_origen",
+        ),
         Index(
             "ix_controles_proveedor_op_documento_secuencia",
             "documento_secuencia",
@@ -46,6 +53,10 @@ class ControlProveedorOPModel(Base):
         Index(
             "ix_controles_proveedor_op_seleccion",
             "seleccion_proveedor_id",
+        ),
+        Index(
+            "ix_controles_proveedor_op_contratacion",
+            "contratacion_id",
         ),
     )
 
@@ -69,13 +80,13 @@ class ControlProveedorOPModel(Base):
         ForeignKey(DocumentoModel.secuencia, ondelete="RESTRICT"),
         nullable=False,
     )
-    solicitud_intervencion_id: Mapped[str] = mapped_column(
+    solicitud_intervencion_id: Mapped[str | None] = mapped_column(
         Uuid(as_uuid=False),
         ForeignKey(
             SolicitudIntervencionModel.id_solicitud,
             ondelete="RESTRICT",
         ),
-        nullable=False,
+        nullable=True,
     )
     seleccion_proveedor_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False),
@@ -83,7 +94,11 @@ class ControlProveedorOPModel(Base):
             SeleccionProveedorModel.id_seleccion,
             ondelete="RESTRICT",
         ),
-        nullable=False,
+        nullable=True,
+    )
+    contratacion_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey(ContratacionModel.id, ondelete="RESTRICT"),
+        nullable=True,
     )
     estado: Mapped[str] = mapped_column(String(64), nullable=False)
     proveedor_cuit_seleccionado: Mapped[str] = mapped_column(

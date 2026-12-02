@@ -1,37 +1,38 @@
-# Sprint 0030 - Administración Institucional
+# Actualización local y pruebas — FIX FC 03
 
-## Cómo actualizar
+Estas instrucciones son para validación local. No autorizan despliegue, cambio de rama, publicación ni intervención de una base operativa.
 
-1. Descomprimir `SIGD-ST_sprint_0030.zip`.
-2. Copiar todo el contenido dentro del repositorio `SIGD-ST`.
-3. Reemplazar archivos cuando Windows lo pregunte.
-4. En GitHub Desktop usar este Summary:
+## Estado de la versión
 
-Sprint 0030 - Administración Institucional
+La implementación FC03 requiere las migraciones Alembic `20261126_0023`, `20261130_0024`, `20261130_0025` y `20261201_0026`. Para las pruebas con escrituras, el único destino permitido es `sigdst_fc03_upgrade_test`, mediante el rol `sigdst_fc03_test` y `backend/.env.test`. La base `sigdst_fc03_fresh_test` conserva FC03-A y sólo se admite en consultas de lectura. `sigdst` está prohibida para pruebas y validaciones de este bloque.
 
-5. Commit to main.
-6. Push origin.
-7. Reiniciar backend y frontend.
+## Regresión backend
 
-## Resultado
+Usar Python 3.12 del entorno virtual y el ejecutor seguro; no invocar `unittest` directamente para la suite ni tomar el URL de `backend/.env`:
 
-Este sprint incorpora la primera capa de parametrización institucional:
+```powershell
+Set-Location backend
+$env:SIGD_ST_RUN_PG_INTEGRATION = '1'
+try {
+    .\.venv-py312\Scripts\python.exe scripts\run_tests_safe.py
+} finally {
+    Remove-Item Env:SIGD_ST_RUN_PG_INTEGRATION -ErrorAction SilentlyContinue
+}
+Set-Location ..
+```
 
-- Parámetros institucionales administrables desde la pantalla Administración.
-- Valor UC configurable.
-- Norma UC configurable.
-- Fecha de vigencia UC.
-- Ejercicio.
-- Próximo número de disposición.
-- Datos institucionales: organismo, distrito y localidad.
-- El generador de disposiciones toma la norma UC y el valor UC desde Administración.
-- La cantidad de UC se recalcula desde el importe y el valor UC vigente.
+El ejecutor activa modo de prueba y valida base, host, rol y URL antes de importar la suite. Si falla una comprobación, detenerse; no sustituir el destino ni editar `.env.test` para apuntar a otra base.
 
-## Prueba recomendada
+## Regresión frontend
 
-1. Entrar a Administración.
-2. Modificar Valor UC o Norma UC.
-3. Guardar parámetros.
-4. Crear expediente con OP MONKE.
-5. Generar disposición.
-6. Verificar que la UC y la norma provengan de Administración.
+Desde `frontend` ejecutar `npm run typecheck`, `npm test` y `npm run build`. Al final, desde la raíz, ejecutar `git diff --check`.
+
+## Migraciones e instalación institucional
+
+Las verificaciones de esta consolidación cubren el esquema aislado hasta `20261201_0026`; no son un procedimiento de despliegue. Una instalación institucional requiere un plan independiente aprobado, respaldo restaurable de base y documentos, inventario del almacenamiento, revisión de permisos y una ventana coordinada con administración de PostgreSQL. No ejecutar `alembic upgrade` contra `.env`, producción ni una base cuyo `current_database()` no se haya comprobado.
+
+El esquema no infiere contratos históricos desde OP. La guía de las funcionalidades y salvedades está en [`docs/CONSOLIDACION_INTERMEDIA_FC03.md`](docs/CONSOLIDACION_INTERMEDIA_FC03.md), y el protocolo de pruebas de PostgreSQL en [`docs/SEGURIDAD_PRUEBAS_POSTGRESQL.md`](docs/SEGURIDAD_PRUEBAS_POSTGRESQL.md).
+
+## Servicios locales aislados
+
+La instancia de validación funcional usa frontend `http://127.0.0.1:5174` y Swagger `http://127.0.0.1:8001/docs`, con backend forzado a `sigdst_fc03_fresh_test`. Los servicios habituales de `5173` y `8000` son independientes y no forman parte de las pruebas de este bloque.

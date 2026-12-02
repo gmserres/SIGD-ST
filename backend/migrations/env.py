@@ -2,9 +2,11 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
+from sqlalchemy.engine import URL
 
 from alembic import context
 
+from app.core.database_safety import validate_migration_target
 from app.core.settings import get_database_url
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models import control_proveedor_op_model
@@ -19,6 +21,8 @@ from app.infrastructure.database.models import seleccion_proveedor_model
 from app.infrastructure.database.models import solicitud_intervencion_model
 from app.infrastructure.database.models import validacion_administrativa_model
 from app.infrastructure.database.models import usuario_model
+from app.infrastructure.database.models import contratacion_model
+from app.infrastructure.database.models import historial_expediente_model
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -29,11 +33,15 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = get_database_url()
+database_url = get_database_url(explicit_only=True)
 if not database_url:
     raise RuntimeError(
-        "La variable SIGD_ST_DATABASE_URL no está configurada."
+        "Alembic requiere una URL exportada explícitamente en el proceso; "
+        "no se toma backend/.env como destino de migración."
     )
+database_url = validate_migration_target(database_url)
+if isinstance(database_url, URL):
+    database_url = database_url.render_as_string(hide_password=False)
 
 config.set_main_option(
     "sqlalchemy.url",

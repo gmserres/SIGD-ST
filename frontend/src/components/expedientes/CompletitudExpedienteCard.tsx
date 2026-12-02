@@ -4,12 +4,14 @@ import {
   cerrarExpediente,
   consultarHabilitacionCierre,
   consultarHabilitacionDesistimiento,
+  consultarEconomiaCierre,
   desistirExpediente,
 } from '../../api/finalizacionExpediente';
 import type {
   HabilitacionCierre,
   HabilitacionDesistimiento,
 } from '../../api/finalizacionExpediente';
+import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
 
 type Props<T> = {
   expediente: T & {
@@ -26,6 +28,9 @@ type Props<T> = {
     usuario_registro_archivo?: string | null;
   };
   onFinalizado: (expediente: T) => void;
+  pendientesAdministrativos?: string[];
+  opsPendientesControl?: string[];
+  regularizacionContractualPendiente?: boolean;
 };
 
 const hoy = () => {
@@ -37,9 +42,10 @@ const hoy = () => {
 const mensajeError = (error: unknown) => error instanceof Error
   ? error.message : 'No fue posible completar la operación.';
 
-export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props<T>) {
+export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false }: Props<T>) {
   const [cierre, setCierre] = useState<HabilitacionCierre | null>(null);
   const [desistimiento, setDesistimiento] = useState<HabilitacionDesistimiento | null>(null);
+  const [economia, setEconomia] = useState<Awaited<ReturnType<typeof consultarEconomiaCierre>> | null>(null);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
@@ -56,8 +62,11 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props
     setCargando(true);
     setError('');
     try {
-      const estadoCierre = await consultarHabilitacionCierre(expediente.id);
+      const [estadoCierre, estadoEconomico] = await Promise.all([
+        consultarHabilitacionCierre(expediente.id), consultarEconomiaCierre(expediente.id),
+      ]);
       setCierre(estadoCierre);
+      setEconomia(estadoEconomico);
       if (estadoCierre.cantidad_op === 0) {
         setDesistimiento(await consultarHabilitacionDesistimiento(expediente.id));
       } else {
@@ -100,10 +109,10 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props
     return <section className="card completitud-expediente terminal">
       <h3>Expediente archivado</h3>
       <p>Finalización: <strong>{procedencia}</strong></p>
-      {expediente.fecha_cierre && <p>Fecha de cierre: <strong>{expediente.fecha_cierre}</strong></p>}
-      {expediente.fecha_desistimiento && <p>Fecha de desistimiento: <strong>{expediente.fecha_desistimiento}</strong></p>}
+      {expediente.fecha_cierre && <p>Fecha de cierre: <strong>{formatearFechaArgentina(expediente.fecha_cierre)}</strong></p>}
+      {expediente.fecha_desistimiento && <p>Fecha de desistimiento: <strong>{formatearFechaArgentina(expediente.fecha_desistimiento)}</strong></p>}
       {expediente.motivo_desistimiento && <p>Motivo: <strong>{expediente.motivo_desistimiento}</strong></p>}
-      <p>Fecha de archivo: <strong>{expediente.fecha_archivo || '—'}</strong></p>
+      <p>Fecha de archivo: <strong>{formatearFechaArgentina(expediente.fecha_archivo)}</strong></p>
       <p>Registrado por: <strong>{expediente.usuario_registro_archivo || '—'}</strong></p>
     </section>;
   }
@@ -111,12 +120,12 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props
     const cerrado = expediente.estado === 'CERRADO';
     return <section className="card completitud-expediente terminal">
       <h3>{cerrado ? 'Expediente cerrado' : 'Expediente desistido'}</h3>
-      <p>Fecha: <strong>{cerrado ? expediente.fecha_cierre : expediente.fecha_desistimiento}</strong></p>
+      <p>Fecha: <strong>{formatearFechaArgentina(cerrado ? expediente.fecha_cierre : expediente.fecha_desistimiento)}</strong></p>
       {!cerrado && <p>Motivo: <strong>{expediente.motivo_desistimiento}</strong></p>}
       <p>Registrado por: <strong>{cerrado ? expediente.usuario_registro_cierre : expediente.usuario_registro_desistimiento}</strong></p>
       <p>Registrado en SIGD-ST: <strong>{(() => {
         const valor = cerrado ? expediente.registrado_cierre_en : expediente.registrado_desistimiento_en;
-        return valor ? new Date(valor).toLocaleString() : '—';
+        return formatearFechaHoraArgentina(valor);
       })()}</strong></p>
       {error && <div className="notice error">{error}</div>}
       {modo !== 'archivo' && <button className="primary" type="button" onClick={() => setModo('archivo')}>Archivar expediente</button>}
@@ -133,9 +142,20 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props
     {cargando && <p className="muted">Consultando completitud...</p>}
     {error && <div className="notice error">{error}</div>}
     {!cargando && cierre && cierre.cantidad_op > 0 && <>
+      <div className="closure-economic-summary">
+        <span>Total contratado vigente <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_contratado))}</strong></span>
+        <span>OP válidas incorporadas <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_op_validas))}</strong></span>
+        <span>OP formalizadas <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_op_formalizadas))}</strong></span>
+        <span>Saldo contractual <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.saldo_pendiente))}</strong></span>
+      </div>
+      {(regularizacionContractualPendiente || (economia && !economia.tiene_contrataciones_registradas)) && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> El cierre requiere contratos registrados; no se infiere el monto desde las OP.</div>}
       <div className="completitud-metricas"><span><strong>{cierre.cantidad_op}</strong> Órdenes de Pago</span><span><strong>{cierre.disposiciones_emitidas}</strong> Disposiciones emitidas</span><span><strong>{cierre.disposiciones_formalizadas}</strong> Formalizadas</span></div>
-      {cierre.op_pendientes.length > 0 && <ul>{cierre.op_pendientes.map((op) => <li key={op.documento_op_id}>{op.nombre_archivo}: {op.causa === 'SIN_DISPOSICION' ? 'emitir Disposición' : 'formalizar Disposición'}</li>)}</ul>}
-      <p>{cierre.mensaje}</p><small>{cierre.proxima_accion}</small>
+      {Number(cierre.saldo_pendiente) > 0 && <p className="muted">Saldo contractual pendiente: <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.saldo_pendiente))}</strong></p>}
+      {opsPendientesControl.length > 0 && <div><strong>OP pendientes de control económico</strong><ul>{opsPendientesControl.map((op) => <li key={op}>{op}: analizar, asociar contratación y validar CUIT e importe bruto.</li>)}</ul></div>}
+      {cierre.op_pendientes.length > 0 && <div><strong>Actuaciones pendientes</strong><ul>{cierre.op_pendientes.map((op) => <li key={op.documento_op_id}>{op.nombre_archivo}: {op.causa === 'OP_SIN_IDENTIFICAR' ? 'regularizar el número de OP' : op.causa === 'SIN_DISPOSICION' ? 'emitir Disposición' : 'formalizar Disposición'}</li>)}</ul></div>}
+      {pendientesAdministrativos.length > 0 && <div><strong>Otros requisitos administrativos pendientes</strong><ul>{pendientesAdministrativos.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+      {cierre.estado === 'ECONOMIA_INCONSISTENTE' && <p className="notice error">Regularización contractual pendiente: revise asociación, CUIT y saldo de las OP.</p>}
+      <p>{cierre.mensaje}</p><small>Próxima acción: {cierre.proxima_accion}</small>
       {cierre.habilitado && <button className="primary" type="button" onClick={() => setModo('cierre')}>Cerrar expediente</button>}
     </>}
     {!cargando && cierre?.cantidad_op === 0 && desistimiento && <>
@@ -146,7 +166,7 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado }: Props
       <p>{modo === 'cierre' ? 'Confirmo que la contratación o intervención correspondiente a este Expediente se encuentra completa y que no se esperan nuevas Órdenes de Pago. Al cerrar el Expediente se bloquearán nuevas actuaciones administrativas.' : 'Confirme que la intervención no será ejecutada y que este Expediente no posee Órdenes de Pago. El Expediente quedará desistido y no admitirá nuevas actuaciones administrativas.'}</p>
       <label>Fecha<input type="date" max={hoy()} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
       {modo === 'desistimiento' && <label>Motivo<textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} required /></label>}
-      {modo === 'cierre' && <label className="checkbox-row"><input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} /> Confirmo la completitud y que no se esperan nuevas OP.</label>}
+      {modo === 'cierre' && <label className="checkbox-row"><input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} /><span>Confirmo la completitud y que no se esperan nuevas OP.</span></label>}
       <div className="actions"><button className="secondary" type="button" onClick={() => setModo(null)}>Cancelar</button><button className="primary" type="button" disabled={procesando || !fecha || (modo === 'cierre' ? !confirmado : !motivo.trim())} onClick={() => void confirmar()}>{procesando ? 'Registrando...' : 'Confirmar'}</button></div>
     </div>}
   </section>;

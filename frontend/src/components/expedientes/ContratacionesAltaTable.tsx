@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { listarProveedores } from '../../api/proveedores';
+import type { Proveedor } from '../../api/proveedores';
+import type { ContratacionInput } from '../../api/contrataciones';
+
+type Props = {
+  value: ContratacionInput[];
+  onChange: (rows: ContratacionInput[]) => void;
+  disabled?: boolean;
+  compact?: boolean;
+};
+
+const fechaHoy = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+
+const filaVacia = (): ContratacionInput => ({
+  proveedor_id: '', objeto: '', importe_contratado: '', fecha: fechaHoy(),
+});
+
+export function ContratacionesAltaTable({ value, onChange, disabled = false, compact = false }: Props) {
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [busqueda, setBusqueda] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let vigente = true;
+    listarProveedores({ activo: true })
+      .then((resultado) => { if (vigente) setProveedores(resultado); })
+      .catch((err: unknown) => { if (vigente) setError(err instanceof Error ? err.message : 'No fue posible cargar proveedores.'); });
+    return () => { vigente = false; };
+  }, []);
+
+  const visibles = useMemo(() => {
+    const termino = busqueda.trim().toLocaleLowerCase('es');
+    if (!termino) return proveedores;
+    return proveedores.filter((p) => p.razon_social.toLocaleLowerCase('es').includes(termino) || p.cuit.includes(termino.replace(/\D/g, '')));
+  }, [busqueda, proveedores]);
+
+  const cambiar = (index: number, patch: Partial<ContratacionInput>) => {
+    onChange(value.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
+  };
+  const agregar = () => onChange([...value, filaVacia()]);
+  const quitar = (index: number) => onChange(value.filter((_, rowIndex) => rowIndex !== index));
+  const totalCentavos = value.reduce((sum, row) => {
+    const amount = Number(row.importe_contratado);
+    return sum + (Number.isFinite(amount) ? Math.round(amount * 100) : 0);
+  }, 0);
+
+  return (
+    <section className={`contract-entry ${compact ? 'compact' : ''}`}>
+      <div className="contract-entry-heading">
+        <div><span className="eyebrow">Fondo Compensador</span><h4>Contrataciones y proveedores</h4></div>
+        <label className="contract-search">Buscar proveedor<input value={busqueda} onChange={(event) => setBusqueda(event.target.value)} placeholder="Razón social o CUIT" disabled={disabled} /></label>
+      </div>
+      {error && <div className="notice error" role="alert">{error}</div>}
+      <div className="contract-table-wrap">
+        <table className="contract-table">
+          <thead><tr><th>Proveedor</th><th>CUIT</th><th>Objeto de la contratación</th><th>Importe contratado</th>{!compact && <th>Fecha</th>}<th>Acciones</th></tr></thead>
+          <tbody>
+            {value.length === 0 && <tr><td colSpan={compact ? 5 : 6} className="empty-cell">Agregá al menos una contratación para crear el expediente.</td></tr>}
+            {value.map((row, index) => {
+              const selected = proveedores.find((provider) => provider.id_proveedor === row.proveedor_id);
+              const options = selected && !visibles.some((provider) => provider.id_proveedor === selected.id_proveedor) ? [selected, ...visibles] : visibles;
+              return <tr key={`contratacion-${index}`}>
+                <td><select aria-label={`Proveedor de contratación ${index + 1}`} value={row.proveedor_id} disabled={disabled} required onChange={(event) => cambiar(index, { proveedor_id: event.target.value })}>
+                  <option value="">Seleccionar proveedor</option>
+                  {options.map((provider) => <option key={provider.id_proveedor} value={provider.id_proveedor}>{provider.razon_social}</option>)}
+                </select></td>
+                <td className="contract-cuit">{selected?.cuit || '—'}</td>
+                <td><input aria-label={`Objeto de contratación ${index + 1}`} value={row.objeto} disabled={disabled} required maxLength={4000} onChange={(event) => cambiar(index, { objeto: event.target.value })} placeholder="Objeto contratado" /></td>
+                <td><input aria-label={`Importe contratado ${index + 1}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={row.importe_contratado} disabled={disabled} required onChange={(event) => cambiar(index, { importe_contratado: event.target.value })} placeholder="0,00" /></td>
+                {!compact && <td><input aria-label={`Fecha de contratación ${index + 1}`} type="date" value={row.fecha} disabled={disabled} required onChange={(event) => cambiar(index, { fecha: event.target.value })} /></td>}
+                <td><button className="icon-button danger" type="button" aria-label={`Quitar contratación ${index + 1}`} title="Quitar contratación" disabled={disabled} onClick={() => quitar(index)}><Trash2 size={16} /></button></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="contract-entry-footer">
+        <button className="secondary" type="button" disabled={disabled} onClick={agregar}><Plus size={16} />Agregar contratación</button>
+        <strong>Total contratado: {new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(totalCentavos / 100)}</strong>
+      </div>
+    </section>
+  );
+}

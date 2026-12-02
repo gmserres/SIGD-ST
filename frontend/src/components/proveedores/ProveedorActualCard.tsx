@@ -14,6 +14,7 @@ import type {
   SeleccionProveedor,
 } from '../../api/seleccionesProveedor';
 import type { Proveedor } from '../../api/proveedores';
+import { formatearFechaHoraArgentina } from '../../utils/fechas';
 import { HistorialProveedoresModal } from './HistorialProveedoresModal';
 import { ProveedorSelectorModal } from './ProveedorSelectorModal';
 
@@ -38,10 +39,7 @@ function mostrarCuit(cuit: string): string {
 }
 
 function mostrarFecha(fecha: string): string {
-  return new Intl.DateTimeFormat('es-AR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(fecha));
+  return formatearFechaHoraArgentina(fecha);
 }
 
 function mensajeError(

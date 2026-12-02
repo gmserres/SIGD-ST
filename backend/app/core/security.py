@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.composition.auth import auth_service
 from app.domain.roles import RolUsuario
 from app.schemas.auth import UsuarioRead
+from app.core.actor_context import establecer_actor
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -52,16 +53,29 @@ def requerir_administrador(
     return usuario
 
 
+def requerir_responsable_contractual(
+    usuario: Annotated[UsuarioRead, Depends(usuario_actual)],
+) -> UsuarioRead:
+    if usuario.rol not in (RolUsuario.ADMINISTRADOR, RolUsuario.SECRETARIO_TECNICO):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permiso insuficiente.")
+    return usuario
+
+
 def autorizar_operacion(
     request: Request,
     usuario: Annotated[UsuarioRead, Depends(usuario_actual)],
 ) -> UsuarioRead:
     if usuario.rol in (RolUsuario.ADMINISTRADOR, RolUsuario.SECRETARIO_TECNICO):
-        return usuario
-    if request.method in ("GET", "HEAD", "OPTIONS"):
-        return usuario
-    if usuario.rol == RolUsuario.OPERADOR and not any(
+        autorizado = True
+    elif request.method in ("GET", "HEAD", "OPTIONS"):
+        autorizado = True
+    elif usuario.rol == RolUsuario.OPERADOR and not any(
         fragmento in request.url.path for fragmento in _ACTOS_SECRETARIO
     ):
-        return usuario
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permiso insuficiente.")
+        autorizado = True
+    else:
+        autorizado = False
+    if not autorizado:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Permiso insuficiente.")
+    establecer_actor(usuario)
+    return usuario

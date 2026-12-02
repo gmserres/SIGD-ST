@@ -20,6 +20,12 @@ def a_modelo(
         observaciones=data.observaciones,
         tamano_bytes=data.tamano_bytes,
         mime_type=data.mime_type,
+        contratacion_id=data.contratacion_id,
+        estado_op=(
+            "PENDIENTE_IDENTIFICACION"
+            if data.tipo.strip().upper() == "OP"
+            else None
+        ),
     )
 
 
@@ -34,4 +40,14 @@ def a_schema(modelo: DocumentoModel) -> DocumentoRead:
         observaciones=modelo.observaciones,
         tamano_bytes=modelo.tamano_bytes,
         mime_type=modelo.mime_type,
+        contratacion_id=modelo.contratacion_id,
+        asociada_en=modelo.asociada_en,
+        asociada_por=modelo.asociada_por,
+        importe_bruto_op=modelo.importe_bruto_op,
+        cuit_op=modelo.cuit_op,
+        numero_op=modelo.numero_op,
+        estado_op=modelo.estado_op,
+        motivo_invalidacion_op=modelo.motivo_invalidacion_op,
+        invalidada_en=modelo.invalidada_en,
+        invalidada_por=modelo.invalidada_por,
     )

@@ -455,6 +455,7 @@ class AnalisisOPService:
                 documento
                 for documento in documentos
                 if documento.tipo.upper() == "OP"
+                and getattr(documento, "estado_op", "VIGENTE") != "INVALIDADA"
             ),
             None,
         )

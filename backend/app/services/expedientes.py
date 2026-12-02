@@ -36,7 +36,7 @@ class ExpedienteService:
     def __init__(self, repository: ExpedienteRepository) -> None:
         self._repository = repository
 
-    def crear(self, data: ExpedienteCreate) -> ExpedienteRead:
+    def crear(self, data: ExpedienteCreate, usuario_id: str | None = None) -> ExpedienteRead:
         if data.numero_disposicion is not None:
             raise EscrituraNumeroDisposicionLegacyDeshabilitadaError()
         expediente = Expediente(
@@ -54,7 +54,13 @@ class ExpedienteService:
             numero_disposicion=data.numero_disposicion,
             creado=datetime.now(),
         )
-        self._repository.guardar(expediente)
+        if data.contrataciones:
+            crear_contrataciones = getattr(self._repository, "crear_contrataciones", None)
+            if crear_contrataciones is None or usuario_id is None:
+                raise ValueError("No está habilitada la creación atómica de contratos para este repositorio.")
+            crear_contrataciones(expediente, data.contrataciones, usuario_id)
+        else:
+            self._repository.guardar(expediente)
         return self._a_read(expediente)
 
     def listar(self) -> list[ExpedienteRead]:

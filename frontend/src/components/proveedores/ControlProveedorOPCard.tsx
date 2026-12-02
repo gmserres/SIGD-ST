@@ -36,6 +36,10 @@ const etiquetasControl: Record<EstadoControlProveedorOP, string> = {
   NO_VERIFICABLE: 'No verificable',
   SIN_PROVEEDOR_SELECCIONADO: 'Sin proveedor seleccionado',
   SIN_SOLICITUD_ASOCIADA: 'Sin Solicitud asociada',
+  CONTRATACION_NO_VERIFICABLE: 'Contratación no verificable',
+  PROVEEDOR_CONTRATADO_INACTIVO: 'Proveedor contratado inactivo',
+  REQUIERE_REGULARIZACION_OP: 'CUIT de OP diferente al contratado',
+  OP_INVALIDADA: 'OP invalidada',
 };
 
 const etiquetasHabilitacion:
@@ -46,6 +50,10 @@ Record<EstadoHabilitacionProveedorOP, string> = {
   REQUIERE_NUEVO_CONTROL: 'Requiere nuevo control',
   PROVEEDOR_NO_VERIFICABLE: 'Revisión requerida',
   SIN_SOLICITUD_ASOCIADA: 'Sin Solicitud asociada',
+  CONTRATACION_NO_VERIFICABLE: 'Vincular OP a contratación',
+  PROVEEDOR_CONTRATADO_INACTIVO: 'Proveedor contratado inactivo',
+  REQUIERE_REGULARIZACION_OP: 'Regularizar la OP',
+  OP_INVALIDADA: 'OP invalidada',
 };
 
 function claseEstado(
@@ -55,6 +63,10 @@ function claseEstado(
   if (
     estado === 'REQUIERE_REASIGNACION_PROVEEDOR'
     || estado === 'PROVEEDOR_NO_VERIFICABLE'
+    || estado === 'REQUIERE_REGULARIZACION_OP'
+    || estado === 'OP_INVALIDADA'
+    || estado === 'CONTRATACION_NO_VERIFICABLE'
+    || estado === 'PROVEEDOR_CONTRATADO_INACTIVO'
   ) {
     return 'red';
   }
@@ -276,7 +288,7 @@ export function ControlProveedorOPCard({
               </p>
               <div className="control-proveedor-op-comparison">
                 <div>
-                  <span>Seleccionado</span>
+                  <span>{control.contratacion_id ? 'Proveedor contratado' : 'Proveedor seleccionado'}</span>
                   <strong>
                     {mostrarRazonSocial(
                       control.razon_social_seleccionada,

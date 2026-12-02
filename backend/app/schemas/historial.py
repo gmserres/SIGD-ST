@@ -1,5 +1,4 @@
-from datetime import datetime
-from typing import Optional
+from datetime import date, datetime
 from pydantic import BaseModel
 
 class HistorialRead(BaseModel):
@@ -8,4 +7,10 @@ class HistorialRead(BaseModel):
     accion: str
     usuario: str
     fecha: datetime
-    detalle: Optional[str] = None
+    fecha_administrativa: date | None = None
+    usuario_id: str | None = None
+    entidad_tipo: str | None = None
+    entidad_id: str | None = None
+    documento_op_id: str | None = None
+    motivo: str | None = None
+    detalle: str | None = None

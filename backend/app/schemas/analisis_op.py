@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DocumentoComercialExtraido(BaseModel):
@@ -9,12 +9,12 @@ class DocumentoComercialExtraido(BaseModel):
     letra: str
     numero: str
     fecha: str
-    importe: float
+    importe: Decimal
 
 
 class RetencionExtraida(BaseModel):
     concepto: str
-    importe: float
+    importe: Decimal
 
 
 class AnalisisOPRead(BaseModel):
@@ -28,8 +28,8 @@ class AnalisisOPRead(BaseModel):
     orden_pago: Optional[str]
     liquidacion: Optional[str]
     fecha_op: Optional[str]
-    importe_bruto: Optional[float]
-    importe_neto: Optional[float]
+    importe_bruto: Optional[Decimal]
+    importe_neto: Optional[Decimal]
     valor_uc: Decimal | None
     norma_uc: str | None
     cantidad_uc: Decimal | None
@@ -42,3 +42,5 @@ class AnalisisOPRead(BaseModel):
     validaciones: List[str]
     advertencias: List[str]
     faltantes: List[str]
+    bloqueos_deterministicos: List[str] = Field(default_factory=list)
+    advertencias_deterministicas: List[str] = Field(default_factory=list)

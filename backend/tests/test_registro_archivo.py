@@ -55,13 +55,13 @@ class RegistroArchivoServiceTest(unittest.TestCase):
         self.persistence.registrar.assert_called_once_with(
             "EXP-1",
             date(2026, 8, 2),
-            "Secretario Técnico",
+            "sistema",
         )
         self.assertEqual(resultado.estado, EstadoExpediente.ARCHIVADO)
         self.assertEqual(resultado.fecha_archivo, date(2026, 8, 2))
         self.assertEqual(
             resultado.usuario_registro_archivo,
-            "Secretario Técnico",
+            "sistema",
         )
 
     def test_rechaza_fecha_futura_sin_invocar_persistencia(self):

@@ -11,6 +11,7 @@ from app.infrastructure.database.mappers.documento_mapper import (
 from app.infrastructure.database.models.expediente_model import (
     ExpedienteModel,
 )
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.infrastructure.database.persistence.validacion_vigencia import (
     MOTIVO_CARGA_OP,
     USUARIO_CAMBIO_MATERIAL,
@@ -48,6 +49,20 @@ class PostgresCargarOPPersistence:
                     raise KeyError(expediente_id)
                 if expediente.estado in ESTADOS_TERMINALES_ORDINARIOS:
                     raise ExpedienteTerminalError(expediente_id, expediente.estado)
+
+                if not data.contratacion_id:
+                    raise ValueError("Debe asociar la OP a una contratación vigente.")
+                contratacion = session.scalar(
+                    select(ContratacionModel)
+                    .where(
+                        ContratacionModel.id == data.contratacion_id,
+                        ContratacionModel.expediente_id == expediente_id,
+                        ContratacionModel.estado == "VIGENTE",
+                    )
+                    .with_for_update()
+                )
+                if contratacion is None:
+                    raise ValueError("La contratación seleccionada no está vigente en este expediente.")
 
                 documento = a_modelo(
                     expediente_id,

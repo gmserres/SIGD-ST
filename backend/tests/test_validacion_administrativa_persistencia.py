@@ -355,7 +355,7 @@ class ValidacionAdministrativaPersistenciaTest(unittest.TestCase):
         registrar.assert_called_once_with(
             validacion_calculada=calculada_normal,
             resultado="VALIDADA",
-            usuario="Secretario Técnico",
+            usuario="sistema",
         )
 
         calculada_observada = self._calculada(
@@ -390,7 +390,7 @@ class ValidacionAdministrativaPersistenciaTest(unittest.TestCase):
         registrar.assert_called_once_with(
             validacion_calculada=calculada_observada,
             resultado="VALIDADA_CON_OBSERVACIONES",
-            usuario="Operador",
+            usuario="sistema",
             motivo_observacion=data.motivo,
         )
 

@@ -6,9 +6,14 @@ from app.repositories.registrar_firma_persistence import (
     RegistrarFirmaPersistence,
 )
 from app.schemas.expediente import ExpedienteRead
+from app.core.actor_context import obtener_actor_actual
+
+USUARIO_REGISTRO_FIRMA = "sistema"  # compatibilidad de importación; API autenticada usa el actor de la petición.
 
 
-USUARIO_REGISTRO_FIRMA = "Secretario Técnico"
+def _usuario_responsable() -> str:
+    actor = obtener_actor_actual()
+    return getattr(actor, "nombre", None) or USUARIO_REGISTRO_FIRMA
 
 
 class FechaFirmaFuturaError(ValueError):
@@ -38,6 +43,6 @@ class RegistroFirmaService:
         actualizado = self._persistence.registrar(
             expediente_id,
             fecha_firma,
-            USUARIO_REGISTRO_FIRMA,
+            _usuario_responsable(),
         )
         return ExpedienteRead(**asdict(actualizado))

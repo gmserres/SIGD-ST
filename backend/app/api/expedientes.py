@@ -5,12 +5,15 @@ from fastapi import (
     HTTPException,
     Response,
     UploadFile,
+    Depends,
 )
+from typing import Annotated
 from fastapi.responses import FileResponse, PlainTextResponse
 from pathlib import Path
 
 from app.core.storage import guardar_upload
 from app.domain.estados import EstadoExpediente
+from app.domain.roles import RolUsuario
 from app.schemas.analisis_op import AnalisisOPRead
 from app.schemas.control_proveedor_op import ControlProveedorOPRead
 from app.schemas.control_proveedor_op_registro import (
@@ -41,6 +44,12 @@ from app.schemas.validacion import (
 )
 from app.schemas.validacion_observada import ValidacionObservadaCreate
 from app.composition.analisis_op import analisis_op_service
+from app.composition.contrataciones import contrataciones_service
+from app.services.contrataciones import ContratacionConflictoError
+from app.core.security import requerir_responsable_contractual, usuario_actual
+from app.core.actor_context import obtener_actor_actual
+from app.schemas.auth import UsuarioRead
+from app.schemas.contratacion import AsociacionContractualCreate, IdentificacionOPCreate
 from app.composition.control_proveedor_op import (
     control_proveedor_op_service,
     registrar_control_proveedor_op_service,
@@ -80,6 +89,7 @@ from app.services.disposiciones import (
     disposicion_service,
 )
 from app.repositories.disposicion_repository import (
+    DisposicionExpedienteAmbiguoError,
     DisposicionYaRegistradaError,
 )
 from app.repositories.control_proveedor_op_repository import (
@@ -142,6 +152,11 @@ from app.domain.finalizacion_expediente import ExpedienteTerminalError
 router = APIRouter()
 
 
+def _usuario_autenticado_legible() -> str:
+    actor = obtener_actor_actual()
+    return getattr(actor, "nombre", None) or "sistema"
+
+
 def _error_finalizacion(exc: Exception) -> HTTPException:
     if isinstance(exc, KeyError):
         return HTTPException(status_code=404, detail="Expediente no encontrado")
@@ -180,7 +195,11 @@ def consultar_habilitacion_desistimiento(expediente_id: str):
 def cerrar_expediente(expediente_id: str, data: CierreExpedienteCreate):
     try:
         resultado = finalizacion_expediente_service.cerrar(expediente_id, data)
-        historial_service.registrar(expediente_id, "EXPEDIENTE_CERRADO")
+        historial_service.registrar(
+            expediente_id, "EXPEDIENTE_CERRADO",
+            fecha_administrativa=data.fecha_cierre,
+            entidad_tipo="EXPEDIENTE", entidad_id=expediente_id,
+        )
         return resultado
     except (KeyError, FinalizacionExpedienteError, FechaFinalizacionFuturaError) as exc:
         raise _error_finalizacion(exc) from exc
@@ -194,6 +213,9 @@ def desistir_expediente(expediente_id: str, data: DesistimientoExpedienteCreate)
             expediente_id,
             "EXPEDIENTE_DESISTIDO",
             detalle=data.motivo_desistimiento,
+            fecha_administrativa=data.fecha_desistimiento,
+            entidad_tipo="EXPEDIENTE", entidad_id=expediente_id,
+            motivo=data.motivo_desistimiento,
         )
         return resultado
     except (KeyError, FinalizacionExpedienteError, FechaFinalizacionFuturaError) as exc:
@@ -220,10 +242,19 @@ def actualizar_parametros_institucionales(data: ParametrosInstitucionalesUpdate)
 
 
 @router.post("", response_model=ExpedienteRead)
-def crear_expediente(data: ExpedienteCreate):
+def crear_expediente(
+    data: ExpedienteCreate,
+    actor: Annotated[UsuarioRead, Depends(usuario_actual)],
+):
+    if data.tipo_tramite == "FONDO_COMPENSADOR" and not data.contrataciones:
+        raise HTTPException(status_code=422, detail="Debe registrar al menos una contratación para crear un expediente de Fondo Compensador.")
+    if data.contrataciones and actor.rol not in (RolUsuario.ADMINISTRADOR, RolUsuario.SECRETARIO_TECNICO):
+        raise HTTPException(status_code=403, detail="Sólo Administrador o Secretario Técnico puede registrar contrataciones.")
     try:
-        expediente = expediente_service.crear(data)
+        expediente = expediente_service.crear(data, actor.id)
     except EscrituraNumeroDisposicionLegacyDeshabilitadaError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     historial_service.registrar(expediente.id, "EXPEDIENTE_CREADO", detalle=f"Expediente {expediente.numero_interno}")
     return expediente
@@ -275,6 +306,11 @@ def actualizar_expediente(expediente_id: str, data: ExpedienteUpdate):
 
 @router.post("/{expediente_id}/documentos", response_model=DocumentoRead)
 def agregar_documento(expediente_id: str, data: DocumentoCreate):
+    if data.tipo.strip().upper() == "OP":
+        raise HTTPException(
+            status_code=409,
+            detail="Las Órdenes de Pago deben cargarse como archivo para aplicar asociación y controles económicos.",
+        )
     obtener_expediente(expediente_id)
     documento = documento_service.agregar(expediente_id, data)
     historial_service.registrar(expediente_id, "DOCUMENTO_AGREGADO", detalle=f"{documento.tipo}: {documento.nombre_archivo}")
@@ -288,6 +324,11 @@ async def subir_documento(
     observaciones: str | None = Form(default=None),
     file: UploadFile = File(...),
 ):
+    if tipo.strip().upper() == "OP":
+        raise HTTPException(
+            status_code=409,
+            detail="Las Órdenes de Pago deben cargarse por el endpoint específico para asociarlas a una contratación.",
+        )
     obtener_expediente(expediente_id)
     nombre_original, ruta_relativa, tamano_bytes, mime_type = await guardar_upload(expediente_id, file, tipo.lower())
     try:
@@ -350,7 +391,11 @@ def extraer_texto_documento(expediente_id: str, documento_id: str):
 
 
 @router.post("/{expediente_id}/documentos/op", response_model=DocumentoRead)
-async def cargar_op(expediente_id: str, file: UploadFile = File(...)):
+async def cargar_op(
+    expediente_id: str,
+    file: UploadFile = File(...),
+    contratacion_id: Annotated[str | None, Form()] = None,
+):
     obtener_expediente(expediente_id)
 
     nombre_original, ruta_relativa, tamano_bytes, mime_type = await guardar_upload(expediente_id, file, "op")
@@ -367,6 +412,7 @@ async def cargar_op(expediente_id: str, file: UploadFile = File(...)):
                 ),
                 tamano_bytes=tamano_bytes,
                 mime_type=mime_type,
+                contratacion_id=contratacion_id,
             ),
         )
     except Exception:
@@ -543,7 +589,30 @@ def _analizar_documento_op_o_error(
 )
 def obtener_analisis_op(expediente_id: str):
     obtener_expediente(expediente_id)
-    return _analizar_op_o_conflicto(expediente_id, reconstruir=True)
+    analisis = _analizar_op_o_conflicto(expediente_id, reconstruir=True)
+    documentos_op = [
+        documento for documento in documento_service.listar_por_expediente(expediente_id)
+        if documento.tipo.upper() == "OP" and documento.estado_op != "INVALIDADA"
+    ]
+    bloqueos: list[str] = []
+    advertencias: list[str] = []
+    for documento in documentos_op:
+        try:
+            analisis_op = analisis_op_service.reconstruir_documento(
+                expediente_id, documento.id
+            )
+            bloqueos_op, advertencias_op = contrataciones_service.diagnosticar_analisis_op(
+                expediente_id, documento.id, analisis_op
+            )
+            bloqueos.extend(bloqueos_op)
+            advertencias.extend(advertencias_op)
+        except (KeyError, HTTPException):
+            bloqueos.append(
+                f"No se pudo verificar determinísticamente la OP {documento.numero_op or documento.id}."
+            )
+    analisis.bloqueos_deterministicos = list(dict.fromkeys(bloqueos))
+    analisis.advertencias_deterministicas = list(dict.fromkeys(advertencias))
+    return analisis
 
 
 @router.post(
@@ -553,18 +622,116 @@ def obtener_analisis_op(expediente_id: str):
 def analizar_documento_op(
     expediente_id: str,
     documento_id: str,
+    actor: Annotated[UsuarioRead | None, Depends(usuario_actual)] = None,
 ):
     obtener_expediente(expediente_id)
+    documento_previo = documento_service.obtener(expediente_id, documento_id)
     analisis = _analizar_documento_op_o_error(
         expediente_id,
         documento_id,
     )
+    if isinstance(analisis, AnalisisOPRead):
+        try:
+            advertencia_razon_social = contrataciones_service.registrar_analisis_op(
+                expediente_id, documento_id, analisis, actor,
+            )
+        except ContratacionConflictoError as exc:
+            bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
+                expediente_id, documento_id, analisis
+            )
+            analisis.bloqueos_deterministicos = bloqueos or [str(exc)]
+            analisis.advertencias_deterministicas = advertencias
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "mensaje": "El análisis documental detectó bloqueos determinísticos.",
+                    "bloqueos": analisis.bloqueos_deterministicos,
+                    "advertencias": analisis.advertencias_deterministicas,
+                },
+            ) from exc
+        if advertencia_razon_social and advertencia_razon_social not in analisis.advertencias:
+            analisis.advertencias.append(advertencia_razon_social)
+        bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
+            expediente_id, documento_id, analisis
+        )
+        analisis.bloqueos_deterministicos = bloqueos
+        analisis.advertencias_deterministicas = advertencias
     historial_service.registrar(
         expediente_id,
         "OP_ANALIZADA_IA",
+        usuario=actor.nombre if actor else "sistema",
         detalle=f"Documento {documento_id} | Modo {analisis.modo}",
     )
+    numero_identificado = (analisis.orden_pago or "").strip()
+    if documento_previo and not documento_previo.numero_op and numero_identificado:
+        historial_service.registrar(
+            expediente_id,
+            "OP_IDENTIFICACION_REGULARIZADA",
+            usuario=actor.nombre if actor else "sistema",
+            detalle=f"Documento {documento_id} | número identificado: {numero_identificado}",
+        )
     return analisis
+
+
+@router.post(
+    "/{expediente_id}/documentos/{documento_id}/asociacion-contractual",
+    response_model=AnalisisOPRead,
+)
+def regularizar_asociacion_contractual_op(
+    expediente_id: str,
+    documento_id: str,
+    data: AsociacionContractualCreate,
+    actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
+):
+    obtener_expediente(expediente_id)
+    analisis = _analizar_documento_op_o_error(expediente_id, documento_id)
+    try:
+        advertencia = contrataciones_service.asociar_op_historica(
+            expediente_id, documento_id, data.contratacion_id, analisis, actor,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Orden de Pago o expediente no encontrado.") from exc
+    except ContratacionConflictoError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if advertencia and advertencia not in analisis.advertencias:
+        analisis.advertencias.append(advertencia)
+    historial_service.registrar(
+        expediente_id,
+        "OP_ASOCIACION_CONTRACTUAL_REGULARIZADA",
+        usuario=actor.nombre,
+        detalle=f"Documento {documento_id} | Contratación {data.contratacion_id}",
+        entidad_tipo="DOCUMENTO", entidad_id=documento_id,
+        documento_op_id=documento_id,
+    )
+    return analisis
+
+
+@router.post(
+    "/{expediente_id}/documentos/{documento_id}/identificacion-op",
+    response_model=DocumentoRead,
+)
+def regularizar_identificacion_op(
+    expediente_id: str,
+    documento_id: str,
+    data: IdentificacionOPCreate,
+    actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
+):
+    obtener_expediente(expediente_id)
+    try:
+        documento = contrataciones_service.regularizar_identificacion_op(
+            expediente_id, documento_id, data, actor,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Orden de Pago o expediente no encontrado.") from exc
+    except ContratacionConflictoError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    historial_service.registrar(
+        expediente_id,
+        "OP_IDENTIFICACION_REGULARIZADA",
+        usuario=actor.nombre,
+        detalle=f"Documento {documento_id} | número transcripto y verificado desde el original: {data.numero_op}",
+    )
+    return documento
 
 
 @router.get(
@@ -576,11 +743,17 @@ def obtener_analisis_documento_op(
     documento_id: str,
 ):
     obtener_expediente(expediente_id)
-    return _analizar_documento_op_o_error(
+    analisis = _analizar_documento_op_o_error(
         expediente_id,
         documento_id,
         reconstruir=True,
     )
+    bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
+        expediente_id, documento_id, analisis
+    )
+    analisis.bloqueos_deterministicos = bloqueos
+    analisis.advertencias_deterministicas = advertencias
+    return analisis
 
 
 def _controlar_proveedor_op_o_error(
@@ -778,7 +951,7 @@ def validar_expediente(expediente_id: str):
     expediente = validacion_service.registrar(
         validacion_calculada=resultado,
         resultado="VALIDADA",
-        usuario="Secretario Técnico",
+        usuario=_usuario_autenticado_legible(),
     )
     historial_service.registrar(expediente_id, "EXPEDIENTE_VALIDADO")
     return expediente
@@ -809,13 +982,13 @@ def validar_expediente_con_observaciones(expediente_id: str, data: ValidacionObs
     expediente = validacion_service.registrar(
         validacion_calculada=resultado,
         resultado="VALIDADA_CON_OBSERVACIONES",
-        usuario=data.usuario,
+        usuario=_usuario_autenticado_legible(),
         motivo_observacion=data.motivo,
     )
     historial_service.registrar(
         expediente_id,
         "EXPEDIENTE_VALIDADO_CON_OBSERVACIONES",
-        usuario=data.usuario,
+        usuario=_usuario_autenticado_legible(),
         detalle=detalle,
     )
     return expediente
@@ -845,6 +1018,8 @@ def _traducir_error_borrador(exc: Exception) -> HTTPException:
     if isinstance(exc, DisposicionOPNoEncontradaError):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, DisposicionOPAmbiguaError):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, DisposicionExpedienteAmbiguoError):
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, DocumentoOPNoEncontradoError):
         return HTTPException(status_code=404, detail=str(exc))
@@ -1120,6 +1295,9 @@ def emitir_disposicion_documento(
     historial_service.registrar(
         expediente_id,
         "DISPOSICION_GENERADA",
+        entidad_tipo="DISPOSICION",
+        entidad_id=getattr(resultado, "id_disposicion", None),
+        documento_op_id=documento_id,
         detalle=(
             f"Documento OP: {documento_id} | "
             f"Disposición: {resultado.numero_disposicion}"
@@ -1171,10 +1349,16 @@ def registrar_firma(
     data: RegistroFirmaCreate,
 ):
     try:
-        return registro_firma_service.registrar(
+        resultado = registro_firma_service.registrar(
             expediente_id,
             data.fecha_firma,
         )
+        historial_service.registrar(
+            expediente_id, "DISPOSICION_FORMALIZADA_LEGACY",
+            fecha_administrativa=data.fecha_firma,
+            entidad_tipo="EXPEDIENTE", entidad_id=expediente_id,
+        )
+        return resultado
     except ExpedienteNoEncontradoAlRegistrarFirmaError as exc:
         raise HTTPException(
             status_code=404,
@@ -1203,10 +1387,16 @@ def registrar_archivo(
     data: RegistroArchivoCreate,
 ):
     try:
-        return registro_archivo_service.registrar(
+        resultado = registro_archivo_service.registrar(
             expediente_id,
             data.fecha_archivo,
         )
+        historial_service.registrar(
+            expediente_id, "EXPEDIENTE_ARCHIVADO",
+            fecha_administrativa=data.fecha_archivo,
+            entidad_tipo="EXPEDIENTE", entidad_id=expediente_id,
+        )
+        return resultado
     except ExpedienteNoEncontradoAlRegistrarArchivoError as exc:
         raise HTTPException(
             status_code=404,
@@ -1234,10 +1424,16 @@ def archivar_expediente_finalizado(
     data: RegistroArchivoCreate,
 ):
     try:
-        return registro_archivo_service.registrar_finalizado(
+        resultado = registro_archivo_service.registrar_finalizado(
             expediente_id,
             data.fecha_archivo,
         )
+        historial_service.registrar(
+            expediente_id, "EXPEDIENTE_ARCHIVADO",
+            fecha_administrativa=data.fecha_archivo,
+            entidad_tipo="EXPEDIENTE", entidad_id=expediente_id,
+        )
+        return resultado
     except ExpedienteNoEncontradoAlRegistrarArchivoError as exc:
         raise HTTPException(
             status_code=404,

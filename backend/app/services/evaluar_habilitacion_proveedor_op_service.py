@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from app.domain.control_proveedor_op import EstadoControlProveedorOP
+from app.domain.control_proveedor_op import EstadoControlProveedorOP
 from app.domain.habilitacion_proveedor_op import (
     EstadoHabilitacionProveedorOP,
     HabilitacionProveedorOP,
@@ -30,12 +31,14 @@ class EvaluarHabilitacionProveedorOPService:
         seleccion_repository: SeleccionProveedorRepository,
         control_repository: ControlProveedorOPRepository,
         proveedor_repository: ProveedorRepository,
+        contrataciones_service=None,
     ) -> None:
         self._expedientes = expediente_service
         self._documentos = documento_service
         self._selecciones = seleccion_repository
         self._controles = control_repository
         self._proveedores = proveedor_repository
+        self._contrataciones = contrataciones_service
 
     def evaluar(
         self,
@@ -43,7 +46,36 @@ class EvaluarHabilitacionProveedorOPService:
         documento_op_id: str,
     ) -> HabilitacionProveedorOPRead:
         expediente = self._expedientes.obtener(expediente_id)
-        self._validar_documento(expediente_id, documento_op_id)
+        documento = self._validar_documento(expediente_id, documento_op_id)
+        if getattr(documento, "estado_op", None) == "INVALIDADA":
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.OP_INVALIDADA,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=documento.contratacion_id,
+                mensaje="La OP está invalidada y no puede generar una Disposición.",
+                proxima_accion="Incorporar la OP correcta asociada a su contratación.",
+            )
+        if (
+            getattr(expediente, "tipo_tramite", None) == "FONDO_COMPENSADOR"
+            and expediente.solicitud_intervencion_id is None
+            and getattr(documento, "contratacion_id", None) is None
+        ):
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE,
+                contratacion_id=None,
+                mensaje="La OP todavía no está asociada a una contratación específica.",
+                proxima_accion="Asociar la OP a una contratación vigente del Expediente.",
+            )
+        if (
+            getattr(expediente, "tipo_tramite", None) == "FONDO_COMPENSADOR"
+            and getattr(documento, "contratacion_id", None) is not None
+            and self._contrataciones is not None
+        ):
+            return self._evaluar_contratacion(
+                expediente_id, documento_op_id, expediente, documento
+            )
         solicitud_id = expediente.solicitud_intervencion_id
 
         if solicitud_id is None:
@@ -184,7 +216,7 @@ class EvaluarHabilitacionProveedorOPService:
         self,
         expediente_id: str,
         documento_op_id: str,
-    ) -> None:
+    ):
         documento = self._documentos.obtener_por_id(documento_op_id)
         if documento is None:
             raise DocumentoOPNoEncontradoError(documento_op_id)
@@ -195,6 +227,114 @@ class EvaluarHabilitacionProveedorOPService:
             )
         if documento.tipo.upper() != "OP":
             raise DocumentoNoEsOPError(documento_op_id)
+        return documento
+
+    def _evaluar_contratacion(
+        self, expediente_id: str, documento_op_id: str, expediente, documento
+    ) -> HabilitacionProveedorOPRead:
+        contrato = self._contrataciones.proveedor_contratacion_op(
+            expediente_id, documento.contratacion_id
+        )
+        if contrato is None or contrato.estado_contratacion != "VIGENTE":
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=documento.contratacion_id,
+                mensaje="La contratación vinculada a la OP no está vigente o no corresponde al Expediente.",
+                proxima_accion="Revisar la contratación asociada a esta OP.",
+            )
+        if not contrato.proveedor_activo:
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.PROVEEDOR_CONTRATADO_INACTIVO,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                proveedor_id=contrato.proveedor_id,
+                cuit=contrato.proveedor_cuit,
+                razon_social=contrato.proveedor_razon_social,
+                en_maestro=True, activo=False,
+                mensaje="El proveedor de la contratación está inactivo en el Maestro de Proveedores.",
+                proxima_accion="Regularizar el estado del proveedor por el circuito administrativo vigente.",
+            )
+        ultimo = self._controles.obtener_ultimo_por_documento(documento_op_id)
+        if (
+            ultimo is None
+            or ultimo.expediente_id != expediente_id
+            or ultimo.documento_op_id != documento_op_id
+            or ultimo.contratacion_id != contrato.contratacion_id
+        ):
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.REQUIERE_NUEVO_CONTROL,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                mensaje="No existe un control de proveedor vigente para la contratación asociada a esta OP.",
+                proxima_accion="Ejecutar el control del proveedor contratado para esta OP.",
+            )
+        if documento.estado_op == "INVALIDADA":
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.OP_INVALIDADA,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                control_id=ultimo.id_control,
+                mensaje="La OP está invalidada y no puede habilitarse ni generar una Disposición.",
+                proxima_accion="Incorporar la OP correcta o regularizar la identificación documental.",
+            )
+        if not documento.numero_op or documento.estado_op != "VIGENTE":
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.PROVEEDOR_NO_VERIFICABLE,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                control_id=ultimo.id_control,
+                mensaje="La OP no tiene número confiable vigente; no puede emitirse una Disposición.",
+                proxima_accion="Regularizar el número desde el documento original.",
+            )
+        if ultimo.estado == EstadoControlProveedorOP.NO_VERIFICABLE:
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.PROVEEDOR_NO_VERIFICABLE,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                control_id=ultimo.id_control,
+                mensaje="No se pudo verificar el CUIT de la OP contra la contratación.",
+                proxima_accion="Revisar el documento original y regularizar sus datos.",
+            )
+        if (
+            ultimo.estado == EstadoControlProveedorOP.CUIT_DIFERENTE
+            or documento.cuit_op != contrato.proveedor_cuit
+            or ultimo.cuit_detectado != contrato.proveedor_cuit
+        ):
+            return self._resultado(
+                expediente_id, documento_op_id,
+                EstadoHabilitacionProveedorOP.REQUIERE_REGULARIZACION_OP,
+                solicitud_id=expediente.solicitud_intervencion_id,
+                contratacion_id=contrato.contratacion_id,
+                control_id=ultimo.id_control,
+                proveedor_id=contrato.proveedor_id,
+                cuit=ultimo.cuit_detectado,
+                razon_social=ultimo.razon_social_detectada,
+                en_maestro=True, activo=True,
+                mensaje="El CUIT de la OP no coincide con el proveedor de su contratación; la OP permanece bloqueada.",
+                proxima_accion="Desafectar o invalidar la OP incorrecta y cargar la correspondiente a esta contratación.",
+            )
+        if ultimo.estado != EstadoControlProveedorOP.COINCIDE:
+            raise RuntimeError("El último control contractual tiene un estado no contemplado.")
+        return self._resultado(
+            expediente_id, documento_op_id,
+            EstadoHabilitacionProveedorOP.HABILITADO,
+            solicitud_id=expediente.solicitud_intervencion_id,
+            contratacion_id=contrato.contratacion_id,
+            control_id=ultimo.id_control,
+            proveedor_id=contrato.proveedor_id,
+            cuit=contrato.proveedor_cuit,
+            razon_social=contrato.proveedor_razon_social,
+            en_maestro=True, activo=True,
+            mensaje="El CUIT de la OP coincide con el proveedor activo de la contratación asociada.",
+            proxima_accion=None,
+        )
 
     @staticmethod
     def _corresponde_a_seleccion_vigente(
@@ -220,6 +360,7 @@ class EvaluarHabilitacionProveedorOPService:
         *,
         solicitud_id: str | None = None,
         seleccion_id: str | None = None,
+        contratacion_id: str | None = None,
         control_id: str | None = None,
         proveedor_id: str | None = None,
         cuit: str | None = None,
@@ -235,6 +376,7 @@ class EvaluarHabilitacionProveedorOPService:
             estado=estado,
             solicitud_intervencion_id=solicitud_id,
             seleccion_proveedor_id=seleccion_id,
+            contratacion_id=contratacion_id,
             control_proveedor_op_id=control_id,
             proveedor_definitivo_id=proveedor_id,
             proveedor_definitivo_cuit=cuit,

@@ -79,6 +79,7 @@ class RegistrarControlProveedorOPService:
             advertencias=tuple(resultado.advertencias),
             fecha_control=self._ahora(),
             modo_analisis=resultado.modo_analisis,
+            contratacion_id=resultado.contratacion_id,
         )
         guardado = self._repository.guardar(control)
         return self._desde_evidencia(guardado)
@@ -88,8 +89,6 @@ class RegistrarControlProveedorOPService:
         resultado: ControlProveedorOPRead,
     ) -> None:
         requeridos = (
-            resultado.solicitud_intervencion_id,
-            resultado.seleccion_proveedor_id,
             resultado.cuit_seleccionado,
             resultado.razon_social_seleccionada,
             resultado.modo_analisis,
@@ -97,6 +96,15 @@ class RegistrarControlProveedorOPService:
         if any(valor is None for valor in requeridos):
             raise RuntimeError(
                 "El resultado persistible del control está incompleto."
+            )
+        es_contractual = resultado.contratacion_id is not None
+        es_solicitud = (
+            resultado.solicitud_intervencion_id is not None
+            and resultado.seleccion_proveedor_id is not None
+        )
+        if not (es_contractual or es_solicitud):
+            raise RuntimeError(
+                "El control no conserva vínculo verificable con contrato ni selección administrativa."
             )
 
     @staticmethod
@@ -120,6 +128,7 @@ class RegistrarControlProveedorOPService:
             documento_op_id=control.documento_op_id,
             solicitud_intervencion_id=control.solicitud_intervencion_id,
             seleccion_proveedor_id=control.seleccion_proveedor_id,
+            contratacion_id=control.contratacion_id,
             estado=EstadoControlProveedorOPAdministrativo(
                 control.estado.value
             ),

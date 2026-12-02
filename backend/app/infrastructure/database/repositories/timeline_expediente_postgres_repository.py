@@ -18,6 +18,10 @@ from app.infrastructure.database.models.seleccion_proveedor_model import (
 from app.infrastructure.database.models.validacion_administrativa_model import (
     ValidacionAdministrativaModel,
 )
+from app.infrastructure.database.models.historial_expediente_model import (
+    HistorialExpedienteModel,
+)
+from app.infrastructure.database.models.usuario_model import UsuarioModel
 from app.repositories.timeline_expediente_repository import (
     FuentesTimelineExpediente,
 )
@@ -109,6 +113,19 @@ class PostgresTimelineExpedienteRepository:
                     )
                 ).all()
             )
+            historial = list(
+                session.scalars(
+                    select(HistorialExpedienteModel)
+                    .where(HistorialExpedienteModel.expediente_id == expediente_id)
+                    .order_by(
+                        HistorialExpedienteModel.registrado_en,
+                        HistorialExpedienteModel.id,
+                    )
+                ).all()
+            )
+            usuarios = dict(session.execute(select(
+                UsuarioModel.id, UsuarioModel.nombre
+            )).all())
             session.expunge_all()
             return FuentesTimelineExpediente(
                 expediente=expediente,
@@ -118,4 +135,6 @@ class PostgresTimelineExpedienteRepository:
                 selecciones=selecciones,
                 controles=controles,
                 disposiciones=disposiciones,
+                historial=historial,
+                usuarios=usuarios,
             )

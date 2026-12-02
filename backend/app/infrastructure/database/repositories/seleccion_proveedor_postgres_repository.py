@@ -46,6 +46,10 @@ class PostgresSeleccionProveedorRepository:
                     raise SeleccionProveedorVigenteError(
                         "La selección vigente cambió antes del reemplazo."
                     )
+                if nueva.id_seleccion == modelo_anterior.id_seleccion:
+                    raise SeleccionProveedorVigenteError(
+                        "La nueva selección debe tener un identificador distinto."
+                    )
                 modelo_anterior.vigente = False
                 session.flush()
                 session.add(a_modelo(nueva))

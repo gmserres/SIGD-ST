@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from pydantic import BaseModel, field_validator
 
@@ -23,6 +24,10 @@ class HabilitacionCierreRead(BaseModel):
     op_pendientes: list[OPPendienteCierreRead]
     mensaje: str
     proxima_accion: str
+    importe_contratado: Decimal = Decimal("0")
+    importe_op_validas: Decimal = Decimal("0")
+    importe_op_formalizadas: Decimal = Decimal("0")
+    saldo_pendiente: Decimal = Decimal("0")
 
 
 class HabilitacionDesistimientoRead(BaseModel):

@@ -17,9 +17,11 @@ from app.infrastructure.database.models.control_proveedor_op_model import (
 )
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.infrastructure.database.models.seleccion_proveedor_model import (
     SeleccionProveedorModel,
 )
+from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.persistence.disposicion_conflicts import (
     traducir_integrity_error_disposicion,
     verificar_disposicion_duplicada,
@@ -65,26 +67,8 @@ class PostgresEmitirDisposicionPersistence:
                 documento_secuencia = documento_id_a_secuencia(
                     disposicion.documento_op_id
                 )
-                seleccion = session.scalar(
-                    select(SeleccionProveedorModel)
-                    .where(
-                        SeleccionProveedorModel.id_seleccion
-                        == disposicion.seleccion_proveedor_id
-                    )
-                    .with_for_update()
-                )
-                if (
-                    seleccion is None
-                    or not seleccion.vigente
-                    or seleccion.expediente_id != expediente_id
-                    or str(seleccion.solicitud_intervencion_id)
-                    != str(expediente.solicitud_intervencion_id)
-                    or str(seleccion.proveedor_id)
-                    != disposicion.proveedor_definitivo_id
-                ):
-                    raise ContextoEmisionObsoletoError(
-                        "La selección habilitante dejó de estar vigente."
-                    )
+                seleccion = None
+                contrato = None
                 documento = session.scalar(
                     select(DocumentoModel)
                     .where(DocumentoModel.secuencia == documento_secuencia)
@@ -97,6 +81,46 @@ class PostgresEmitirDisposicionPersistence:
                 ):
                     raise ContextoEmisionObsoletoError(
                         "La Orden de Pago ya no corresponde al Expediente."
+                    )
+                if expediente.tipo_tramite == "FONDO_COMPENSADOR" and documento.contratacion_id is not None:
+                    contrato = session.scalar(
+                        select(ContratacionModel).where(
+                            ContratacionModel.id == documento.contratacion_id,
+                            ContratacionModel.id == disposicion.contratacion_id,
+                            ContratacionModel.expediente_id == expediente_id,
+                            ContratacionModel.estado == "VIGENTE",
+                        ).with_for_update()
+                    )
+                    if (
+                        contrato is None
+                        or contrato.proveedor_id != disposicion.proveedor_definitivo_id
+                        or documento.cuit_op != contrato.proveedor_cuit
+                        or disposicion.proveedor_definitivo_cuit != contrato.proveedor_cuit
+                        or documento.importe_bruto_op is None
+                        or documento.importe_bruto_op <= 0
+                    ):
+                        raise ContextoEmisionObsoletoError(
+                            "La OP no cumple el vínculo, CUIT o importe vigente de su contratación."
+                        )
+                else:
+                    seleccion = session.scalar(
+                        select(SeleccionProveedorModel).where(
+                            SeleccionProveedorModel.id_seleccion == disposicion.seleccion_proveedor_id
+                        ).with_for_update()
+                    )
+                    if (
+                        seleccion is None
+                        or not seleccion.vigente
+                        or seleccion.expediente_id != expediente_id
+                        or str(seleccion.solicitud_intervencion_id) != str(expediente.solicitud_intervencion_id)
+                        or str(seleccion.proveedor_id) != disposicion.proveedor_definitivo_id
+                    ):
+                        raise ContextoEmisionObsoletoError(
+                            "La selección habilitante dejó de estar vigente."
+                        )
+                if documento.estado_op != "VIGENTE" or not documento.numero_op:
+                    raise ContextoEmisionObsoletoError(
+                        "La OP no tiene un número identificado y vigente; regularice su identificación antes de emitir la Disposición."
                     )
 
                 control = session.scalar(
@@ -114,19 +138,64 @@ class PostgresEmitirDisposicionPersistence:
                     or str(control.id_control)
                     != disposicion.control_proveedor_op_id
                     or control.expediente_id != expediente_id
-                    or str(control.solicitud_intervencion_id)
-                    != str(expediente.solicitud_intervencion_id)
-                    or str(control.seleccion_proveedor_id)
-                    != disposicion.seleccion_proveedor_id
                     or control.estado != "COINCIDE"
                     or control.cuit_detectado
                     != disposicion.proveedor_definitivo_cuit
-                    or control.razon_social_detectada
-                    != disposicion.proveedor_definitivo_razon_social
                 ):
                     raise ContextoEmisionObsoletoError(
                         "El control habilitante dejó de ser autoritativo."
                     )
+
+                contratos_existentes = session.scalar(
+                    select(ContratacionModel.id).where(
+                        ContratacionModel.expediente_id == expediente_id,
+                    ).limit(1)
+                )
+                if contratos_existentes:
+                    contratacion = session.scalar(
+                        select(ContratacionModel).where(
+                            ContratacionModel.id == documento.contratacion_id,
+                            ContratacionModel.expediente_id == expediente_id,
+                            ContratacionModel.estado == "VIGENTE",
+                        ).with_for_update()
+                    )
+                    proveedor_contratado = (
+                        session.scalar(
+                            select(ProveedorModel).where(
+                                ProveedorModel.id_proveedor == contratacion.proveedor_id
+                            ).with_for_update()
+                        )
+                        if contratacion is not None else None
+                    )
+                    if (
+                        contratacion is None
+                        or documento.estado_op != "VIGENTE"
+                        or not documento.numero_op
+                        or documento.importe_bruto_op is None
+                        or documento.cuit_op != contratacion.proveedor_cuit
+                        or documento.importe_bruto_op <= 0
+                        or control.cuit_detectado != contratacion.proveedor_cuit
+                        or control.contratacion_id != contratacion.id
+                        or control.seleccion_proveedor_id is not None
+                        or proveedor_contratado is None
+                        or not proveedor_contratado.activo
+                    ):
+                        raise ContextoEmisionObsoletaError(
+                            "La OP no cumple la asociación y validación económica de su contratación."
+                        )
+
+                else:
+                    if (
+                        str(control.solicitud_intervencion_id)
+                        != str(expediente.solicitud_intervencion_id)
+                        or str(control.seleccion_proveedor_id)
+                        != str(disposicion.seleccion_proveedor_id)
+                        or control.razon_social_detectada
+                        != disposicion.proveedor_definitivo_razon_social
+                    ):
+                        raise ContextoEmisionObsoletoError(
+                            "El control de proveedor no corresponde a la selección vigente."
+                        )
 
                 verificar_disposicion_duplicada(session, disposicion)
                 modelo = a_modelo(disposicion)

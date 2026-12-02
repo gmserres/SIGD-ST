@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
@@ -33,6 +34,7 @@ SELECCION_ID = "00000000-0000-0000-0000-000000000101"
 class SeleccionProveedorApiTest(unittest.TestCase):
     def setUp(self):
         self.service = Mock()
+        self.actor = SimpleNamespace(id="user-auth", nombre="Usuario autenticado")
         self.patch = patch(
             "app.api.selecciones_proveedor.seleccion_proveedor_service",
             self.service,
@@ -78,9 +80,10 @@ class SeleccionProveedorApiTest(unittest.TestCase):
 
     def test_post_selecciona_proveedor(self):
         self.service.seleccionar.return_value = self.seleccion
-        data = SeleccionProveedorCreate(proveedor_id=PROVEEDOR_ID, seleccionado_por="Secretaría Técnica")
-        self.assertEqual(seleccionar_proveedor(SOLICITUD_ID, data), self.seleccion)
-        self.service.seleccionar.assert_called_once_with(SOLICITUD_ID, data)
+        data = SeleccionProveedorCreate(proveedor_id=PROVEEDOR_ID, seleccionado_por="Nombre enviado por cliente")
+        esperada = data.model_copy(update={"seleccionado_por": self.actor.nombre})
+        self.assertEqual(seleccionar_proveedor(SOLICITUD_ID, data, self.actor), self.seleccion)
+        self.service.seleccionar.assert_called_once_with(SOLICITUD_ID, esperada)
 
     def test_get_devuelve_vigente_e_historial(self):
         historica = self.seleccion.model_copy(update={"vigente": False})
@@ -102,8 +105,9 @@ class SeleccionProveedorApiTest(unittest.TestCase):
             seleccionado_por="Secretaría Técnica",
             motivo_reemplazo="Imposibilidad de cumplimiento",
         )
-        self.assertEqual(reemplazar_proveedor(SOLICITUD_ID, data), reemplazo)
-        self.service.reemplazar.assert_called_once_with(SOLICITUD_ID, data)
+        esperada = data.model_copy(update={"seleccionado_por": self.actor.nombre})
+        self.assertEqual(reemplazar_proveedor(SOLICITUD_ID, data, self.actor), reemplazo)
+        self.service.reemplazar.assert_called_once_with(SOLICITUD_ID, esperada)
 
     def test_traduce_recursos_inexistentes_a_http_404(self):
         for error in (
@@ -136,7 +140,7 @@ class SeleccionProveedorApiTest(unittest.TestCase):
                     seleccionar_proveedor(SOLICITUD_ID, SeleccionProveedorCreate(
                         proveedor_id=PROVEEDOR_ID,
                         seleccionado_por="Secretaría Técnica",
-                    ))
+                    ), self.actor)
                 self.assertEqual(contexto.exception.status_code, 409)
 
     def test_traduce_conflicto_de_reemplazo_a_http_409(self):
@@ -148,7 +152,7 @@ class SeleccionProveedorApiTest(unittest.TestCase):
                 proveedor_id=PROVEEDOR_ID,
                 seleccionado_por="Secretaría Técnica",
                 motivo_reemplazo="Reasignación",
-            ))
+            ), self.actor)
         self.assertEqual(contexto.exception.status_code, 409)
 
     def test_traduce_datos_invalidos_a_http_422(self):
@@ -161,5 +165,5 @@ class SeleccionProveedorApiTest(unittest.TestCase):
             motivo_reemplazo="",
         )
         with self.assertRaises(HTTPException) as contexto:
-            reemplazar_proveedor(SOLICITUD_ID, data)
+            reemplazar_proveedor(SOLICITUD_ID, data, self.actor)
         self.assertEqual(contexto.exception.status_code, 422)

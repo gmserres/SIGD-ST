@@ -29,6 +29,7 @@ from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.models.seleccion_proveedor_model import (
     SeleccionProveedorModel,
 )
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
 
 
 class DisposicionModel(Base):
@@ -138,6 +139,9 @@ class DisposicionModel(Base):
             ondelete="RESTRICT",
         ),
         nullable=True,
+    )
+    contratacion_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey(ContratacionModel.id, ondelete="RESTRICT"), nullable=True
     )
     proveedor_definitivo_id: Mapped[str | None] = mapped_column(
         Uuid(as_uuid=False),

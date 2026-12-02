@@ -5,13 +5,18 @@ export type EstadoControlProveedorOP =
   | 'CUIT_DIFERENTE'
   | 'NO_VERIFICABLE'
   | 'SIN_PROVEEDOR_SELECCIONADO'
-  | 'SIN_SOLICITUD_ASOCIADA';
+  | 'SIN_SOLICITUD_ASOCIADA'
+  | 'CONTRATACION_NO_VERIFICABLE'
+  | 'PROVEEDOR_CONTRATADO_INACTIVO'
+  | 'REQUIERE_REGULARIZACION_OP'
+  | 'OP_INVALIDADA';
 
 export type ControlProveedorOP = {
   expediente_id: string;
   documento_op_id: string;
   solicitud_intervencion_id: string | null;
   seleccion_proveedor_id: string | null;
+  contratacion_id: string | null;
   estado: EstadoControlProveedorOP;
   cuit_seleccionado: string | null;
   cuit_detectado: string | null;
@@ -32,7 +37,11 @@ export type EstadoHabilitacionProveedorOP =
   | 'REQUIERE_SELECCION_PROVEEDOR'
   | 'REQUIERE_NUEVO_CONTROL'
   | 'PROVEEDOR_NO_VERIFICABLE'
-  | 'SIN_SOLICITUD_ASOCIADA';
+  | 'SIN_SOLICITUD_ASOCIADA'
+  | 'CONTRATACION_NO_VERIFICABLE'
+  | 'PROVEEDOR_CONTRATADO_INACTIVO'
+  | 'REQUIERE_REGULARIZACION_OP'
+  | 'OP_INVALIDADA';
 
 export type HabilitacionProveedorOP = {
   expediente_id: string;
@@ -40,6 +49,7 @@ export type HabilitacionProveedorOP = {
   estado: EstadoHabilitacionProveedorOP;
   solicitud_intervencion_id: string | null;
   seleccion_proveedor_id: string | null;
+  contratacion_id: string | null;
   control_proveedor_op_id: string | null;
   proveedor_definitivo_id: string | null;
   proveedor_definitivo_cuit: string | null;

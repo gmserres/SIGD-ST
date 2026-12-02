@@ -407,3 +407,15 @@ La extracción de OP depende del documento disponible y puede resultar
 - Uso cotidiano: [GUIA_OPERADOR_V1.md](GUIA_OPERADOR_V1.md)
 - Contratos HTTP: `/docs` de la instancia backend
 - Variables de plantillas: [CATALOGO_VARIABLES_PLANTILLAS.md](CATALOGO_VARIABLES_PLANTILLAS.md)
+- Integridad contractual FC: [FIX_FC_03.md](FIX_FC_03.md)
+- Verificación manual: [PROTOCOLO_PRUEBAS_FUNCIONALES_FC_03.md](PROTOCOLO_PRUEBAS_FUNCIONALES_FC_03.md)
+
+## 19. Integridad contractual del Fondo Compensador
+
+El FIX FC 03 agrega al expediente una colección de contrataciones del Maestro
+de Proveedores y vincula cada nueva OP con una contratación. Los importes
+contractuales se expresan con precisión decimal; el total contratado se obtiene
+de contratos vigentes y el acumulado de pagos del bruto de OP válidas. Los
+antecedentes no se completan por inferencia: requieren regularización explícita.
+La especificación detallada y sus límites de validación constan en
+[FIX_FC_03.md](FIX_FC_03.md). El circuito SAE no forma parte de este cambio.

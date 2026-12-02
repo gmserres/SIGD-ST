@@ -11,6 +11,10 @@ class EstadoHabilitacionProveedorOP(str, Enum):
     REQUIERE_NUEVO_CONTROL = "REQUIERE_NUEVO_CONTROL"
     PROVEEDOR_NO_VERIFICABLE = "PROVEEDOR_NO_VERIFICABLE"
     SIN_SOLICITUD_ASOCIADA = "SIN_SOLICITUD_ASOCIADA"
+    CONTRATACION_NO_VERIFICABLE = "CONTRATACION_NO_VERIFICABLE"
+    PROVEEDOR_CONTRATADO_INACTIVO = "PROVEEDOR_CONTRATADO_INACTIVO"
+    REQUIERE_REGULARIZACION_OP = "REQUIERE_REGULARIZACION_OP"
+    OP_INVALIDADA = "OP_INVALIDADA"
 
 
 @dataclass(frozen=True)
@@ -20,6 +24,7 @@ class HabilitacionProveedorOP:
     estado: EstadoHabilitacionProveedorOP
     solicitud_intervencion_id: str | None
     seleccion_proveedor_id: str | None
+    contratacion_id: str | None
     control_proveedor_op_id: str | None
     proveedor_definitivo_id: str | None
     proveedor_definitivo_cuit: str | None

@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -6,8 +7,11 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
+    Index,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,6 +29,14 @@ class DocumentoModel(Base):
             "expediente_id",
             "fecha_carga",
             "secuencia",
+        ),
+        Index(
+            "uq_documentos_op_numero_vigente",
+            "expediente_id",
+            "numero_op",
+            unique=True,
+            postgresql_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND numero_op IS NOT NULL"),
+            sqlite_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND numero_op IS NOT NULL"),
         ),
     )
 
@@ -60,6 +72,18 @@ class DocumentoModel(Base):
         String(255),
         nullable=True,
     )
+    contratacion_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("contrataciones.id", ondelete="RESTRICT"), nullable=True
+    )
+    asociada_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    asociada_por: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    importe_bruto_op: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    cuit_op: Mapped[str | None] = mapped_column(String(11), nullable=True)
+    numero_op: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    estado_op: Mapped[str] = mapped_column(String(32), nullable=False, default="VIGENTE")
+    motivo_invalidacion_op: Mapped[str | None] = mapped_column(Text, nullable=True)
+    invalidada_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    invalidada_por: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     @property
     def id(self) -> str:

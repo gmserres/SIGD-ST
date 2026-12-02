@@ -32,6 +32,7 @@ def a_modelo(
         ),
         solicitud_intervencion_id=control.solicitud_intervencion_id,
         seleccion_proveedor_id=control.seleccion_proveedor_id,
+        contratacion_id=control.contratacion_id,
         estado=control.estado.value,
         proveedor_cuit_seleccionado=(
             control.proveedor_cuit_seleccionado
@@ -58,6 +59,7 @@ def a_dominio(
         ),
         solicitud_intervencion_id=modelo.solicitud_intervencion_id,
         seleccion_proveedor_id=modelo.seleccion_proveedor_id,
+        contratacion_id=modelo.contratacion_id,
         estado=EstadoControlProveedorOP(modelo.estado),
         proveedor_cuit_seleccionado=(
             modelo.proveedor_cuit_seleccionado

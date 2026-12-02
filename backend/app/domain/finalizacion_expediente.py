@@ -25,6 +25,7 @@ class EstadoHabilitacionCierre(str, Enum):
     SIN_OP = "SIN_OP"
     OP_SIN_DISPOSICION = "OP_SIN_DISPOSICION"
     DISPOSICION_SIN_FORMALIZAR = "DISPOSICION_SIN_FORMALIZAR"
+    ECONOMIA_INCONSISTENTE = "ECONOMIA_INCONSISTENTE"
 
 
 class EstadoHabilitacionDesistimiento(str, Enum):

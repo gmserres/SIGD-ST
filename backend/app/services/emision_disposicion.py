@@ -158,8 +158,13 @@ class EmisionDisposicionService:
             numero_disposicion=numero,
             fecha_emision=self._now(),
             fondo_interviniente=(
-                contexto.decision.fondo_interviniente.strip()
-            ),
+                contexto.fondo_interviniente
+                or (
+                    contexto.decision.fondo_interviniente
+                    if contexto.decision is not None else expediente.tipo_tramite
+                )
+                or ""
+            ).strip(),
             numero_op=analisis.orden_pago,
             numero_liquidacion=analisis.liquidacion,
             proveedor=proveedor_presentacion,
@@ -176,6 +181,7 @@ class EmisionDisposicionService:
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,
             seleccion_proveedor_id=habilitacion.seleccion_proveedor_id,
+            contratacion_id=getattr(habilitacion, "contratacion_id", None),
             proveedor_definitivo_id=habilitacion.proveedor_definitivo_id,
             proveedor_definitivo_cuit=(
                 habilitacion.proveedor_definitivo_cuit
@@ -202,6 +208,8 @@ class EmisionDisposicionService:
             == habilitacion.control_proveedor_op_id,
             borrador.seleccion_proveedor_id
             == habilitacion.seleccion_proveedor_id,
+            getattr(borrador, "contratacion_id", None)
+            == getattr(habilitacion, "contratacion_id", None),
             borrador.proveedor_definitivo_id
             == habilitacion.proveedor_definitivo_id,
             borrador.proveedor_definitivo_cuit

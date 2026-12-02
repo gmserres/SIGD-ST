@@ -1,4 +1,5 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 from app.repositories.timeline_expediente_repository import (
     FuentesTimelineExpediente,
@@ -22,7 +23,10 @@ PRIORIDAD_EVENTO = {
     "EXPEDIENTE_CERRADO": 80,
     "EXPEDIENTE_DESISTIDO": 81,
     "EXPEDIENTE_ARCHIVADO": 90,
+    "OP_INVALIDADA": 22,
+    "ACTUACION_ADMINISTRATIVA": 95,
 }
+ZONA_ARGENTINA = ZoneInfo("America/Argentina/Buenos_Aires")
 
 
 def clave_orden_cronologico(
@@ -33,14 +37,33 @@ def clave_orden_cronologico(
     entidad_origen: str,
     entidad_origen_id: str,
 ):
+    fecha_administrativa = fecha_hora.date()
+    if fecha_hora.tzinfo is None:
+        fecha_hora = fecha_hora.replace(tzinfo=ZONA_ARGENTINA)
+    fecha_hora = fecha_hora.astimezone(timezone.utc).replace(tzinfo=None)
     return (
-        fecha_hora.date(),
+        fecha_administrativa if precision_diaria else fecha_hora.date(),
         1 if precision_diaria else 0,
         fecha_hora.time(),
         prioridad,
         entidad_origen,
         entidad_origen_id,
     )
+
+
+ACCION_A_TIPO_TIMELINE = {
+    "EXPEDIENTE_CREADO": "EXPEDIENTE_CREADO",
+    "EXPEDIENTE_VALIDADO": "VALIDACION_ADMINISTRATIVA",
+    "VALIDACION_ADMINISTRATIVA": "VALIDACION_ADMINISTRATIVA",
+    "CONTROL_PROVEEDOR_OP": "CONTROL_PROVEEDOR_OP",
+    "DISPOSICION_EMITIDA": "DISPOSICION_EMITIDA",
+    "DISPOSICION_GENERADA": "DISPOSICION_EMITIDA",
+    "DISPOSICION_FORMALIZADA": "DISPOSICION_FORMALIZADA",
+    "EXPEDIENTE_CERRADO": "EXPEDIENTE_CERRADO",
+    "EXPEDIENTE_DESISTIDO": "EXPEDIENTE_DESISTIDO",
+    "EXPEDIENTE_ARCHIVADO": "EXPEDIENTE_ARCHIVADO",
+    "OP_INVALIDADA": "OP_INVALIDADA",
+}
 
 
 class ExpedienteTimelineInexistenteError(LookupError):
@@ -100,6 +123,29 @@ class TimelineExpedienteService:
                     metadatos={"tipo_documento": documento.tipo},
                 )
             )
+            if es_op and getattr(documento, "estado_op", "VIGENTE") == "INVALIDADA":
+                documento_id = self._documento_id(documento.secuencia)
+                eventos.append(
+                    EventoTimelineExpedienteRead(
+                        tipo="OP_INVALIDADA",
+                        fecha_hora=(
+                            getattr(documento, "invalidada_en", None)
+                            or documento.fecha_carga
+                        ).replace(tzinfo=timezone.utc)
+                        if getattr(documento, "invalidada_en", None)
+                        else documento.fecha_carga,
+                        titulo="Orden de Pago invalidada",
+                        descripcion=getattr(documento, "motivo_invalidacion_op", None),
+                        usuario=(
+                            fuentes.usuarios.get(getattr(documento, "invalidada_por", None))
+                            if getattr(documento, "invalidada_por", None) else None
+                        ),
+                        entidad_origen="DOCUMENTO",
+                        entidad_origen_id=documento_id,
+                        documento_op_id=documento_id,
+                        metadatos={"estado": "INVALIDADA"},
+                    )
+                )
 
         if fuentes.checklist is not None:
             checklist = fuentes.checklist
@@ -109,7 +155,7 @@ class TimelineExpedienteService:
                     fecha_hora=checklist.fecha_registro,
                     titulo="Checklist físico registrado",
                     descripcion=checklist.observaciones,
-                    usuario=checklist.usuario,
+                    usuario=fuentes.usuarios.get(checklist.usuario, checklist.usuario),
                     entidad_origen="CHECKLIST_FISICO",
                     entidad_origen_id=str(checklist.id),
                     metadatos={
@@ -132,7 +178,7 @@ class TimelineExpedienteService:
                         validacion.motivo_observacion
                         or validacion.resultado.replace("_", " ").title()
                     ),
-                    usuario=validacion.usuario,
+                    usuario=fuentes.usuarios.get(validacion.usuario, validacion.usuario),
                     entidad_origen="VALIDACION_ADMINISTRATIVA",
                     entidad_origen_id=str(validacion.id),
                     metadatos={
@@ -148,7 +194,10 @@ class TimelineExpedienteService:
                         fecha_hora=validacion.fecha_invalidacion,
                         titulo="Validación administrativa invalidada",
                         descripcion=validacion.motivo_invalidacion,
-                        usuario=validacion.usuario_invalidacion,
+                        usuario=fuentes.usuarios.get(
+                            validacion.usuario_invalidacion,
+                            validacion.usuario_invalidacion,
+                        ),
                         entidad_origen="VALIDACION_ADMINISTRATIVA",
                         entidad_origen_id=str(validacion.id),
                     )
@@ -193,7 +242,9 @@ class TimelineExpedienteService:
                         else "Proveedor seleccionado"
                     ),
                     descripcion=descripcion,
-                    usuario=seleccion.seleccionado_por,
+                    usuario=fuentes.usuarios.get(
+                        seleccion.seleccionado_por, seleccion.seleccionado_por
+                    ),
                     entidad_origen="SELECCION_PROVEEDOR",
                     entidad_origen_id=seleccion.id_seleccion,
                     metadatos=metadatos,
@@ -313,7 +364,88 @@ class TimelineExpedienteService:
             )
 
         self._agregar_finalizacion(eventos, fuentes)
+        self._agregar_historial_persistido(eventos, fuentes)
+        for evento in eventos:
+            if evento.metadatos.get("precision_fecha") == "DIA":
+                continue
+            if evento.fecha_hora.tzinfo is None:
+                evento.fecha_hora = evento.fecha_hora.replace(tzinfo=ZONA_ARGENTINA)
         return eventos
+
+    def _agregar_historial_persistido(
+        self,
+        eventos: list[EventoTimelineExpedienteRead],
+        fuentes: FuentesTimelineExpediente,
+    ) -> None:
+        emparejados: set[int] = set()
+        for registro in fuentes.historial:
+            tipo = ACCION_A_TIPO_TIMELINE.get(
+                registro.accion, "ACTUACION_ADMINISTRATIVA"
+            )
+            candidatos = [
+                (indice, evento)
+                for indice, evento in enumerate(eventos)
+                if indice not in emparejados and evento.tipo == tipo
+            ]
+            if registro.entidad_id:
+                por_entidad = [
+                    pareja for pareja in candidatos
+                    if pareja[1].entidad_origen_id == registro.entidad_id
+                ]
+                if por_entidad:
+                    candidatos = por_entidad
+            evento_existente = min(
+                candidatos,
+                key=lambda pareja: abs(
+                    (pareja[1].fecha_hora - registro.registrado_en).total_seconds()
+                ),
+                default=None,
+            )
+            if evento_existente is not None and abs(
+                (evento_existente[1].fecha_hora - registro.registrado_en).total_seconds()
+            ) <= 300 or (
+                evento_existente is not None
+                and tipo in {"EXPEDIENTE_ARCHIVADO", "EXPEDIENTE_CERRADO", "EXPEDIENTE_DESISTIDO"}
+                and evento_existente[1].fecha_hora.date() == registro.registrado_en.date()
+            ):
+                emparejados.add(evento_existente[0])
+                evento_existente = evento_existente[1]
+            else:
+                evento_existente = None
+            if evento_existente is not None:
+                if evento_existente.usuario in (None, "sistema", "Secretario Técnico") and registro.usuario:
+                    evento_existente.usuario = registro.usuario
+                if registro.detalle and not evento_existente.descripcion:
+                    evento_existente.descripcion = registro.detalle
+                if registro.fecha_administrativa is not None:
+                    evento_existente.metadatos["fecha_administrativa"] = (
+                        registro.fecha_administrativa.isoformat()
+                    )
+                continue
+            evento = EventoTimelineExpedienteRead(
+                tipo="ACTUACION_ADMINISTRATIVA",
+                fecha_hora=(
+                    registro.registrado_en.replace(tzinfo=timezone.utc)
+                    if registro.registrado_en.tzinfo is None
+                    else registro.registrado_en
+                ),
+                titulo=registro.accion.replace("_", " ").title(),
+                descripcion=registro.detalle or registro.motivo,
+                usuario=registro.usuario,
+                entidad_origen=registro.entidad_tipo or "HISTORIAL",
+                entidad_origen_id=registro.entidad_id or registro.id,
+                documento_op_id=registro.documento_op_id,
+                metadatos={
+                    "accion": registro.accion,
+                    "usuario_id": registro.usuario_id,
+                    "motivo": registro.motivo,
+                    "fecha_administrativa": (
+                        registro.fecha_administrativa.isoformat()
+                        if registro.fecha_administrativa else None
+                    ),
+                },
+            )
+            eventos.append(evento)
 
     def _agregar_finalizacion(
         self,

@@ -164,6 +164,7 @@ class DisposicionService:
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,
             seleccion_proveedor_id=habilitacion.seleccion_proveedor_id,
+            contratacion_id=getattr(habilitacion, "contratacion_id", None),
             proveedor_definitivo_id=habilitacion.proveedor_definitivo_id,
             proveedor_definitivo_cuit=(
                 habilitacion.proveedor_definitivo_cuit
@@ -477,6 +478,8 @@ class DisposicionService:
                 == habilitacion.control_proveedor_op_id,
                 borrador.seleccion_proveedor_id
                 == habilitacion.seleccion_proveedor_id,
+                getattr(borrador, "contratacion_id", None)
+                == getattr(habilitacion, "contratacion_id", None),
                 borrador.proveedor_definitivo_id
                 == habilitacion.proveedor_definitivo_id,
                 borrador.proveedor_definitivo_cuit

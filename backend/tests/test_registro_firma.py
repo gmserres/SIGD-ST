@@ -53,13 +53,13 @@ class RegistroFirmaServiceTest(unittest.TestCase):
         self.persistence.registrar.assert_called_once_with(
             "EXP-1",
             date(2026, 8, 1),
-            "Secretario Técnico",
+            "sistema",
         )
         self.assertEqual(resultado.estado, EstadoExpediente.FIRMADO)
         self.assertEqual(resultado.fecha_firma, date(2026, 8, 1))
         self.assertEqual(
             resultado.usuario_registro_firma,
-            "Secretario Técnico",
+            "sistema",
         )
 
     def test_rechaza_fecha_futura_sin_invocar_persistencia(self):

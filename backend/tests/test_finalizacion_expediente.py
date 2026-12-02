@@ -77,6 +77,8 @@ class FinalizacionExpedienteTest(unittest.TestCase):
                 nombre_archivo=f"op-{secuencia}.pdf",
                 ruta=f"storage/op-{secuencia}.pdf",
                 fecha_carga=datetime(2026, 8, 10),
+                numero_op=f"OP-{secuencia}",
+                estado_op="VIGENTE",
             ))
             session.commit()
 

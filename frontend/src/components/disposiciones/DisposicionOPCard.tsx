@@ -14,6 +14,8 @@ import type {
   DisposicionBorrador,
   DisposicionEmitida,
 } from '../../api/disposiciones';
+import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
+import { normalizarNumeroOP } from '../../utils/identidadOP';
 
 type Props = {
   expedienteId: string;
@@ -162,8 +164,8 @@ export function DisposicionOPCard({
         <>
           <div className="disposicion-op-summary">
             <div><span>Número</span><strong>{emitida.numero_disposicion}</strong></div>
-            <div><span>Fecha</span><strong>{new Date(emitida.fecha_emision).toLocaleString()}</strong></div>
-            <div><span>OP</span><strong>{emitida.numero_op}</strong></div>
+            <div><span>Fecha</span><strong>{formatearFechaHoraArgentina(emitida.fecha_emision)}</strong></div>
+            <div><span>OP</span><strong>{normalizarNumeroOP(emitida.numero_op)}</strong></div>
             <div><span>Proveedor</span><strong>{emitida.proveedor}</strong></div>
             <div><span>CUIT</span><strong>{emitida.cuit}</strong></div>
           </div>
@@ -171,9 +173,9 @@ export function DisposicionOPCard({
             {emitida.estado_formalizacion === 'FORMALIZADA' ? (
               <div className="notice success">
                 <strong><CheckCircle2 />Disposición formalizada</strong>
-                <span>Fecha: {emitida.fecha_formalizacion}</span>
+                <span>Fecha: {formatearFechaArgentina(emitida.fecha_formalizacion)}</span>
                 <span>Registrado por: {emitida.usuario_registro_formalizacion}</span>
-                <span>Registrado en SIGD-ST: {emitida.registrado_formalizacion_en ? new Date(emitida.registrado_formalizacion_en).toLocaleString() : '—'}</span>
+                <span>Registrado en SIGD-ST: {formatearFechaHoraArgentina(emitida.registrado_formalizacion_en || null)}</span>
               </div>
             ) : (
               <>

@@ -1,11 +1,15 @@
 import unittest
 from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.api.decisiones import crear_expediente_desde_decision
+from app.domain.roles import RolUsuario
+from app.schemas.contratacion import ContratacionCreate
 from app.schemas.decision_administrativa import DecisionAdministrativaCreate
 from app.schemas.decision_expediente import CrearExpedienteDesdeDecision
 from app.services.decision_administrativa_service import (
@@ -118,6 +122,12 @@ class FondoIntervinienteTest(unittest.TestCase):
         data = CrearExpedienteDesdeDecision(
             numero_interno="033-115/2026",
             numero_gdeba=None,
+            contrataciones=[ContratacionCreate(
+                proveedor_id="00000000-0000-0000-0000-000000000101",
+                objeto="Servicio ficticio",
+                importe_contratado=Decimal("100.00"),
+                fecha=date(2026, 7, 22),
+            )],
         )
 
         with (
@@ -137,7 +147,10 @@ class FondoIntervinienteTest(unittest.TestCase):
             solicitud.motivo = "Reparación"
             crear_expediente.return_value = "expediente-creado"
 
-            resultado = crear_expediente_desde_decision("decision-1", data)
+            resultado = crear_expediente_desde_decision(
+                "decision-1", data,
+                SimpleNamespace(id="usuario-prueba", rol=RolUsuario.SECRETARIO_TECNICO),
+            )
 
         self.assertEqual(resultado, "expediente-creado")
         expediente_data = crear_expediente.call_args.args[0]

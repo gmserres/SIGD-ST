@@ -22,6 +22,7 @@ class ContextoEmisionDisposicion:
     decision: Any | None
     analisis_op: Any | None
     documento_op_id: str | None = None
+    fondo_interviniente: str | None = None
 
 
 class EvaluadorHabilitacionDisposicion:
@@ -213,13 +214,20 @@ class EvaluadorHabilitacionDisposicion:
             ))
 
         decision = None
+        fc_manual = (
+            expediente.tipo_tramite == "FONDO_COMPENSADOR"
+            and expediente.solicitud_intervencion_id is None
+        )
+        requeridos = ("objeto", "establecimiento")
+        if not fc_manual:
+            requeridos += ("decision_administrativa_id",)
         datos_insuficientes = any(
             not (getattr(expediente, nombre, None) or "").strip()
-            for nombre in (
-                "objeto", "establecimiento", "decision_administrativa_id"
-            )
+            for nombre in requeridos
         )
-        if not datos_insuficientes:
+        if fc_manual and not (expediente.id_suna or "").strip():
+            datos_insuficientes = True
+        if not datos_insuficientes and not fc_manual:
             try:
                 decision = self._decisiones.obtener_por_id(
                     expediente.decision_administrativa_id
@@ -229,6 +237,14 @@ class EvaluadorHabilitacionDisposicion:
             else:
                 if not (decision.fondo_interviniente or "").strip():
                     datos_insuficientes = True
+                elif (
+                    expediente.tipo_tramite == "FONDO_COMPENSADOR"
+                    and decision.fondo_interviniente != "FONDO_COMPENSADOR"
+                ):
+                    motivos.append(MotivoNoHabilitacion(
+                        "FONDO_INTERVINIENTE_INCOMPATIBLE",
+                        "La Decisión asociada indica un Fondo Interviniente distinto del tipo de trámite Fondo Compensador.",
+                    ))
         if not expediente.configuracion_uc_id:
             datos_insuficientes = True
 
@@ -271,4 +287,9 @@ class EvaluadorHabilitacionDisposicion:
             decision=decision,
             analisis_op=analisis,
             documento_op_id=documento_op_id,
+            fondo_interviniente=(
+                decision.fondo_interviniente
+                if decision is not None
+                else expediente.tipo_tramite if fc_manual else None
+            ),
         )

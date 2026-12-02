@@ -17,6 +17,7 @@ from app.application.configuracion_uc.determinar_procedimiento_contratacion impo
 )
 from app.domain.configuracion_uc import ConfiguracionUC, RangoProcedimientoUC
 from app.modules.documentos.extractor_datos import DatosOPExtraidos
+from app.schemas.analisis_op import AnalisisOPRead
 from app.services.analisis_op import (
     AnalisisOPService,
     ArchivoOPNoAnalizableError,
@@ -194,13 +195,29 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
         asociar.assert_not_called()
 
     def test_post_direccionado_registra_documento(self) -> None:
-        esperado = SimpleNamespace(modo="ALFA_PDF_TEXTO")
+        esperado = AnalisisOPRead(
+            expediente_id="EXP-1", documento_op_id="DOC-000001",
+            modo="ALFA_PDF_TEXTO", op_detectada=True,
+            proveedor=None, cuit=None, fondo=None, orden_pago="OP-A",
+            liquidacion=None, fecha_op=None, importe_bruto=None,
+            importe_neto=None, valor_uc=None, norma_uc=None,
+            cantidad_uc=None, procedimiento=None, articulo=None,
+            inciso=None, encuadre_legal=None, documentos_comerciales=[],
+            retenciones=[], validaciones=[], advertencias=[], faltantes=[],
+        )
+        self.op_a.numero_op = "OP-A"
         with patch(
             "app.api.expedientes.obtener_expediente"
         ), patch(
-            "app.api.expedientes.analisis_op_service.analizar_documento",
+            "app.api.expedientes.documento_service.obtener",
+            return_value=self.op_a,
+        ), patch(
+            "app.api.expedientes._analizar_documento_op_o_error",
             return_value=esperado,
         ) as analizar, patch(
+            "app.api.expedientes.contrataciones_service.registrar_analisis_op",
+            return_value=None,
+        ) as registrar_analisis, patch(
             "app.api.expedientes.historial_service.registrar"
         ) as registrar:
             resultado = analizar_documento_op(
@@ -209,9 +226,13 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
 
         self.assertIs(resultado, esperado)
         analizar.assert_called_once_with("EXP-1", "DOC-000001")
+        registrar_analisis.assert_called_once_with(
+            "EXP-1", "DOC-000001", esperado, None,
+        )
         registrar.assert_called_once_with(
             "EXP-1",
             "OP_ANALIZADA_IA",
+            usuario="sistema",
             detalle="Documento DOC-000001 | Modo ALFA_PDF_TEXTO",
         )
 

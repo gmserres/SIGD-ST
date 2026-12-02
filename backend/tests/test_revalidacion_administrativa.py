@@ -19,6 +19,10 @@ from app.infrastructure.database.models.checklist_fisico_model import (
 from app.infrastructure.database.models.documento_model import (
     DocumentoModel,
 )
+from app.infrastructure.database.models.contratacion_model import (
+    ContratacionModel,
+)
+from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.models.expediente_model import (
     ExpedienteModel,
 )
@@ -62,6 +66,28 @@ class RevalidacionAdministrativaTest(unittest.TestCase):
             expire_on_commit=False,
         )
         self._guardar_expediente()
+        with self.factory() as session:
+            session.add(ProveedorModel(
+                id_proveedor="00000000-0000-0000-0000-000000000901",
+                cuit="20123456786",
+                razon_social="Proveedor ficticio",
+                activo=True,
+            ))
+            session.flush()
+            session.add(ContratacionModel(
+                id="CTR-1",
+                expediente_id="EXP-1",
+                proveedor_id="00000000-0000-0000-0000-000000000901",
+                proveedor_cuit="20123456786",
+                objeto="Contrato ficticio de prueba",
+                importe_original=100,
+                importe_vigente=100,
+                fecha=datetime(2026, 7, 29).date(),
+                estado="VIGENTE",
+                usuario_responsable="test-user",
+                creada_en=datetime(2026, 7, 29, 9),
+            ))
+            session.commit()
         self.repository = PostgresValidacionAdministrativaRepository(
             self.factory
         )
@@ -594,6 +620,7 @@ class RevalidacionAdministrativaTest(unittest.TestCase):
             observaciones=None,
             tamano_bytes=100,
             mime_type="application/pdf",
+            contratacion_id="CTR-1",
         )
 
     def _estado_expediente(self) -> str:

@@ -4,6 +4,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from app.domain.estados import EstadoExpediente
+from app.schemas.contratacion import ContratacionCreate
 
 
 class ExpedienteCreate(BaseModel):
@@ -17,6 +18,7 @@ class ExpedienteCreate(BaseModel):
     establecimiento: Optional[str] = Field(default=None, examples=["EP N° 2"])
     objeto: Optional[str] = Field(default=None, examples=["Recambio total de cañerías de agua fría"])
     numero_disposicion: Optional[str] = Field(default=None, examples=["201/2025"])
+    contrataciones: list[ContratacionCreate] = Field(default_factory=list)
 
 
 class ExpedienteUpdate(BaseModel):

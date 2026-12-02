@@ -40,6 +40,7 @@ def a_modelo(disposicion: Disposicion) -> DisposicionModel:
         ),
         control_proveedor_op_id=disposicion.control_proveedor_op_id,
         seleccion_proveedor_id=disposicion.seleccion_proveedor_id,
+        contratacion_id=disposicion.contratacion_id,
         proveedor_definitivo_id=disposicion.proveedor_definitivo_id,
         proveedor_definitivo_cuit=disposicion.proveedor_definitivo_cuit,
         proveedor_definitivo_razon_social=(
@@ -83,6 +84,7 @@ def a_dominio(modelo: DisposicionModel) -> Disposicion:
         ),
         control_proveedor_op_id=modelo.control_proveedor_op_id,
         seleccion_proveedor_id=modelo.seleccion_proveedor_id,
+        contratacion_id=modelo.contratacion_id,
         proveedor_definitivo_id=modelo.proveedor_definitivo_id,
         proveedor_definitivo_cuit=modelo.proveedor_definitivo_cuit,
         proveedor_definitivo_razon_social=(

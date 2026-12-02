@@ -5,6 +5,12 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.core.security import autorizar_operacion, requerir_administrador
+from app.core.actor_context import (
+    establecer_actor,
+    finalizar_contexto_actor,
+    iniciar_contexto_actor,
+    obtener_actor_actual,
+)
 from app.domain.roles import RolUsuario
 from app.schemas.auth import UsuarioRead
 
@@ -37,9 +43,15 @@ class AutorizacionTest(unittest.TestCase):
 
     def test_secretario_puede_realizar_actos_sensibles(self):
         secretario = usuario(RolUsuario.SECRETARIO_TECNICO)
-        self.assertEqual(
-            secretario, autorizar_operacion(request("POST", "/expedientes/X/cierre"), secretario)
-        )
+        token = iniciar_contexto_actor()
+        try:
+            self.assertEqual(
+                secretario,
+                autorizar_operacion(request("POST", "/expedientes/X/cierre"), secretario),
+            )
+            self.assertEqual(secretario, obtener_actor_actual())
+        finally:
+            finalizar_contexto_actor(token)
 
     def test_solo_administrador_gestiona_usuarios(self):
         admin = usuario(RolUsuario.ADMINISTRADOR)

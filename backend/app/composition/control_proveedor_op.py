@@ -14,6 +14,7 @@ from app.infrastructure.database.repositories.control_proveedor_op_postgres_repo
 from app.services.registrar_control_proveedor_op_service import (
     RegistrarControlProveedorOPService,
 )
+from app.composition.contrataciones import contrataciones_service
 
 
 control_proveedor_op_service = ControlProveedorOPService(
@@ -21,6 +22,7 @@ control_proveedor_op_service = ControlProveedorOPService(
     documento_service=documento_service,
     seleccion_proveedor_repository=seleccion_proveedor_repository,
     analisis_op_service=analisis_op_service,
+    contrataciones_service=contrataciones_service,
 )
 control_proveedor_op_repository = (
     PostgresControlProveedorOPRepository(session_factory)

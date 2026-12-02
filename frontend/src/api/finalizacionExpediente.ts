@@ -1,13 +1,14 @@
 import { apiRequest } from './apiError';
+import type { EconomiaExpediente } from './contrataciones';
 
 export type OPPendienteCierre = {
   documento_op_id: string;
   nombre_archivo: string;
-  causa: 'SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR';
+  causa: 'OP_SIN_IDENTIFICAR' | 'SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR';
 };
 
 export type HabilitacionCierre = {
-  estado: 'HABILITADO' | 'YA_CERRADO' | 'YA_DESISTIDO' | 'ARCHIVADO' | 'ESTADO_NO_APTO' | 'SIN_OP' | 'OP_SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR';
+  estado: 'HABILITADO' | 'YA_CERRADO' | 'YA_DESISTIDO' | 'ARCHIVADO' | 'ESTADO_NO_APTO' | 'SIN_OP' | 'OP_SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR' | 'ECONOMIA_INCONSISTENTE';
   habilitado: boolean;
   cantidad_op: number;
   disposiciones_emitidas: number;
@@ -15,6 +16,10 @@ export type HabilitacionCierre = {
   op_pendientes: OPPendienteCierre[];
   mensaje: string;
   proxima_accion: string;
+  importe_contratado: string | number;
+  importe_op_validas: string | number;
+  importe_op_formalizadas: string | number;
+  saldo_pendiente: string | number;
 };
 
 export type HabilitacionDesistimiento = {
@@ -30,6 +35,9 @@ export const consultarHabilitacionCierre = (expedienteId: string) =>
 
 export const consultarHabilitacionDesistimiento = (expedienteId: string) =>
   apiRequest<HabilitacionDesistimiento>(`/expedientes/${expedienteId}/habilitacion-desistimiento`);
+
+export const consultarEconomiaCierre = (expedienteId: string) =>
+  apiRequest<EconomiaExpediente>(`/contrataciones/expedientes/${expedienteId}/economia`);
 
 export const cerrarExpediente = <T>(expedienteId: string, fecha_cierre: string) =>
   apiRequest<T>(`/expedientes/${expedienteId}/cierre`, {

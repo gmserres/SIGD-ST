@@ -11,6 +11,7 @@ class HabilitacionProveedorOPRead(BaseModel):
     estado: EstadoHabilitacionProveedorOP
     solicitud_intervencion_id: str | None
     seleccion_proveedor_id: str | None
+    contratacion_id: str | None = None
     control_proveedor_op_id: str | None
     proveedor_definitivo_id: str | None
     proveedor_definitivo_cuit: str | None

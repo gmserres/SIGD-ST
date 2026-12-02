@@ -1,4 +1,5 @@
 from app.composition.disposicion import disposicion_repository
+from app.composition.contrataciones import contrataciones_service
 from app.composition.documento import documento_service
 from app.composition.expediente import expediente_service
 from app.composition.habilitacion_proveedor_op import (
@@ -14,4 +15,5 @@ proxima_accion_expediente_service = ProximaAccionExpedienteService(
     validacion_service=validacion_service,
     habilitacion_proveedor_op_service=evaluar_habilitacion_proveedor_op_service,
     disposicion_repository=disposicion_repository,
+    contrataciones_service=contrataciones_service,
 )
