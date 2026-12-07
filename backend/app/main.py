@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.api.catalogos import router as catalogos_router
 from app.api.decisiones import router as decisiones_router
@@ -75,10 +74,10 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
 
 app.include_router(sistema_router, prefix="/sistema", tags=["Sistema"])
 app.include_router(auth_router, prefix="/auth", tags=["Autenticación"])

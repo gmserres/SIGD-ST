@@ -430,6 +430,58 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             where expediente_id=:id and accion='EXPEDIENTE_REABIERTO'
         """), {"id": self.expediente}).scalar_one(), 1)
 
+    def test_numero_equivalente_reserva_global_y_conserva_el_original(self):
+        from app.infrastructure.database.persistence.disposicion_conflicts import verificar_disposicion_duplicada
+        from app.repositories.disposicion_repository import DisposicionYaRegistradaError
+
+        self.crear_caso([900000], [900000])
+        numero = f"FC03-D-{self.token[:10]}/2026"
+        historico = numero.replace("/", " / ") + ". "
+        self.connection.execute(text(
+            "update disposiciones set numero_disposicion=:numero where id_disposicion=:id"
+        ), {"numero": historico, "id": self.disposiciones[0]})
+        propuesta = SimpleNamespace(id_disposicion=str(uuid4()), numero_disposicion=numero, documento_op_id=None)
+        with self.factory() as session:
+            with self.assertRaises(DisposicionYaRegistradaError):
+                verificar_disposicion_duplicada(session, propuesta)
+            with self.engine.connect() as concurrente:
+                self.assertFalse(concurrente.scalar(text("select pg_try_advisory_xact_lock(47303, 2)")))
+        self.assertEqual(self.connection.scalar(text(
+            "select numero_disposicion from disposiciones where id_disposicion=:id"
+        ), {"id": self.disposiciones[0]}), historico)
+
+    def test_analisis_http_terminal_no_modifica_documento_ni_historial(self):
+        from unittest.mock import patch
+        from app.infrastructure.database.repositories.expediente_postgres_repository import PostgresExpedienteRepository
+
+        self.crear_caso([900000], [900000], cerrado=True)
+        repo = PostgresExpedienteRepository(self.factory)
+        documento = f"DOC-{self.documentos[0]:06d}"
+
+        def snapshot():
+            return self.connection.execute(text("""
+                select to_jsonb(d)::text, e.configuracion_uc_id,
+                       (select count(*) from historial_expedientes h where h.expediente_id=e.id)
+                from expedientes e join documentos d on d.expediente_id=e.id where e.id=:id
+            """), {"id": self.expediente}).one()
+
+        with patch.object(api_expedientes, "obtener_expediente", side_effect=repo.obtener_por_id):
+            for estado in ("CERRADO", "ARCHIVADO"):
+                if estado == "ARCHIVADO":
+                    self.connection.execute(text("""
+                        update expedientes set estado='ARCHIVADO', fecha_archivo='2026-12-03',
+                            usuario_registro_archivo='Archivo ficticio' where id=:id
+                    """), {"id": self.expediente})
+                antes = snapshot()
+                for ruta in (
+                    f"/expedientes/{self.expediente}/analizar-op",
+                    f"/expedientes/{self.expediente}/documentos/{documento}/analisis-op",
+                    f"/expedientes/{self.expediente}/validar",
+                ):
+                    response = self.client.post(ruta)
+                    self.assertEqual(response.status_code, 409, response.text)
+                    self.assertEqual(snapshot(), antes)
+
     def test_concurrencia_dos_solicitudes_solo_reabre_una_vez(self):
         # Fixture committed in the isolated upgrade DB so each worker obtains an
         # independent PostgreSQL connection and exercises SELECT FOR UPDATE.

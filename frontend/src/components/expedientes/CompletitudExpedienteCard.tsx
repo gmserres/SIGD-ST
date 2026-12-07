@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   archivarExpediente,
   cerrarExpediente,
@@ -15,8 +15,9 @@ import type {
 import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
 import { formatearMonedaARS, importeACentavos } from '../../utils/moneda.mjs';
 
-type Props<T> = {
-  expediente: T & {
+type Props = {
+  revision: number;
+  expediente: {
     id: string;
     estado: string;
     fecha_cierre?: string | null;
@@ -29,7 +30,6 @@ type Props<T> = {
     fecha_archivo?: string | null;
     usuario_registro_archivo?: string | null;
   };
-  onFinalizado: (expediente: T) => void;
   pendientesAdministrativos?: string[];
   opsPendientesControl?: string[];
   regularizacionContractualPendiente?: boolean;
@@ -45,7 +45,8 @@ const hoy = () => {
 const mensajeError = (error: unknown) => error instanceof Error
   ? error.message : 'No fue posible completar la operación.';
 
-export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false, puedeReabrir = false }: Props<T>) {
+export function CompletitudExpedienteCard({ expediente, revision, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false, puedeReabrir = false }: Props) {
+  const consulta = useRef(0);
   const [cierre, setCierre] = useState<HabilitacionCierre | null>(null);
   const [desistimiento, setDesistimiento] = useState<HabilitacionDesistimiento | null>(null);
   const [economia, setEconomia] = useState<Awaited<ReturnType<typeof consultarEconomiaCierre>> | null>(null);
@@ -61,37 +62,44 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
   const [motivoReapertura, setMotivoReapertura] = useState('');
 
   const cargar = useCallback(async () => {
+    const actual = ++consulta.current;
     if (['DESISTIDO', 'ARCHIVADO'].includes(expediente.estado)) {
       setCargando(false);
       return;
     }
     setCargando(true);
-    setError('');
     try {
       if (expediente.estado === 'CERRADO') {
-        setCierre(await consultarHabilitacionCierre(expediente.id));
+        const evaluacion = await consultarHabilitacionCierre(expediente.id);
+        if (actual !== consulta.current) return;
+        setCierre(evaluacion);
         setEconomia(null);
         setDesistimiento(null);
         return;
       }
       const [estadoCierre, estadoEconomico] = await Promise.all([
-        consultarHabilitacionCierre(expediente.id), consultarEconomiaCierre(expediente.id),
+        consultarHabilitacionCierre(expediente.id), consultarEconomiaCierre(expediente.id, revision),
       ]);
+      if (actual !== consulta.current) return;
       setCierre(estadoCierre);
       setEconomia(estadoEconomico);
       if (estadoCierre.cantidad_op === 0) {
-        setDesistimiento(await consultarHabilitacionDesistimiento(expediente.id));
+        const evaluacion = await consultarHabilitacionDesistimiento(expediente.id);
+        if (actual === consulta.current) setDesistimiento(evaluacion);
       } else {
         setDesistimiento(null);
       }
     } catch (err) {
-      setError(mensajeError(err));
+      if (actual === consulta.current) setError(mensajeError(err));
     } finally {
-      setCargando(false);
+      if (actual === consulta.current) setCargando(false);
     }
-  }, [expediente.id, expediente.estado]);
+  }, [expediente.id, expediente.estado, revision]);
 
-  useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => {
+    void cargar();
+    return () => { ++consulta.current; };
+  }, [cargar]);
 
   async function confirmar() {
     setProcesando(true);
@@ -99,13 +107,13 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
     setMensajeExito('');
     try {
       if (modo === 'cierre') {
-        onFinalizado(await cerrarExpediente<T>(expediente.id, fecha));
+        await cerrarExpediente(expediente.id, fecha);
       } else if (modo === 'desistimiento') {
-        onFinalizado(await desistirExpediente<T>(expediente.id, fecha, motivo.trim()));
+        await desistirExpediente(expediente.id, fecha, motivo.trim());
       } else if (modo === 'archivo') {
-        onFinalizado(await archivarExpediente<T>(expediente.id, fecha));
+        await archivarExpediente(expediente.id, fecha);
       } else if (modo === 'reapertura') {
-        onFinalizado(await reabrirExpediente<T>(expediente.id, motivoReapertura.trim()));
+        await reabrirExpediente(expediente.id, motivoReapertura.trim());
         setMensajeExito('Expediente reabierto. El cierre anterior y las actuaciones históricas se conservaron.');
       }
       setModo(null);

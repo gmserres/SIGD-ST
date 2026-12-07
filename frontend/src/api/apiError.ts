@@ -1,5 +1,8 @@
 import { API_URL } from './config';
-import { authenticatedFetch } from './auth';
+import { authenticatedFetch, getToken } from './auth';
+import { crearConsultasCompartidas } from './mutationRefresh.mjs';
+
+const compartirConsulta = crearConsultasCompartidas();
 
 type DetalleValidacion = {
   msg?: unknown;
@@ -98,4 +101,10 @@ export async function apiRequest<T>(
   }
 
   return contenido as T;
+}
+
+export function apiRequestCompartida<T>(ruta: string, revision: number): Promise<T> {
+  // Deduplíca solo solicitudes en curso de la misma ruta, sesión y revisión.
+  const clave = JSON.stringify([getToken(), revision, ruta]);
+  return compartirConsulta(clave, () => apiRequest<T>(ruta));
 }

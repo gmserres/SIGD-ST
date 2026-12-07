@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
+from app.schemas.documento import DocumentoRead
 
 
 class DocumentoComercialExtraido(BaseModel):
@@ -19,7 +20,9 @@ class RetencionExtraida(BaseModel):
 
 class AnalisisOPRead(BaseModel):
     expediente_id: str
+    configuracion_uc_candidata: str | None = Field(default=None, exclude=True)
     documento_op_id: str | None = None
+    documento_registrado: DocumentoRead | None = None
     modo: str
     op_detectada: bool
     proveedor: Optional[str]

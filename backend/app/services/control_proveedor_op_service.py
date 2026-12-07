@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS, ExpedienteTerminalError
 
 from app.domain.control_proveedor_op import (
     ControlProveedorOPResultado,
@@ -94,6 +95,8 @@ class ControlProveedorOPService:
         expediente = self._expediente_service.obtener(
             expediente_id
         )
+        if not reconstruir and getattr(expediente, "estado", None) in ESTADOS_TERMINALES_ORDINARIOS:
+            raise ExpedienteTerminalError(expediente_id, expediente.estado)
         documento = self._validar_documento_op(
             expediente_id,
             documento_op_id,
@@ -180,6 +183,7 @@ class ControlProveedorOPService:
                 self._analisis_op_service.analizar_documento(
                     expediente_id,
                     documento_op_id,
+                    diferir_configuracion=True,
                 )
             )
 
@@ -264,11 +268,12 @@ class ControlProveedorOPService:
                 mensaje="El proveedor de la contratación está inactivo en el Maestro de Proveedores.",
                 proxima_accion="Regularizar el estado del proveedor por el circuito administrativo vigente.",
             )
-        analizar = (
-            self._analisis_op_service.reconstruir_documento
-            if reconstruir else self._analisis_op_service.analizar_documento
-        )
-        analisis = analizar(expediente_id, documento_op_id)
+        if reconstruir:
+            analisis = self._analisis_op_service.reconstruir_documento(expediente_id, documento_op_id)
+        else:
+            analisis = self._analisis_op_service.analizar_documento(
+                expediente_id, documento_op_id, diferir_configuracion=True,
+            )
         if analisis.documento_op_id != documento_op_id:
             raise AnalisisOPDocumentoInconsistenteError(
                 documento_op_id, analisis.documento_op_id

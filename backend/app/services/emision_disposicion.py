@@ -10,12 +10,12 @@ from app.composition.habilitacion_proveedor_op import (
 )
 from app.composition.seleccion_proveedor import seleccion_proveedor_repository
 from app.core.settings import STORAGE_DIR
-from app.domain.disposicion import Disposicion
+from app.domain.disposicion import Disposicion, normalizar_numero_disposicion
 from app.domain.habilitacion_proveedor_op import EstadoHabilitacionProveedorOP
 from app.repositories.emitir_disposicion_persistence import (
     EmitirDisposicionPersistence,
 )
-from app.schemas.disposicion import DisposicionEmitidaRead
+from app.schemas.disposicion import DisposicionEmitidaRead, TextoBorradorConfirmado
 from app.schemas.expediente import ExpedienteRead
 from app.services.disposiciones import BorradorDisposicionObsoletoError
 from app.services.habilitacion_disposicion import (
@@ -78,6 +78,8 @@ class EmisionDisposicionService:
         expediente_id: str,
         documento_op_id: str | None = None,
         numero_disposicion: str | None = None,
+        *,
+        texto_confirmado: TextoBorradorConfirmado | None = None,
     ) -> DisposicionEmitidaRead | ExpedienteRead:
         if documento_op_id is None and numero_disposicion is None:
             raise EmisionDisposicionLegacyDeshabilitadaError()
@@ -85,7 +87,7 @@ class EmisionDisposicionService:
             raise TypeError(
                 "documento_op_id y numero_disposicion son obligatorios."
             )
-        numero = numero_disposicion.strip()
+        numero = normalizar_numero_disposicion(numero_disposicion)
         if not numero:
             raise EmisionDisposicionError(
                 "El número de Disposición es obligatorio."
@@ -110,6 +112,13 @@ class EmisionDisposicionService:
         )
         if not self._mismo_contexto(borrador, habilitacion):
             raise BorradorDisposicionObsoletoError(documento_op_id)
+        if texto_confirmado is not None and any(
+            getattr(borrador, campo) != valor
+            for campo, valor in texto_confirmado.model_dump().items()
+        ):
+            raise EmisionDisposicionError(
+                "El texto guardado cambió desde la última revisión. Volvé a revisar y guardar el borrador antes de emitir."
+            )
 
         proveedor_presentacion = (
             habilitacion.proveedor_definitivo_razon_social

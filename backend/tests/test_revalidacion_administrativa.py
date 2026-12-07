@@ -429,6 +429,15 @@ class RevalidacionAdministrativaTest(unittest.TestCase):
                     "EXP-1", segunda, datetime(2026, 7, 29, hora_base + 4)
                 )
                 self.assertEqual("OP", documento.tipo)
+                self.assertIsNone(self.repository.obtener_vigente("EXP-1"))
+                self.assertEqual(
+                    PostgresExpedienteRepository(self.factory).obtener_por_id("EXP-1").estado,
+                    EstadoExpediente.PENDIENTE_REVALIDACION,
+                )
+                self.validar_persistence.validar(
+                    self._validacion(fecha=datetime(2026, 7, 29, hora_base + 5))
+                )
+                self.assertIsNotNone(self.repository.obtener_vigente("EXP-1"))
 
     def test_fallo_de_op_no_deja_metadatos_parciales(self) -> None:
         self.validar_persistence.validar(self._validacion())

@@ -1,11 +1,10 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { History, Pencil, Plus, Ban } from 'lucide-react';
 import { obtenerSesion } from '../../api/auth';
 import type { UsuarioSesion } from '../../api/auth';
 import {
   anularContratacion,
   crearContratacion,
-  listarContrataciones,
   modificarContratacion,
   obtenerEconomiaExpediente,
   obtenerHistorialContractual,
@@ -18,7 +17,8 @@ import { formatearCentavosARS, formatearMonedaARS, importeACentavos } from '../.
 type Props = {
   expedienteId: string;
   estadoExpediente: string;
-  onEconomiaChange?: (economia: EconomiaExpediente, contrataciones: Contratacion[]) => void;
+  contratos: Contratacion[];
+  revision: number;
 };
 
 const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
@@ -26,8 +26,8 @@ const puedeEditarEstado = (estado: string) => !['CERRADO', 'ARCHIVADO', 'DESISTI
 const terminales = new Set(['CERRADO', 'ARCHIVADO', 'DESISTIDO']);
 const fechaHoy = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
-export function ControlEconomicoContractual({ expedienteId, estadoExpediente, onEconomiaChange }: Props) {
-  const [contratos, setContratos] = useState<Contratacion[]>([]);
+export function ControlEconomicoContractual({ expedienteId, estadoExpediente, contratos, revision }: Props) {
+  const consulta = useRef(0);
   const [economia, setEconomia] = useState<EconomiaExpediente | null>(null);
   const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
   const [draft, setDraft] = useState<ContratacionInput[]>([]);
@@ -47,23 +47,22 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
   const responsable = usuario?.rol === 'ADMINISTRADOR' || usuario?.rol === 'SECRETARIO_TECNICO';
 
   const cargar = useCallback(async () => {
+    const actual = ++consulta.current;
     setCargando(true);
-    setError('');
     try {
-      const [rows, resumen] = await Promise.all([
-        listarContrataciones(expedienteId), obtenerEconomiaExpediente(expedienteId),
-      ]);
-      setContratos(rows);
-      setEconomia(resumen);
-      onEconomiaChange?.(resumen, rows);
+      const resumen = await obtenerEconomiaExpediente(expedienteId, revision);
+      if (actual === consulta.current) setEconomia(resumen);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No fue posible recuperar el control económico.');
+      if (actual === consulta.current) setError(err instanceof Error ? err.message : 'No fue posible recuperar el control económico.');
     } finally {
-      setCargando(false);
+      if (actual === consulta.current) setCargando(false);
     }
-  }, [expedienteId, onEconomiaChange]);
+  }, [expedienteId, revision]);
 
-  useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => {
+    void cargar();
+    return () => { ++consulta.current; };
+  }, [cargar]);
   useEffect(() => { void obtenerSesion().then(setUsuario); }, []);
 
   async function guardarNueva() {
@@ -73,7 +72,7 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
     setProcesando(true); setError('');
     try {
       await crearContratacion(expedienteId, draft[0]);
-      setDraft([]); setAgregando(false); await cargar();
+      setDraft([]); setAgregando(false);
     } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible agregar la contratación.'); }
     finally { setProcesando(false); }
   }
@@ -83,7 +82,7 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
     setProcesando(true); setError('');
     try {
       await modificarContratacion(id, importeNuevo, motivo.trim());
-      setEdicionId(null); setMotivo(''); setImporteNuevo(''); await cargar();
+      setEdicionId(null); setMotivo(''); setImporteNuevo('');
     } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible modificar el importe.'); }
     finally { setProcesando(false); }
   }
@@ -93,7 +92,7 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
     setProcesando(true); setError('');
     try {
       await anularContratacion(id, motivo.trim());
-      setAnulacionId(null); setConfirmarAnulacion(false); setMotivo(''); await cargar();
+      setAnulacionId(null); setConfirmarAnulacion(false); setMotivo('');
     } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible anular la contratación.'); }
     finally { setProcesando(false); }
   }
@@ -125,7 +124,7 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
       {economia?.tiene_contrataciones_registradas && <span className="badge blue">Control contractual activo</span>}
     </div>
     {error && <div className="notice error" role="alert">{error}</div>}
-    {cargando ? <p className="empty">Cargando resumen económico…</p> : economia && <>
+    {cargando && !economia ? <p className="empty">Cargando resumen económico…</p> : economia && <>
       {!economia.tiene_contrataciones_registradas && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> No hay contratos registrados; los importes de las OP no se toman como importe contratado. {editable && responsable ? 'Podés registrar las contrataciones que correspondan.' : 'El expediente histórico permanece consultable.'}</div>}
       <div className="economic-summary-grid">
         <div><span>Total contratado vigente</span><strong>{dinero(economia.importe_contratado)}</strong></div>

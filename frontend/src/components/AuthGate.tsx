@@ -17,7 +17,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     obtenerSesion().then(setUsuario).finally(() => setCargando(false));
-    const expirada = () => setUsuario(null);
+    const expirada = () => {
+      setError('La sesión venció o dejó de ser válida. Volvé a iniciar sesión.');
+      setUsuario(null);
+    };
     window.addEventListener('sigd-st-auth-expired', expirada);
     return () => window.removeEventListener('sigd-st-auth-expired', expirada);
   }, []);

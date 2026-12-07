@@ -202,6 +202,7 @@ class ControlProveedorOPServiceTest(unittest.TestCase):
         self.analisis.analizar_documento.assert_called_once_with(
             "EXP-1",
             "DOC-1",
+            diferir_configuracion=True,
         )
         self.analisis.reconstruir_documento.assert_not_called()
 
@@ -221,6 +222,7 @@ class ControlProveedorOPServiceTest(unittest.TestCase):
         self.analisis.analizar_documento.assert_called_once_with(
             "EXP-1",
             "DOC-1",
+            diferir_configuracion=True,
         )
         self.analisis.reconstruir_documento.assert_called_once_with(
             "EXP-1",
@@ -298,7 +300,7 @@ class ControlProveedorOPServiceTest(unittest.TestCase):
             contratacion_id="CTR-A" if documento_id == "DOC-A" else "CTR-B",
             estado_op="VIGENTE",
         )
-        self.analisis.analizar_documento.side_effect = lambda _, documento_id: self._analisis(
+        self.analisis.analizar_documento.side_effect = lambda _, documento_id, **_opciones: self._analisis(
             cuit="30718078063" if documento_id == "DOC-A" else "30777777005",
             proveedor="Proveedor A" if documento_id == "DOC-A" else "Proveedor B",
         ).__class__(

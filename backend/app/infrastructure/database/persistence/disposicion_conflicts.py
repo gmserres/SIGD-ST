@@ -1,8 +1,12 @@
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.domain.disposicion import Disposicion
+from app.domain.disposicion import (
+    Disposicion,
+    ESPACIOS_NUMERO_DISPOSICION,
+    normalizar_numero_disposicion,
+)
 from app.infrastructure.database.models.disposicion_model import (
     DisposicionModel,
 )
@@ -18,16 +22,29 @@ def verificar_disposicion_duplicada(
     session: Session,
     disposicion: Disposicion,
 ) -> None:
+    numero = normalizar_numero_disposicion(disposicion.numero_disposicion)
+    if session.get_bind().dialect.name == "postgresql":
+        # Serializa la reserva del número entre expedientes distintos.
+        session.execute(text("SELECT pg_advisory_xact_lock(47303, 2)"))
+        equivalentes = select(DisposicionModel.id_disposicion).where(
+            func.rtrim(func.translate(
+                DisposicionModel.numero_disposicion, ESPACIOS_NUMERO_DISPOSICION, ""
+            ), ".") == numero
+        ).limit(1)
+        duplicado = session.scalar(equivalentes) is not None
+    else:
+        duplicado = any(
+            normalizar_numero_disposicion(guardado) == numero
+            for guardado in session.scalars(select(DisposicionModel.numero_disposicion))
+        )
+    if duplicado:
+        raise DisposicionYaRegistradaError("numero_disposicion", numero)
+
     criterios = [
         (
             "id",
             disposicion.id_disposicion,
             DisposicionModel.id_disposicion,
-        ),
-        (
-            "numero_disposicion",
-            disposicion.numero_disposicion,
-            DisposicionModel.numero_disposicion,
         ),
     ]
     if disposicion.documento_op_id is not None:

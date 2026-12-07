@@ -27,6 +27,7 @@ from app.repositories.emitir_disposicion_persistence import ContextoEmisionObsol
 from app.schemas.disposicion import (
     DisposicionEmitirCreate,
     DisposicionRead,
+    TextoBorradorConfirmado,
 )
 from app.services.consulta_disposicion import (
     ConsultaDisposicionService,
@@ -139,8 +140,24 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             return_value=self.habilitacion,
         ):
             return self.service.emitir(
-                "EXP-1", "DOC-000001", "148/2026"
+                "EXP-1", "DOC-000001", " 148 / 2026 . "
             )
+
+    def test_texto_guardado_distinto_del_confirmado_bloquea_sin_generar(self) -> None:
+        with patch(
+            "app.services.emision_disposicion.evaluar_habilitacion_proveedor_op_service.evaluar",
+            return_value=self.habilitacion,
+        ), self.assertRaisesRegex(ValueError, "El texto guardado cambió"):
+            self.service.emitir(
+                "EXP-1", "DOC-000001", "148/2026",
+                texto_confirmado=TextoBorradorConfirmado(
+                    visto=self.borrador.visto,
+                    considerando="Texto de otra revisión",
+                    dispone=self.borrador.dispone,
+                ),
+            )
+        self.docx.generar_docx_definitivo.assert_not_called()
+        self.assertEqual(self.persistence.guardadas, [])
 
     def test_emite_op_explicita_con_numero_y_snapshots(self) -> None:
         with TemporaryDirectory() as temporal:
@@ -283,6 +300,19 @@ class ConsultaDisposicionPorOPTest(unittest.TestCase):
 
 
 class DisposicionDefinitivaPorOPApiTest(unittest.TestCase):
+    def test_post_transmite_el_texto_confirmado_independiente_del_numero(self):
+        service = MagicMock()
+        service.emitir.return_value = SimpleNamespace(numero_disposicion="148/2026")
+        texto = TextoBorradorConfirmado(visto="V", considerando="C", dispone="D")
+        with patch("app.api.expedientes.emision_disposicion_service", service), patch(
+            "app.api.expedientes.historial_service",
+        ):
+            emitir_disposicion_documento(
+                "EXP-1", "DOC-000001",
+                DisposicionEmitirCreate(numero_disposicion="148/2026", texto_confirmado=texto),
+            )
+        service.emitir.assert_called_once_with("EXP-1", "DOC-000001", "148/2026", texto_confirmado=texto)
+
     def test_post_delega_con_numero_manual(self) -> None:
         service = MagicMock()
         service.emitir.return_value = SimpleNamespace(

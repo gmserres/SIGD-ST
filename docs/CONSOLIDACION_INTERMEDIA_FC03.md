@@ -1,5 +1,23 @@
 # Consolidación intermedia FC03
 
+## Consolidación técnica FC03-D · 07/12/2026
+
+El usuario aprobó la prueba funcional manual de `EXP-000004` (`033-PRUEBA-FC03-004/2026`), realizada parcialmente con simulación Slow 4G. La auditoría de solo lectura en `sigdst_fc03_fresh_test` confirmó una contratación vigente de $2.000.000 por reparación de instalación sanitaria, las OP `990013/2026` ($800.000) y `990014/2026` ($1.200.000), dos disposiciones emitidas y formalizadas con el concepto contractual correspondiente y saldo cero. Se verificaron un checklist físico, dos controles de proveedor coincidentes y una validación administrativa vigente con dos anteriores invalidadas.
+
+Las 34 actuaciones están persistidas con usuario identificado. El servicio devuelve 34 entradas, incluidas 17 que unifican la evidencia persistida con la reconstruida. Se cotejaron los IDs de historial y la relación documento–contratación–disposición. El expediente quedó cerrado a las 14:06:40 y archivado a las 14:07:15 de Buenos Aires.
+
+### Correcciones y límites
+
+- Se constató la equivalencia histórica entre la disposición `990009/2026.` de D y la `990009/2026` de C. Se conservan ambas tal como fueron emitidas. En nuevas emisiones se quitan espacios y puntos finales, se compara la forma canónica contra los números históricos y se serializa la reserva en PostgreSQL dentro de la transacción. La numeración sigue siendo manual. La protección de equivalencia opera en las rutas de escritura de la aplicación.
+- Los registros HTTP de Slow 4G mostraron consultas repetidas de economía y de habilitación de proveedor para la misma OP, y una segunda consulta de habilitación de cierre tras el cambio de estado. Los pares demostrados comparten únicamente la petición en curso de la misma sesión, ruta y revisión. Cierre y archivo actualizan por el coordinador único. Las revisiones distintas y los reintentos conservan sus consultas independientes. Las peticiones CORS y las lecturas con resultados distintos permanecen.
+- Se consolidan los avances F2-B, F2-C y F2-D. Se mantiene la protección de estados terminales, la validación administrativa autoritativa, el texto confirmado para emisión desde la interfaz y la vista previa y descarga autenticadas.
+
+La regresión aprobó 685 pruebas de backend, incluida la integración PostgreSQL en `sigdst_fc03_upgrade_test`, y 32 pruebas de frontend. Typecheck, build de producción y `git diff --check` también pasaron. El build mantiene los avisos de `lucide-react`.
+
+### Pendientes para FC03-E3
+
+Aplican los pendientes gráficos enumerados en el cierre FC03-F1. Durante el rediseño, comprobar la legibilidad del estado de guardado, emisión y formalización, la continuidad visual del documento con latencia y la claridad del número detectado frente al número registrado. Repetir la medición de consultas con Slow 4G sobre el cliente consolidado. El duplicado histórico se conserva como evidencia de prueba y no se renumera.
+
 ## Cierre técnico FC03-F1 · 07/12/2026
 
 Se registra la aprobación visual autenticada informada por el usuario para los historiales de B y C y el historial global de la Solicitud vinculada a C. El alcance es Fondo Compensador en el entorno aislado de pruebas.

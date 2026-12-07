@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi.responses import FileResponse, PlainTextResponse
 from pathlib import Path
 
-from app.core.storage import guardar_upload
+from app.core.storage import STORAGE_ROOT, guardar_upload, resolver_archivo_privado
 from app.domain.estados import EstadoExpediente
 from app.domain.roles import RolUsuario
 from app.schemas.analisis_op import AnalisisOPRead
@@ -151,7 +151,7 @@ from app.schemas.finalizacion_expediente import (
     HabilitacionDesistimientoRead,
 )
 from app.services.finalizacion_expediente import FechaFinalizacionFuturaError
-from app.domain.finalizacion_expediente import ExpedienteTerminalError
+from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS, ExpedienteTerminalError
 
 router = APIRouter()
 
@@ -186,6 +186,13 @@ def _aplicar_bloqueos_deterministicos(
 def _usuario_autenticado_legible() -> str:
     actor = obtener_actor_actual()
     return getattr(actor, "nombre", None) or "sistema"
+
+
+def _verificar_expediente_mutable(expediente_id: str):
+    expediente = obtener_expediente(expediente_id)
+    if getattr(expediente, "estado", None) in ESTADOS_TERMINALES_ORDINARIOS:
+        raise ExpedienteTerminalError(expediente_id, expediente.estado)
+    return expediente
 
 
 def _error_finalizacion(exc: Exception) -> HTTPException:
@@ -436,19 +443,34 @@ def _obtener_documento_o_404(expediente_id: str, documento_id: str) -> Documento
 @router.get("/{expediente_id}/documentos/{documento_id}/descargar")
 def descargar_documento(expediente_id: str, documento_id: str):
     documento = _obtener_documento_o_404(expediente_id, documento_id)
-    ruta = Path(__file__).resolve().parents[3] / documento.ruta
-    if not ruta.exists():
+    ruta = resolver_archivo_privado(
+        Path(__file__).resolve().parents[3] / documento.ruta, STORAGE_ROOT, expediente_id
+    )
+    if ruta is None:
         raise HTTPException(status_code=404, detail="Archivo físico no encontrado")
-    return FileResponse(path=ruta, filename=documento.nombre_archivo)
+    return FileResponse(
+        path=ruta, filename=documento.nombre_archivo,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{expediente_id}/documentos/{documento_id}/vista-previa")
 def vista_previa_documento(expediente_id: str, documento_id: str):
     documento = _obtener_documento_o_404(expediente_id, documento_id)
-    ruta = Path(__file__).resolve().parents[3] / documento.ruta
-    if not ruta.exists():
+    ruta = resolver_archivo_privado(
+        Path(__file__).resolve().parents[3] / documento.ruta, STORAGE_ROOT, expediente_id
+    )
+    if ruta is None:
         raise HTTPException(status_code=404, detail="Archivo físico no encontrado")
-    return FileResponse(path=ruta, media_type=documento.mime_type or "application/octet-stream")
+    with ruta.open("rb") as archivo:
+        es_pdf = b"%PDF-" in archivo.read(1024)
+    if not es_pdf:
+        raise HTTPException(status_code=415, detail="La vista previa está disponible únicamente para archivos PDF.")
+    return FileResponse(
+        path=ruta, media_type="application/pdf", filename=documento.nombre_archivo,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{expediente_id}/documentos/{documento_id}/texto", response_model=TextoDocumentoRead)
@@ -578,7 +600,7 @@ def analizar_op(
     expediente_id: str,
     actor: Annotated[UsuarioRead | None, Depends(usuario_actual)] = None,
 ):
-    expediente = obtener_expediente(expediente_id)
+    expediente = _verificar_expediente_mutable(expediente_id)
     if expediente.tipo_tramite == "FONDO_COMPENSADOR":
         documentos_op = [
             documento
@@ -628,6 +650,7 @@ def _analizar_documento_op_o_error(
         return analisis_op_service.analizar_documento(
             expediente_id,
             documento_id,
+            diferir_configuracion=True,
         )
     except DocumentoOPNoEncontradoError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -720,8 +743,10 @@ def analizar_documento_op(
     documento_id: str,
     actor: Annotated[UsuarioRead | None, Depends(usuario_actual)] = None,
 ):
-    obtener_expediente(expediente_id)
+    _verificar_expediente_mutable(expediente_id)
     documento_previo = documento_service.obtener(expediente_id, documento_id)
+    if getattr(documento_previo, "estado_op", None) == "INVALIDADA":
+        raise HTTPException(status_code=409, detail="La OP está invalidada.")
     analisis = _analizar_documento_op_o_error(
         expediente_id,
         documento_id,
@@ -742,6 +767,7 @@ def analizar_documento_op(
                 status_code=409,
                 detail={
                     "mensaje": "El análisis documental detectó bloqueos determinísticos.",
+                    "numero_detectado": analisis.orden_pago,
                     "bloqueos": analisis.bloqueos_deterministicos,
                     "advertencias": analisis.advertencias_deterministicas,
                 },
@@ -752,6 +778,8 @@ def analizar_documento_op(
             expediente_id, documento_id, analisis
         )
         _aplicar_bloqueos_deterministicos(analisis, bloqueos, advertencias)
+        if isinstance(documento_registrado := documento_service.obtener(expediente_id, documento_id), DocumentoRead):
+            analisis.documento_registrado = documento_registrado
     historial_service.registrar(
         expediente_id,
         "OP_ANALIZADA_IA",
@@ -780,7 +808,10 @@ def regularizar_asociacion_contractual_op(
     data: AsociacionContractualCreate,
     actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
 ):
-    obtener_expediente(expediente_id)
+    _verificar_expediente_mutable(expediente_id)
+    documento = documento_service.obtener(expediente_id, documento_id)
+    if getattr(documento, "estado_op", None) == "INVALIDADA":
+        raise HTTPException(status_code=409, detail="La OP está invalidada.")
     analisis = _analizar_documento_op_o_error(expediente_id, documento_id)
     try:
         advertencia = contrataciones_service.asociar_op_historica(
@@ -1024,7 +1055,7 @@ def obtener_validacion_administrativa(expediente_id: str):
 
 @router.post("/{expediente_id}/validar", response_model=ExpedienteRead)
 def validar_expediente(expediente_id: str):
-    obtener_expediente(expediente_id)
+    _verificar_expediente_mutable(expediente_id)
     resultado = validacion_service.validar(expediente_id)
 
     if resultado.errores:
@@ -1055,7 +1086,7 @@ def validar_expediente(expediente_id: str):
 
 @router.post("/{expediente_id}/validar-con-observaciones", response_model=ExpedienteRead)
 def validar_expediente_con_observaciones(expediente_id: str, data: ValidacionObservadaCreate):
-    obtener_expediente(expediente_id)
+    _verificar_expediente_mutable(expediente_id)
     resultado = validacion_service.validar(expediente_id)
 
     if resultado.errores:
@@ -1375,10 +1406,14 @@ def emitir_disposicion_documento(
     data: DisposicionEmitirCreate,
 ):
     try:
+        opciones = (
+            {"texto_confirmado": data.texto_confirmado} if data.texto_confirmado is not None else {}
+        )
         resultado = emision_disposicion_service.emitir(
             expediente_id,
             documento_id,
             data.numero_disposicion,
+            **opciones,
         )
     except ExpedienteNoEncontradoAlEmitirError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

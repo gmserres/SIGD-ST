@@ -31,7 +31,7 @@ export async function authenticatedFetch(
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await window.fetch(input, { ...init, headers });
-  if (response.status === 401 && token) {
+  if (response.status === 401 && token && getToken() === token) {
     clearToken();
     window.dispatchEvent(new Event('sigd-st-auth-expired'));
   }

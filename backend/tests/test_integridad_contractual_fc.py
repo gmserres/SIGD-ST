@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app.domain.roles import RolUsuario
 from app.domain.estados import EstadoExpediente
 from app.domain.expediente import Expediente
+from app.domain.finalizacion_expediente import ExpedienteTerminalError
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.contratacion_model import ContratacionModel, IdentificacionOPModel
 from app.infrastructure.database.models.documento_model import DocumentoModel
@@ -79,6 +80,27 @@ class IntegridadContractualFCTest(unittest.TestCase):
         return self.service.registrar_analisis_op(
             "EXP-1", documento_id, resultado, self.actor,
         )
+
+    def test_analisis_rechaza_estados_terminales_sin_persistir_datos(self):
+        for estado in ("CERRADO", "ARCHIVADO", "DESISTIDO"):
+            with self.subTest(estado=estado):
+                with self.factory.begin() as session:
+                    expediente = session.scalar(select(ExpedienteModel))
+                    expediente.estado = estado
+                    expediente.fecha_cierre = date(2026, 1, 2) if estado == "CERRADO" else None
+                    expediente.registrado_cierre_en = datetime(2026, 1, 2) if estado == "CERRADO" else None
+                    expediente.usuario_registro_cierre = "prueba" if estado == "CERRADO" else None
+                    expediente.fecha_desistimiento = date(2026, 1, 2) if estado == "DESISTIDO" else None
+                    expediente.registrado_desistimiento_en = datetime(2026, 1, 2) if estado == "DESISTIDO" else None
+                    expediente.usuario_registro_desistimiento = "prueba" if estado == "DESISTIDO" else None
+                    expediente.motivo_desistimiento = "prueba" if estado == "DESISTIDO" else None
+                with self.assertRaises(ExpedienteTerminalError):
+                    self._registrar_analisis("DOC-000001", analisis())
+                with self.factory() as session:
+                    documento = session.scalar(select(DocumentoModel))
+                    self.assertIsNone(documento.numero_op)
+                    self.assertIsNone(documento.importe_bruto_op)
+                    self.assertIsNone(session.scalar(select(IdentificacionOPModel)))
 
     def test_analisis_persiste_bruto_cuit_y_advierte_razon_social(self):
         warning = self._registrar_analisis("DOC-000001", analisis(razon="Otra razón"))

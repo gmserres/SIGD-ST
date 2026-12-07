@@ -1,4 +1,4 @@
-import { apiRequest } from './apiError';
+import { apiRequest, apiRequestCompartida } from './apiError';
 
 export type ContratacionInput = {
   proveedor_id: string;
@@ -50,8 +50,8 @@ const base = '/contrataciones';
 export const listarContrataciones = (expedienteId: string) =>
   apiRequest<Contratacion[]>(`${base}/expedientes/${encodeURIComponent(expedienteId)}/contrataciones`);
 
-export const obtenerEconomiaExpediente = (expedienteId: string) =>
-  apiRequest<EconomiaExpediente>(`${base}/expedientes/${encodeURIComponent(expedienteId)}/economia`);
+export const obtenerEconomiaExpediente = (expedienteId: string, revision: number) =>
+  apiRequestCompartida<EconomiaExpediente>(`${base}/expedientes/${encodeURIComponent(expedienteId)}/economia`, revision);
 
 export const crearContratacion = (expedienteId: string, data: ContratacionInput) =>
   apiRequest<Contratacion>(`${base}/expedientes/${encodeURIComponent(expedienteId)}/contrataciones`, {
@@ -92,7 +92,7 @@ export const regularizarIdentificacionOP = (
   expedienteId: string,
   documentoId: string,
   data: { numero_op: string; motivo: string; verificado_documento_original: true },
-) => apiRequest<{ id: string; numero_op: string; estado_op: string }>(
+) => apiRequest<{ id: string; expediente_id: string; numero_op: string; estado_op: 'VIGENTE' }>(
   `/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documentoId)}/identificacion-op`,
   { method: 'POST', body: JSON.stringify(data) },
 );

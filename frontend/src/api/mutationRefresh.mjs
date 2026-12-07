@@ -1,16 +1,26 @@
 const METODOS_DE_LECTURA = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+export function crearConsultasCompartidas() {
+  const pendientes = new Map();
+  return (clave, consultar) => {
+    if (pendientes.has(clave)) return pendientes.get(clave);
+    const solicitud = Promise.resolve().then(consultar).finally(() => pendientes.delete(clave));
+    pendientes.set(clave, solicitud);
+    return solicitud;
+  };
+}
+
+export function respuestaDetalleVigente(expedienteSolicitado, solicitud, expedienteActual, solicitudActual) {
+  return expedienteSolicitado === expedienteActual && solicitud === solicitudActual;
+}
+
 export function debePublicarEventoMutacion(method, pathname) {
   const verbo = String(method || 'GET').toUpperCase();
   if (METODOS_DE_LECTURA.has(verbo)) return false;
 
   const ruta = new URL(pathname, 'http://localhost').pathname;
   if (ruta.startsWith('/auth/')) return false;
-  // El guardado del modal sincroniza lista y detalle conservando la pestaña.
-  if (verbo === 'PUT' && /^\/expedientes\/[^/]+\/datos-administrativos$/.test(ruta)) return false;
-
-  // Los borradores viven en el estado de DisposicionService y no alteran
-  // snapshots del expediente. Refrescar el detalle aquí desmonta su tarjeta.
+  // El editor recibe el borrador autoritativo en la propia respuesta.
   if (/\/expedientes\/[^/]+\/documentos\/[^/]+\/disposicion\/borrador(?:\/|$)/.test(ruta)) {
     return false;
   }
@@ -32,17 +42,21 @@ export function suscribirRefrescoPorMutacion({
 }) {
   let encolado = false;
   let activo = true;
+  const expedientesMutados = new Set();
 
   const listener = (evento) => {
-    if (!activo || encolado) return;
+    if (!activo) return;
+    expedientesMutados.add(evento?.detail?.expedienteId ?? null);
+    if (encolado) return;
     encolado = true;
-    const expedienteMutado = evento?.detail?.expedienteId ?? null;
     encolar(() => {
       encolado = false;
       if (!activo) return;
       void refrescarLista();
       const seleccionado = obtenerExpedienteSeleccionado();
-      if (seleccionado && (!expedienteMutado || expedienteMutado === seleccionado)) {
+      const refrescar = seleccionado && (expedientesMutados.has(null) || expedientesMutados.has(seleccionado));
+      expedientesMutados.clear();
+      if (refrescar) {
         void refrescarDetalle();
       }
     });
@@ -51,6 +65,7 @@ export function suscribirRefrescoPorMutacion({
   target.addEventListener('sigd-st:api-mutated', listener);
   return () => {
     activo = false;
+    expedientesMutados.clear();
     target.removeEventListener('sigd-st:api-mutated', listener);
   };
 }

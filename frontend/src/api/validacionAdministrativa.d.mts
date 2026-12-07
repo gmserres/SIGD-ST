@@ -4,13 +4,20 @@ type ValidacionAdministrativaEstado = {
   fecha_invalidacion: string | null;
 };
 
-type EventoValidacionAdministrativa = {
-  tipo: string;
-  metadatos: { vigente?: boolean | null };
-};
+export type EstadoConsultaValidacion = 'CONSULTANDO' | 'PENDIENTE' | 'VIGENTE' | 'ERROR';
 
 export function validacionAdministrativaVigente(args: {
   expedienteId: string;
   validacion: ValidacionAdministrativaEstado | null;
-  timeline: EventoValidacionAdministrativa[];
 }): boolean;
+
+export function resolverConsultaValidacion(args: {
+  solicitud: number; actual: number; expedienteId: string; ok: boolean;
+  validacion: ValidacionAdministrativaEstado | null;
+}): EstadoConsultaValidacion | null;
+
+export function accionesOP(args: {
+  terminal: boolean; estadoOP: string | null | undefined; cuitIncompatible: boolean;
+  habilitada: boolean; validacion: EstadoConsultaValidacion; emitida: boolean;
+  formalizada: boolean; responsable: boolean;
+}): Record<'consultar' | 'analizar' | 'invalidar' | 'controlar' | 'emitir' | 'formalizar', boolean>;

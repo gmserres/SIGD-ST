@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleCheck, ScanSearch, TriangleAlert } from 'lucide-react';
-import { apiRequest } from '../../api/apiError';
+import { ApiError, apiRequest } from '../../api/apiError';
 import { asociarOPHistorica, regularizarIdentificacionOP } from '../../api/contrataciones';
 import type { Contratacion } from '../../api/contrataciones';
 import { formatearFechaHoraArgentina } from '../../utils/fechas';
@@ -25,6 +25,7 @@ type Analisis = {
   orden_pago: string | null;
   importe_bruto: string | number | null;
   advertencias: string[];
+  documento_registrado?: DocumentoOP | null;
 };
 
 type Props = {
@@ -32,15 +33,17 @@ type Props = {
   documento: DocumentoOP;
   contrataciones: Contratacion[];
   soloLectura: boolean;
+  permiteAnalisis?: boolean;
   puedeGestionarContratos: boolean;
   usuarioAsociacion?: string | null;
-  onActualizado: () => void;
+  onDocumentoRegistrado: (documento: DocumentoOP) => void;
 };
 
 const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
 const cuitComparable = (value: string | null | undefined) => (value || '').replace(/\D/g, '');
 
-export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones, soloLectura, puedeGestionarContratos, usuarioAsociacion, onActualizado }: Props) {
+export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones, soloLectura, permiteAnalisis = true, puedeGestionarContratos, usuarioAsociacion, onDocumentoRegistrado }: Props) {
+  const operacion = useRef(false);
   const [analisis, setAnalisis] = useState<Analisis | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -67,40 +70,46 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
   const contratosActivos = contrataciones.filter((item) => item.estado === 'VIGENTE');
 
   async function asociarHistorica() {
+    if (operacion.current || soloLectura || documento.estado_op === 'INVALIDADA') return;
     if (!contratacionSeleccionada) { setError('Seleccioná explícitamente la contratación correspondiente.'); return; }
+    operacion.current = true;
     setCargando(true); setError('');
     try {
       setAnalisis(await asociarOPHistorica(expedienteId, documento.id, contratacionSeleccionada));
-      onActualizado();
     } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible regularizar la asociación contractual.'); }
-    finally { setCargando(false); }
+    finally { operacion.current = false; setCargando(false); }
   }
 
   async function analizar() {
+    if (!permiteAnalisis || soloLectura || !cuitCoincide || operacion.current) return;
+    operacion.current = true;
     setCargando(true); setError('');
     try {
-      const preview = await apiRequest<Analisis>(`/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documento.id)}/analisis-op`);
-      setAnalisis(preview);
       const resultado = await apiRequest<Analisis>(`/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documento.id)}/analisis-op`, { method: 'POST' });
       setAnalisis(resultado);
-      onActualizado();
+      if (resultado.documento_registrado?.id === documento.id) onDocumentoRegistrado(resultado.documento_registrado);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No fue posible analizar la Orden de Pago.');
-    } finally { setCargando(false); }
+      const detalle = err instanceof ApiError ? err.detail as { bloqueos?: string[]; numero_detectado?: string } | null : null;
+      const motivos = Array.isArray(detalle?.bloqueos) ? detalle.bloqueos.join(' ') : '';
+      setError([err instanceof Error ? err.message : 'No fue posible analizar la Orden de Pago.',
+        detalle?.numero_detectado ? `Número detectado sin registrar: ${detalle.numero_detectado}.` : '', motivos].filter(Boolean).join(' '));
+    } finally { operacion.current = false; setCargando(false); }
   }
 
   async function regularizarNumeroOP() {
+    if (operacion.current || soloLectura || documento.estado_op !== 'PENDIENTE_IDENTIFICACION') return;
+    operacion.current = true;
     setCargando(true); setError('');
     try {
-      await regularizarIdentificacionOP(expedienteId, documento.id, {
+      const registrado = await regularizarIdentificacionOP(expedienteId, documento.id, {
         numero_op: numeroOPVerificado,
         motivo: motivoIdentificacion,
         verificado_documento_original: true,
       });
       setNumeroOPVerificado(''); setMotivoIdentificacion(''); setConfirmoOriginal(false);
-      onActualizado();
+      onDocumentoRegistrado(registrado);
     } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible regularizar el número de OP.'); }
-    finally { setCargando(false); }
+    finally { operacion.current = false; setCargando(false); }
   }
 
   return <section className="contract-op-card" aria-label="Control económico de la Orden de Pago">
@@ -143,9 +152,10 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
       {cuitOp && !cuitCoincide && <div className="notice error" role="alert"><TriangleAlert />El CUIT de la OP difiere del proveedor contratado. El backend impide continuar.</div>}
       {analisis?.advertencias.map((warning) => <div key={warning} className="notice warning"><TriangleAlert />{warning}</div>)}
       {analisis?.proveedor && cuitCoincide && analisis.proveedor.trim().toLocaleLowerCase('es') !== contrato.proveedor_razon_social.trim().toLocaleLowerCase('es') && <div className="notice warning">La razón social de la OP difiere; el CUIT coincide.</div>}
-      {documento.numero_op && <p className="muted">OP {normalizarNumeroOP(documento.numero_op)}</p>}
+      {documento.numero_op && <p className="muted">Número de OP registrado: {normalizarNumeroOP(documento.numero_op)}</p>}
+      {analisis?.orden_pago && <p className="muted">Número detectado en el PDF: {normalizarNumeroOP(analisis.orden_pago)}</p>}
       {documento.asociada_en && <small className="muted">Asociada el {formatearFechaHoraArgentina(documento.asociada_en, true)} por {usuarioAsociacion || documento.asociada_por || 'usuario no informado'}.</small>}
-      {contrato.estado === 'VIGENTE' && documento.estado_op !== 'INVALIDADA' && !soloLectura && <button className="small-button" type="button" disabled={cargando} onClick={() => void analizar()}><ScanSearch size={15} />{cargando ? 'Analizando…' : documento.importe_bruto_op == null ? 'Analizar y validar CUIT e importe' : 'Reanalizar OP'}</button>}
+      {contrato.estado === 'VIGENTE' && permiteAnalisis && cuitCoincide && documento.estado_op !== 'INVALIDADA' && !soloLectura && <button className="small-button" type="button" disabled={cargando} onClick={() => void analizar()}><ScanSearch size={15} />{cargando ? 'Analizando…' : documento.importe_bruto_op == null ? 'Analizar y validar CUIT e importe' : 'Reanalizar OP'}</button>}
       {documento.importe_bruto_op != null && cuitCoincide && <p className="contract-op-valid"><CircleCheck size={15} />Bruto y CUIT guardados y validados en el backend.</p>}
     </>}
     {error && <div className="notice error" role="alert">{error}</div>}

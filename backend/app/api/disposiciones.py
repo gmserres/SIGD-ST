@@ -1,4 +1,8 @@
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from app.composition.disposicion import disposicion_repository
+from app.core.settings import STORAGE_DIR
+from app.core.storage import resolver_archivo_privado
 
 from app.composition.formalizacion_disposicion import (
     formalizacion_disposicion_service,
@@ -21,6 +25,22 @@ from app.services.historial import historial_service
 
 
 router = APIRouter()
+
+@router.get("/{id_disposicion}/descargar")
+def descargar_disposicion(id_disposicion: str):
+    disposicion = disposicion_repository.obtener_por_id(id_disposicion)
+    if disposicion is None or not disposicion.ruta_docx:
+        raise HTTPException(status_code=404, detail="Disposición o archivo no encontrado.")
+    ruta = resolver_archivo_privado(
+        STORAGE_DIR / disposicion.ruta_docx, STORAGE_DIR / "exports", disposicion.expediente_id
+    )
+    if ruta is None or ruta.suffix.lower() != ".docx":
+        raise HTTPException(status_code=404, detail="Archivo de la disposición no encontrado.")
+    return FileResponse(
+        path=ruta, filename=ruta.name,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post(

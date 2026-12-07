@@ -233,7 +233,24 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
 
         asociar.assert_not_called()
 
+    def test_post_terminal_rechaza_antes_de_analizar_o_registrar(self) -> None:
+        from app.domain.finalizacion_expediente import ExpedienteTerminalError
+
+        for estado in ("CERRADO", "ARCHIVADO", "DESISTIDO"):
+            with self.subTest(estado=estado), patch(
+                "app.api.expedientes.obtener_expediente",
+                return_value=SimpleNamespace(estado=estado),
+            ), patch("app.api.expedientes._analizar_documento_op_o_error") as analizar, patch(
+                "app.api.expedientes.historial_service.registrar"
+            ) as historial:
+                with self.assertRaises(ExpedienteTerminalError):
+                    analizar_documento_op("EXP-1", "DOC-000001")
+                analizar.assert_not_called()
+                historial.assert_not_called()
+
     def test_post_direccionado_registra_documento(self) -> None:
+        from app.schemas.documento import DocumentoRead
+
         esperado = AnalisisOPRead(
             expediente_id="EXP-1", documento_op_id="DOC-000001",
             modo="ALFA_PDF_TEXTO", op_detectada=True,
@@ -245,11 +262,16 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             retenciones=[], validaciones=[], advertencias=[], faltantes=[],
         )
         self.op_a.numero_op = "OP-A"
+        documento_registrado = DocumentoRead(
+            id="DOC-000001", expediente_id="EXP-1", tipo="OP", nombre_archivo="op.pdf",
+            ruta="storage/op.pdf", fecha_carga=datetime(2026, 12, 1),
+            numero_op="OP-A", estado_op="VIGENTE",
+        )
         with patch(
             "app.api.expedientes.obtener_expediente"
         ), patch(
             "app.api.expedientes.documento_service.obtener",
-            return_value=self.op_a,
+            side_effect=[self.op_a, documento_registrado],
         ), patch(
             "app.api.expedientes._analizar_documento_op_o_error",
             return_value=esperado,
@@ -264,6 +286,7 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             )
 
         self.assertIs(resultado, esperado)
+        self.assertEqual(resultado.documento_registrado, documento_registrado)
         analizar.assert_called_once_with("EXP-1", "DOC-000001")
         registrar_analisis.assert_called_once_with(
             "EXP-1", "DOC-000001", esperado, None,
@@ -275,6 +298,26 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             detalle="Documento DOC-000001 | Modo ALFA_PDF_TEXTO",
             documento_op_id="DOC-000001",
         )
+
+        from app.services.contrataciones import ContratacionConflictoError
+
+        esperado.documento_registrado = None
+        with patch("app.api.expedientes.obtener_expediente"), patch(
+            "app.api.expedientes.documento_service.obtener", return_value=self.op_a,
+        ), patch("app.api.expedientes._analizar_documento_op_o_error", return_value=esperado), patch(
+            "app.api.expedientes.contrataciones_service.registrar_analisis_op",
+            side_effect=ContratacionConflictoError("CUIT incompatible"),
+        ), patch(
+            "app.api.expedientes.contrataciones_service.diagnosticar_analisis_op",
+            return_value=(["CUIT incompatible"], []),
+        ), patch("app.api.expedientes.historial_service.registrar") as historial:
+            with self.assertRaises(HTTPException) as error:
+                analizar_documento_op("EXP-1", "DOC-000001")
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(error.exception.detail["numero_detectado"], "OP-A")
+        self.assertEqual(error.exception.detail["bloqueos"], ["CUIT incompatible"])
+        self.assertIsNone(esperado.documento_registrado)
+        historial.assert_not_called()
 
     def test_get_direccionado_no_registra_historial(self) -> None:
         esperado = SimpleNamespace(modo="ALFA_PDF_TEXTO")

@@ -76,6 +76,10 @@ class EvaluadorHabilitacionDisposicionTest(unittest.TestCase):
             self.codigos(),
             ["PENDIENTE_REVALIDACION"],
         )
+        self.expediente.estado = EstadoExpediente.VALIDADO
+        self.assertEqual(self.codigos(), ["SIN_VALIDACION_VIGENTE"])
+        self.validaciones.obtener_vigente.return_value = SimpleNamespace(id=2)
+        self.assertTrue(self.evaluador.evaluar("EXP-1").habilitada)
 
     def test_validado_sin_acto_vigente(self):
         self.validaciones.obtener_vigente.return_value = None

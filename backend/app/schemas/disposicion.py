@@ -35,8 +35,15 @@ class DisposicionUpdate(BaseModel):
     dispone: str | None = None
 
 
+class TextoBorradorConfirmado(BaseModel):
+    visto: str
+    considerando: str
+    dispone: str
+
+
 class DisposicionEmitirCreate(BaseModel):
     numero_disposicion: str = Field(min_length=1, max_length=255)
+    texto_confirmado: TextoBorradorConfirmado | None = None
 
 
 class DisposicionEmitidaRead(BaseModel):

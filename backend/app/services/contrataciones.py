@@ -6,7 +6,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS
+from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS, ExpedienteTerminalError
 from app.domain.proveedor import normalizar_cuit
 from app.infrastructure.database.models.contratacion_model import (
     ContratacionModel, IdentificacionOPModel, ModificacionContractualModel,
@@ -425,6 +425,7 @@ class ContratacionesService:
             self._registrar_cambio_numero(session, documento, numero, actor, "REGULARIZACION_HISTORICA")
             documento.numero_op = numero
             documento.estado_op = "VIGENTE"
+            self._asociar_configuracion_analizada(expediente, analisis)
             proveedor = session.get(ProveedorModel, contratacion.proveedor_id)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             warning = None
@@ -446,6 +447,8 @@ class ContratacionesService:
             expediente = session.scalar(select(ExpedienteModel).where(ExpedienteModel.id == expediente_id).with_for_update())
             if expediente is None:
                 raise KeyError(expediente_id)
+            if expediente.estado in ESTADOS_TERMINALES_ORDINARIOS:
+                raise ExpedienteTerminalError(expediente_id, expediente.estado)
             documento = session.scalar(select(DocumentoModel).where(
                 DocumentoModel.secuencia == secuencia,
                 DocumentoModel.expediente_id == expediente_id,
@@ -483,6 +486,7 @@ class ContratacionesService:
                     self._registrar_cambio_numero(session, documento, numero_extraido, actor, "ANALISIS_OP")
                 documento.numero_op = numero
                 documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
+                self._asociar_configuracion_analizada(expediente, analisis)
                 session.commit()
                 return self._advertencia_identificacion(identificacion_pendiente)
             contratacion = session.scalar(select(ContratacionModel).where(
@@ -517,6 +521,7 @@ class ContratacionesService:
                 self._registrar_cambio_numero(session, documento, numero_extraido, actor, "ANALISIS_OP")
             documento.numero_op = numero
             documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
+            self._asociar_configuracion_analizada(expediente, analisis)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             razon_contratada = session.get(ProveedorModel, contratacion.proveedor_id)
             warning = self._advertencia_identificacion(identificacion_pendiente)
@@ -525,6 +530,15 @@ class ContratacionesService:
                 warning = f"{warning} {razon_warning}" if warning else razon_warning
             session.commit()
             return warning
+
+    @staticmethod
+    def _asociar_configuracion_analizada(expediente, analisis: AnalisisOPRead) -> None:
+        candidata = getattr(analisis, "configuracion_uc_candidata", None)
+        if candidata is None:
+            return
+        if expediente.configuracion_uc_id not in (None, candidata):
+            raise ContratacionConflictoError("La configuración UC cambió durante el análisis. Volvé a analizar la OP.")
+        expediente.configuracion_uc_id = candidata
 
     @staticmethod
     def _advertencia_identificacion(pendiente: bool) -> str | None:

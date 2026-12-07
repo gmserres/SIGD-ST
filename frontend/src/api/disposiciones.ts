@@ -21,14 +21,15 @@ export type DisposicionBorrador = {
 };
 
 export type DisposicionEmitida = {
+  contratacion_id?: string | null;
   id_disposicion: string;
   expediente_id: string;
-  documento_op_id: string;
-  control_proveedor_op_id: string;
-  seleccion_proveedor_id: string;
-  proveedor_definitivo_id: string;
-  proveedor_definitivo_cuit: string;
-  proveedor_definitivo_razon_social: string | null;
+  documento_op_id?: string | null;
+  control_proveedor_op_id?: string | null;
+  seleccion_proveedor_id?: string | null;
+  proveedor_definitivo_id?: string | null;
+  proveedor_definitivo_cuit?: string | null;
+  proveedor_definitivo_razon_social?: string | null;
   configuracion_uc_id: string;
   numero_disposicion: string;
   fecha_emision: string;
@@ -46,10 +47,10 @@ export type DisposicionEmitida = {
   norma_uc: string;
   texto_emitido: string;
   ruta_docx: string;
-  estado_formalizacion: 'PENDIENTE' | 'FORMALIZADA';
-  fecha_formalizacion: string | null;
-  usuario_registro_formalizacion: string | null;
-  registrado_formalizacion_en: string | null;
+  estado_formalizacion?: 'PENDIENTE' | 'FORMALIZADA';
+  fecha_formalizacion?: string | null;
+  usuario_registro_formalizacion?: string | null;
+  registrado_formalizacion_en?: string | null;
 };
 
 const ruta = (expedienteId: string, documentoOpId: string) => (
@@ -106,10 +107,14 @@ export function emitirDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
   numeroDisposicion: string,
+  textoConfirmado: Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone'>,
 ): Promise<DisposicionEmitida> {
   return apiRequest(ruta(expedienteId, documentoOpId), {
     method: 'POST',
-    body: JSON.stringify({ numero_disposicion: numeroDisposicion }),
+    body: JSON.stringify({
+      numero_disposicion: numeroDisposicion,
+      texto_confirmado: { visto: textoConfirmado.visto, considerando: textoConfirmado.considerando, dispone: textoConfirmado.dispone },
+    }),
   });
 }
 

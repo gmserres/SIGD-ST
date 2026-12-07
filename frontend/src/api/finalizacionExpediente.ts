@@ -1,5 +1,5 @@
 import { apiRequest } from './apiError';
-import type { EconomiaExpediente } from './contrataciones';
+import { obtenerEconomiaExpediente } from './contrataciones';
 
 export type OPPendienteCierre = {
   documento_op_id: string;
@@ -46,8 +46,7 @@ export const consultarHabilitacionCierre = (expedienteId: string) =>
 export const consultarHabilitacionDesistimiento = (expedienteId: string) =>
   apiRequest<HabilitacionDesistimiento>(`/expedientes/${expedienteId}/habilitacion-desistimiento`);
 
-export const consultarEconomiaCierre = (expedienteId: string) =>
-  apiRequest<EconomiaExpediente>(`/contrataciones/expedientes/${expedienteId}/economia`);
+export const consultarEconomiaCierre = obtenerEconomiaExpediente;
 
 export const cerrarExpediente = <T>(expedienteId: string, fecha_cierre: string) =>
   apiRequest<T>(`/expedientes/${expedienteId}/cierre`, {

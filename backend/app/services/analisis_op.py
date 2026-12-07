@@ -112,6 +112,8 @@ class AnalisisOPService:
         self,
         expediente_id: str,
         documento_op_id: str,
+        *,
+        diferir_configuracion: bool = False,
     ) -> AnalisisOPRead:
         expediente_service.obtener(expediente_id)
         op = self._obtener_op(expediente_id, documento_op_id)
@@ -120,6 +122,7 @@ class AnalisisOPService:
             op=op,
             permitir_asociacion=True,
             exigir_documento_analizable=True,
+            diferir_configuracion=diferir_configuracion,
         )
 
     def reconstruir_documento(
@@ -143,6 +146,7 @@ class AnalisisOPService:
         op: DocumentoRead | None,
         permitir_asociacion: bool,
         exigir_documento_analizable: bool,
+        diferir_configuracion: bool = False,
     ) -> AnalisisOPRead:
         expediente = expediente_service.obtener(expediente_id)
         fecha_referencia = expediente.creado.date()
@@ -381,6 +385,7 @@ class AnalisisOPService:
 
             if (
                 permitir_asociacion
+                and not diferir_configuracion
                 and expediente.configuracion_uc_id is None
                 and determinacion is not None
             ):
@@ -391,6 +396,10 @@ class AnalisisOPService:
 
             return AnalisisOPRead(
                 expediente_id=expediente_id,
+                configuracion_uc_candidata=(
+                    determinacion.configuracion.id_configuracion
+                    if diferir_configuracion and determinacion is not None else None
+                ),
                 documento_op_id=getattr(op, "id", None),
                 modo="ALFA_PDF_TEXTO",
                 op_detectada=True,

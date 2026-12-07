@@ -52,6 +52,8 @@ class PostgresControlProveedorOPRepository:
                     raise ValueError(
                         "El Documento OP no corresponde al Expediente."
                     )
+                if documento.estado_op == "INVALIDADA":
+                    raise SeleccionControlObsoletaError()
                 if control.contratacion_id is not None:
                     contrato = session.scalar(
                         select(ContratacionModel)

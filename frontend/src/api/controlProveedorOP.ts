@@ -1,4 +1,4 @@
-import { apiRequest } from './apiError';
+import { apiRequest, apiRequestCompartida } from './apiError';
 
 export type EstadoControlProveedorOP =
   | 'COINCIDE'
@@ -96,9 +96,10 @@ export function ejecutarControlProveedorOP(
 export function consultarHabilitacionProveedorOP(
   expedienteId: string,
   documentoOpId: string,
+  revision?: number,
 ): Promise<HabilitacionProveedorOP> {
-  return apiRequest<HabilitacionProveedorOP>(
-    `${rutaControlProveedorOP(expedienteId, documentoOpId)}`
-    + '/habilitacion-proveedor',
-  );
+  const ruta = `${rutaControlProveedorOP(expedienteId, documentoOpId)}/habilitacion-proveedor`;
+  return revision === undefined
+    ? apiRequest<HabilitacionProveedorOP>(ruta)
+    : apiRequestCompartida<HabilitacionProveedorOP>(ruta, revision);
 }

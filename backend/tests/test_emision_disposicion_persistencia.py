@@ -91,10 +91,11 @@ class EmisionDisposicionPersistenciaTest(unittest.TestCase):
 
     def test_conflictos_publicos_conservan_misma_semantica(self):
         for indice, criterio in enumerate(
-            ("id", "numero_disposicion")
+            ("numero_disposicion", "id")
         ):
             with self.subTest(criterio=criterio):
                 session = MagicMock()
+                session.get_bind.return_value.dialect.name = "postgresql"
                 session.scalar.side_effect = [
                     self._modelo_expediente_mock(),
                     *[

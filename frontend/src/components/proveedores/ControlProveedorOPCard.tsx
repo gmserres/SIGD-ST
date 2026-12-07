@@ -25,8 +25,8 @@ type ControlProveedorOPCardProps = {
   nombreArchivo: string;
   seleccionadoPor: string;
   revisionProveedor: number;
-  onProveedorRegularizado: () => void;
   soloLectura?: boolean;
+  permiteControl?: boolean;
   integradaEnOP?: boolean;
 };
 
@@ -122,8 +122,8 @@ export function ControlProveedorOPCard({
   nombreArchivo,
   seleccionadoPor,
   revisionProveedor,
-  onProveedorRegularizado,
   soloLectura = false,
+  permiteControl = true,
   integradaEnOP = false,
 }: ControlProveedorOPCardProps) {
   const consultaActual = useRef(0);
@@ -144,14 +144,13 @@ export function ControlProveedorOPCard({
     setCargando(true);
     setErrorControl('');
     setErrorHabilitacion('');
-    setErrorAccion('');
-
     const [resultadoControl, resultadoHabilitacion] =
       await Promise.allSettled([
         consultarControlProveedorOP(expedienteId, documentoOpId),
         consultarHabilitacionProveedorOP(
           expedienteId,
           documentoOpId,
+          revisionProveedor,
         ),
       ]);
 
@@ -182,9 +181,11 @@ export function ControlProveedorOPCard({
 
   useEffect(() => {
     void cargar();
+    return () => { ++consultaActual.current; };
   }, [cargar]);
 
   async function ejecutarControl() {
+    if (soloLectura || !permiteControl) return;
     setEjecutando(true);
     setErrorAccion('');
 
@@ -196,13 +197,6 @@ export function ControlProveedorOPCard({
       setControl(nuevoControl);
       setErrorControl('');
 
-      const nuevaHabilitacion =
-        await consultarHabilitacionProveedorOP(
-          expedienteId,
-          documentoOpId,
-        );
-      setHabilitacion(nuevaHabilitacion);
-      setErrorHabilitacion('');
     } catch (errorDesconocido) {
       setErrorAccion(mensajeError(
         errorDesconocido,
@@ -215,8 +209,6 @@ export function ControlProveedorOPCard({
 
   async function proveedorRegularizado() {
     setRegularizando(false);
-    await cargar();
-    onProveedorRegularizado();
   }
 
   const accionControl = habilitacion?.estado ===
@@ -365,7 +357,7 @@ export function ControlProveedorOPCard({
                 Reintentar consulta
               </button>
             )}
-            {!soloLectura && accionControl && (
+            {!soloLectura && permiteControl && accionControl && (
               <button
                 className="secondary"
                 type="button"
@@ -375,7 +367,7 @@ export function ControlProveedorOPCard({
                 {ejecutando ? 'Controlando...' : accionControl}
               </button>
             )}
-            {!soloLectura && puedeRegularizar && (
+            {!soloLectura && permiteControl && puedeRegularizar && (
               <button
                 className="secondary"
                 type="button"
@@ -388,7 +380,7 @@ export function ControlProveedorOPCard({
         </>
       )}
 
-      {!soloLectura && regularizando
+      {!soloLectura && permiteControl && regularizando
         && control
         && habilitacion?.proveedor_definitivo_id
         && control.cuit_seleccionado
