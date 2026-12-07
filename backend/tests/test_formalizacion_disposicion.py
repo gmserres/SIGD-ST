@@ -126,6 +126,34 @@ class FormalizacionDisposicionTest(unittest.TestCase):
                 formalizar_disposicion("ausente", self._payload())
         self.assertEqual(contexto.exception.status_code, 404)
 
+    def test_api_registra_evento_de_la_disposicion_y_de_la_op(self):
+        formalizada = replace(
+            disposicion(),
+            fecha_formalizacion=date(2026, 8, 18),
+            usuario_registro_formalizacion="Secretario de prueba",
+            registrado_formalizacion_en=AHORA,
+        )
+        service = Mock()
+        service.formalizar.return_value = self._schema(formalizada)
+        with patch(
+            "app.api.disposiciones.formalizacion_disposicion_service", service
+        ), patch("app.api.disposiciones.historial_service.registrar") as registrar:
+            resultado = formalizar_disposicion("id-disposicion", self._payload())
+
+        self.assertEqual(resultado.estado_formalizacion, "FORMALIZADA")
+        service.formalizar.assert_called_once_with(
+            "id-disposicion", date(2026, 8, 18)
+        )
+        registrar.assert_called_once_with(
+            "EXP-1",
+            "DISPOSICION_FORMALIZADA",
+            fecha_administrativa=date(2026, 8, 18),
+            entidad_tipo="DISPOSICION",
+            entidad_id="id-disposicion",
+            documento_op_id="DOC-000001",
+            detalle="Disposición 100/2026",
+        )
+
     def test_api_duplicada_409(self):
         service = Mock()
         service.formalizar.side_effect = DisposicionYaFormalizadaError()

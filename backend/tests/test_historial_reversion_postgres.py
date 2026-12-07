@@ -1,8 +1,10 @@
 """Failure-injection checks for transactional administrative history on PostgreSQL."""
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import uuid4
 
 from sqlalchemy import select, text
@@ -11,6 +13,10 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.domain.estados import EstadoExpediente
+from app.domain.expediente import NumeroInternoRequeridoError
+from app.infrastructure.database.persistence.validar_expediente_postgres import (
+    PostgresValidarExpedientePersistence,
+)
 from app.infrastructure.database.models.control_proveedor_op_model import (
     ControlProveedorOPModel,
 )
@@ -27,7 +33,21 @@ from app.infrastructure.database.models.validacion_administrativa_model import (
 from app.infrastructure.database.persistence.historial_transaccional import (
     registrar_hooks_historial_transaccional,
 )
+from app.infrastructure.database.persistence.formalizacion_disposicion_postgres import (
+    PostgresFormalizacionDisposicionPersistence,
+)
+from app.infrastructure.database.persistence.finalizacion_expediente_postgres import (
+    PostgresFinalizacionExpedientePersistence,
+)
 from app.infrastructure.database.session import crear_motor
+from app.infrastructure.database.repositories.expediente_postgres_repository import (
+    PostgresExpedienteRepository,
+)
+from app.core.actor_context import (
+    establecer_actor,
+    finalizar_contexto_actor,
+    iniciar_contexto_actor,
+)
 
 
 HABILITAR = os.getenv("SIGD_ST_RUN_PG_INTEGRATION") == "1"
@@ -69,10 +89,20 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
             "contratacion": str(uuid4()),
             "configuracion": f"E21B-{token[:30]}",
             "disposicion": str(uuid4()),
-            "cuit": "30718078063",
+            "usuario": str(uuid4()),
+            "cuit": f"30{int(token[:9], 16) % 1000000000:09d}",
         }
         now = datetime(2026, 12, 2, 12, 0)
         with self.engine.begin() as connection:
+            connection.execute(text("""
+                insert into usuarios
+                    (id,nombre,email,rol,password_hash,activo,creado_en,actualizado_en)
+                values (:id,'Secretario Técnico de prueba',:email,
+                        'SECRETARIO_TECNICO','hash-ficticio',true,:ahora,:ahora)
+            """), {
+                "id": ids["usuario"], "email": f"{ids['usuario']}@example.invalid",
+                "ahora": now,
+            })
             connection.execute(text("""
                 insert into proveedores (id_proveedor,cuit,razon_social,activo)
                 values (:id,:cuit,:razon,true)
@@ -203,11 +233,41 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
             connection.execute(text(
                 "delete from proveedores where id_proveedor=:id"
             ), {"id": ids["proveedor"]})
+            connection.execute(text(
+                "delete from usuarios where id=:id"
+            ), {"id": ids["usuario"]})
 
     def _assert_failure_rolls_back(self, case):
         ids, now = self._seed()
+        if case == "expediente_reabierto":
+            with self.engine.begin() as connection:
+                connection.execute(text("""
+                    update expedientes set estado='CERRADO', fecha_cierre='2026-12-02',
+                        usuario_registro_cierre='fixture', registrado_cierre_en=:ahora
+                    where id=:id
+                """), {"id": ids["expediente"], "ahora": now})
         self._install_failing_history_trigger()
         try:
+            if case == "expediente_reabierto":
+                with self.assertRaises(DBAPIError) as raised:
+                    PostgresFinalizacionExpedientePersistence(
+                        self.factory
+                    ).reabrir(
+                        ids["expediente"], "Reapertura ficticia", ids["usuario"],
+                        "Secretario Técnico de prueba", now,
+                    )
+                self.assertIn("E21B intentional history insert failure", str(raised.exception))
+                with self.engine.connect() as connection:
+                    state = connection.execute(text("""
+                        select estado, fecha_cierre, usuario_registro_cierre,
+                               registrado_cierre_en from expedientes where id=:id
+                    """), {"id": ids["expediente"]}).one()
+                    self.assertEqual(state, ("CERRADO", date(2026, 12, 2), "fixture", now))
+                    self.assertEqual(connection.execute(text("""
+                        select count(*) from historial_expedientes
+                        where expediente_id=:id and accion='EXPEDIENTE_REABIERTO'
+                    """), {"id": ids["expediente"]}).scalar_one(), 0)
+                return
             with self.factory() as session:
                 try:
                     if case == "contratacion_creada":
@@ -366,10 +426,150 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
             "disposicion_formalizada",
             "expediente_cerrado",
             "expediente_archivado",
+            "expediente_reabierto",
         )
         for case in cases:
             with self.subTest(operation=case):
                 self._assert_failure_rolls_back(case)
+
+    def test_regularizacion_serializa_duplicados_y_revierte_si_falla_el_historial(self):
+        primero, _ = self._seed()
+        segundo, _ = self._seed()
+        ids = [primero["expediente"], segundo["expediente"]]
+        repo = PostgresExpedienteRepository(self.factory)
+        numero = f"FC03-C1-{uuid4()}"
+        ganadores = []
+
+        def asignar(expediente_id):
+            try:
+                repo.actualizar_numeros(expediente_id, numero, None)
+                return expediente_id
+            except ValueError as exc:
+                self.assertIn("ya está asignado", str(exc))
+                return None
+
+        try:
+            for estado in ("CERRADO", "ARCHIVADO", "BORRADOR"):
+                with self.engine.begin() as connection:
+                    connection.execute(text(
+                        "update expedientes set estado=:estado, numero_interno='', "
+                        "fecha_cierre=case when :cerrado then current_date end, "
+                        "usuario_registro_cierre=case when :cerrado then 'fixture' end, "
+                        "registrado_cierre_en=case when :cerrado then localtimestamp end "
+                        "where id in (:a,:b)"
+                    ), {"estado": estado, "cerrado": estado == "CERRADO", "a": ids[0], "b": ids[1]})
+                if estado != "BORRADOR":
+                    with self.assertRaisesRegex(ValueError, "BORRADOR"):
+                        repo.actualizar_numeros(ids[0], numero, None)
+            with self.assertRaises(NumeroInternoRequeridoError):
+                PostgresValidarExpedientePersistence(self.factory).validar(
+                    SimpleNamespace(expediente_id=ids[0])
+                )
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                ganadores = [valor for valor in executor.map(asignar, ids) if valor]
+            self.assertEqual(len(ganadores), 1)
+            ganador = ganadores[0]
+            corregido = repo.actualizar_numeros(ganador, numero + "-CORREGIDO", "GDEBA-1")
+            self.assertEqual(corregido.id, ganador)
+            self.assertEqual(corregido.numero_gdeba, "GDEBA-1")
+            with self.engine.connect() as connection:
+                detalles = connection.execute(text(
+                    "select detalle from historial_expedientes "
+                    "where expediente_id=:id and accion='DATOS_ADMINISTRATIVOS_ACTUALIZADOS'"
+                ), {"id": ganador}).scalars().all()
+                self.assertEqual(len(detalles), 2)
+                self.assertTrue(any(numero + "-CORREGIDO" in detalle for detalle in detalles))
+            self._install_failing_history_trigger()
+            with self.assertRaises(DBAPIError):
+                repo.actualizar_numeros(ganador, numero + "-FALLIDO", None)
+            self.assertEqual(repo.obtener_por_id(ganador).numero_interno, corregido.numero_interno)
+            self.assertEqual(repo.obtener_por_id(ganador).numero_gdeba, "GDEBA-1")
+        finally:
+            with self.engine.begin() as connection:
+                connection.execute(text(
+                    f"drop trigger if exists {FAIL_TRIGGER} on public.historial_expedientes"
+                ))
+                connection.execute(text(f"drop function if exists public.{FAIL_FUNCTION}()"))
+            # El ganador deja evidencia inmutable en la base exclusiva de pruebas.
+            for fixture in (primero, segundo):
+                if fixture["expediente"] not in ganadores:
+                    self._remove_trigger_and_fixture(fixture)
+
+    def test_formalizacion_persiste_con_auditoria_unica_y_actor_autenticado(self):
+        ids, now = self._seed()
+        connection = self.engine.connect()
+        transaccion_exterior = connection.begin()
+        factory = sessionmaker(
+            bind=connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
+        token = iniciar_contexto_actor()
+        try:
+            establecer_actor(SimpleNamespace(
+                id=ids["usuario"], nombre="Secretario Técnico de prueba"
+            ))
+            resultado = PostgresFormalizacionDisposicionPersistence(
+                factory
+            ).formalizar(
+                ids["disposicion"], date(2026, 12, 3),
+                "Secretario Técnico de prueba", now,
+            )
+            self.assertEqual(resultado.fecha_formalizacion, date(2026, 12, 3))
+            self.assertEqual(
+                resultado.usuario_registro_formalizacion,
+                "Secretario Técnico de prueba",
+            )
+            eventos = connection.execute(text("""
+                select accion, usuario, usuario_id, entidad_tipo, entidad_id,
+                       documento_op_secuencia
+                from historial_expedientes
+                where expediente_id=:expediente
+                  and accion='DISPOSICION_FORMALIZADA'
+            """), {"expediente": ids["expediente"]}).mappings().all()
+            self.assertEqual(len(eventos), 1)
+            self.assertEqual(eventos[0]["usuario"], "Secretario Técnico de prueba")
+            self.assertEqual(eventos[0]["usuario_id"], ids["usuario"])
+            self.assertEqual(eventos[0]["entidad_tipo"], "DISPOSICION")
+            self.assertEqual(eventos[0]["entidad_id"], ids["disposicion"])
+            self.assertEqual(
+                eventos[0]["documento_op_secuencia"],
+                ids["documento_secuencia"],
+            )
+        finally:
+            finalizar_contexto_actor(token)
+            transaccion_exterior.rollback()
+            connection.close()
+            self._remove_trigger_and_fixture(ids)
+
+    def test_persistencia_de_formalizacion_revierte_si_falla_el_historial(self):
+        ids, now = self._seed()
+        self._install_failing_history_trigger()
+        token = iniciar_contexto_actor()
+        try:
+            establecer_actor(SimpleNamespace(
+                id=ids["usuario"], nombre="Secretario Técnico de prueba"
+            ))
+            with self.assertRaises(DBAPIError) as raised:
+                PostgresFormalizacionDisposicionPersistence(
+                    self.factory
+                ).formalizar(
+                    ids["disposicion"], date(2026, 12, 3),
+                    "Secretario Técnico de prueba", now,
+                )
+            self.assertIn(
+                "E21B intentional history insert failure", str(raised.exception)
+            )
+            with self.engine.connect() as connection:
+                self.assertIsNone(connection.execute(text(
+                    "select fecha_formalizacion from disposiciones where id_disposicion=:id"
+                ), {"id": ids["disposicion"]}).scalar_one())
+                self.assertEqual(connection.execute(text(
+                    "select count(*) from historial_expedientes where expediente_id=:id"
+                ), {"id": ids["expediente"]}).scalar_one(), 0)
+        finally:
+            finalizar_contexto_actor(token)
+            self._remove_trigger_and_fixture(ids)
 
 
 if __name__ == "__main__":

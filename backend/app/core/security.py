@@ -19,6 +19,7 @@ _ACTOS_SECRETARIO = (
     "/formalizacion",
     "/registrar-firma",
     "/cierre",
+    "/reapertura",
     "/desistimiento",
     "/archivo",
 )

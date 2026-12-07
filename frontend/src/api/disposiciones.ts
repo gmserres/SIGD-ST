@@ -68,6 +68,18 @@ export async function obtenerDisposicionOP(
   }
 }
 
+export async function obtenerBorradorDisposicionOP(
+  expedienteId: string,
+  documentoOpId: string,
+): Promise<DisposicionBorrador | null> {
+  try {
+    return await apiRequest(`${ruta(expedienteId, documentoOpId)}/borrador`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export function generarBorradorDisposicionOP(
   expedienteId: string,
   documentoOpId: string,

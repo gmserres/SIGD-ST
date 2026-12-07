@@ -1,6 +1,8 @@
 import unittest
 from datetime import date, datetime
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
@@ -10,6 +12,11 @@ from app.api.expedientes import archivar_expediente_finalizado
 from app.domain.estados import EstadoExpediente
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.configuracion_uc_model import ConfiguracionUCModel
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
+from app.infrastructure.database.models.documento_model import DocumentoModel
+from app.infrastructure.database.models.disposicion_model import DisposicionModel
+from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.persistence.registrar_archivo_postgres import (
     PostgresRegistrarArchivoPersistence,
 )
@@ -39,14 +46,29 @@ class ArchivoExpedienteFinalizadoTest(unittest.TestCase):
     def _guardar(self, estado="CERRADO", expediente_id="EXP-1"):
         cierre = estado == "CERRADO"
         desistido = estado == "DESISTIDO"
+        configuracion_id = f"CFG-{expediente_id}" if cierre else None
         with self.factory() as session:
+            if cierre:
+                proveedor_id = str(uuid4())
+                contratacion_id = str(uuid4())
+                session.add(ProveedorModel(
+                    id_proveedor=proveedor_id, cuit="30712345678",
+                    razon_social="Proveedor ficticio", activo=True,
+                ))
+                session.add(ConfiguracionUCModel(
+                    id_configuracion=configuracion_id,
+                    fecha_inicio_vigencia=date(2026, 1, 1),
+                    fecha_fin_vigencia=None, valor_uc=Decimal("1"),
+                    moneda="ARS", resolucion="Prueba", organismo_emisor="Prueba",
+                    estado="VIGENTE",
+                ))
             session.add(ExpedienteModel(
                 id=expediente_id,
                 numero_interno=f"{expediente_id}/2026",
                 numero_gdeba=None,
                 solicitud_intervencion_id=None,
                 decision_administrativa_id=None,
-                configuracion_uc_id=None,
+                configuracion_uc_id=configuracion_id,
                 id_suna=None,
                 tipo_tramite="FONDO_COMPENSADOR",
                 estado=estado,
@@ -62,6 +84,41 @@ class ArchivoExpedienteFinalizadoTest(unittest.TestCase):
                 registrado_desistimiento_en=datetime(2026, 8, 17, 12) if desistido else None,
                 motivo_desistimiento="Presupuesto no aceptado" if desistido else None,
             ))
+            if cierre:
+                session.add(ContratacionModel(
+                    id=contratacion_id, expediente_id=expediente_id,
+                    proveedor_id=proveedor_id, proveedor_cuit="30712345678",
+                    objeto="Obra", importe_original=Decimal("100"),
+                    importe_vigente=Decimal("100"), fecha=date(2026, 8, 1),
+                    estado="VIGENTE", usuario_responsable="sistema",
+                    creada_en=datetime(2026, 8, 1, 10),
+                ))
+                op = DocumentoModel(
+                    expediente_id=expediente_id, tipo="OP",
+                    nombre_archivo="OP ficticia.pdf", ruta="ficticio/op.pdf",
+                    fecha_carga=datetime(2026, 8, 10), contratacion_id=contratacion_id,
+                    importe_bruto_op=Decimal("100"), cuit_op="30712345678",
+                    numero_op="OP-ARCHIVO-1", estado_op="VIGENTE",
+                )
+                session.add(op)
+                session.flush()
+                session.add(DisposicionModel(
+                    id_disposicion=str(uuid4()), expediente_id=expediente_id,
+                    configuracion_uc_id=configuracion_id,
+                    numero_disposicion=f"DISP-{expediente_id}",
+                    fecha_emision=datetime(2026, 8, 11),
+                    fondo_interviniente="FONDO_COMPENSADOR", numero_op="OP-ARCHIVO-1",
+                    numero_liquidacion=None, proveedor="Proveedor ficticio",
+                    cuit="30712345678", importe=Decimal("100"), objeto="Obra",
+                    establecimiento="EP 1", valor_uc_aplicado=Decimal("1"),
+                    cantidad_uc=Decimal("100"),
+                    procedimiento_contratacion="Factura conformada", norma_uc="Prueba",
+                    texto_emitido="Texto ficticio", ruta_docx="ficticio/disposicion.docx",
+                    documento_op_secuencia=op.secuencia, contratacion_id=contratacion_id,
+                    fecha_formalizacion=date(2026, 8, 18),
+                    usuario_registro_formalizacion="sistema",
+                    registrado_formalizacion_en=datetime(2026, 8, 18, 11),
+                ))
             session.commit()
 
     def test_cerrado_pasa_a_archivado_y_preserva_causa(self):

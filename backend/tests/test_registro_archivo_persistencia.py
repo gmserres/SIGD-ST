@@ -185,7 +185,7 @@ class RegistroArchivoPersistenciaTest(unittest.TestCase):
         PostgresExpedienteRepository(self.factory).guardar(
             Expediente(
                 id=expediente_id,
-                numero_interno="033-1/2026",
+                numero_interno=f"033-{expediente_id}/2026",
                 numero_gdeba=None,
                 solicitud_intervencion_id="SOL-1",
                 decision_administrativa_id="DEC-1",

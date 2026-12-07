@@ -4,6 +4,11 @@ from datetime import date, datetime
 from app.domain.estados import EstadoExpediente
 
 
+class NumeroInternoRequeridoError(ValueError):
+    def __init__(self) -> None:
+        super().__init__("Falta número de expediente interno.")
+
+
 @dataclass(frozen=True)
 class Expediente:
     id: str

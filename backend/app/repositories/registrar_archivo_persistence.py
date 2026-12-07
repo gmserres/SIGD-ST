@@ -47,6 +47,14 @@ class FechaArchivoAnteriorAFinalizacionError(ValueError):
         )
 
 
+class CierreIrregularAlArchivarError(ValueError):
+    def __init__(self, expediente_id: str, mensaje: str) -> None:
+        super().__init__(
+            f"El expediente {expediente_id} no puede archivarse: el cierre "
+            f"no cumple los requisitos vigentes. {mensaje}"
+        )
+
+
 class RegistrarArchivoPersistence(Protocol):
     def registrar(
         self,

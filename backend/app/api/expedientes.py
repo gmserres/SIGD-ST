@@ -8,6 +8,7 @@ from fastapi import (
     Depends,
 )
 from typing import Annotated
+from datetime import datetime
 from fastapi.responses import FileResponse, PlainTextResponse
 from pathlib import Path
 
@@ -117,6 +118,7 @@ from app.repositories.registrar_firma_persistence import (
 from app.services.registro_firma import FechaFirmaFuturaError
 from app.repositories.registrar_archivo_persistence import (
     ArchivoYaRegistradoError,
+    CierreIrregularAlArchivarError,
     EstadoExpedienteIncompatibleParaArchivoError,
     ExpedienteNoEncontradoAlRegistrarArchivoError,
     FechaArchivoAnteriorAFirmaError,
@@ -125,7 +127,8 @@ from app.repositories.registrar_archivo_persistence import (
 )
 from app.services.registro_archivo import FechaArchivoFuturaError
 from app.composition.checklist_fisico import checklist_fisico_service
-from app.composition.expediente import expediente_service
+from app.composition.expediente import expediente_repository, expediente_service
+from app.schemas.expediente import NumerosExpediente
 from app.services.expedientes import (
     EscrituraNumeroDisposicionLegacyDeshabilitadaError,
 )
@@ -143,6 +146,7 @@ from app.repositories.finalizacion_expediente_persistence import (
 from app.schemas.finalizacion_expediente import (
     CierreExpedienteCreate,
     DesistimientoExpedienteCreate,
+    ReaperturaExpedienteCreate,
     HabilitacionCierreRead,
     HabilitacionDesistimientoRead,
 )
@@ -150,6 +154,33 @@ from app.services.finalizacion_expediente import FechaFinalizacionFuturaError
 from app.domain.finalizacion_expediente import ExpedienteTerminalError
 
 router = APIRouter()
+
+
+def _aplicar_bloqueos_deterministicos(
+    analisis: AnalisisOPRead,
+    bloqueos: list[str],
+    advertencias: list[str],
+) -> AnalisisOPRead:
+    analisis.bloqueos_deterministicos = list(dict.fromkeys(bloqueos))
+    analisis.advertencias_deterministicas = list(dict.fromkeys(advertencias))
+    if analisis.bloqueos_deterministicos:
+        prefijos_no_autoritativos = (
+            "Prioridad de revisión:",
+            "Riesgo administrativo:",
+            "Acción sugerida:",
+            "Recomendación IA:",
+        )
+        analisis.validaciones = [
+            item for item in getattr(analisis, "validaciones", [])
+            if not item.startswith(prefijos_no_autoritativos)
+        ]
+        analisis.validaciones.extend([
+            "Prioridad de revisión: ALTA.",
+            "Riesgo administrativo: ALTO por bloqueo determinístico.",
+            "Acción sugerida: resolver los bloqueos determinísticos antes de continuar.",
+            "Recomendación IA: no continuar mientras exista un bloqueo determinístico.",
+        ])
+    return analisis
 
 
 def _usuario_autenticado_legible() -> str:
@@ -219,6 +250,27 @@ def desistir_expediente(expediente_id: str, data: DesistimientoExpedienteCreate)
         )
         return resultado
     except (KeyError, FinalizacionExpedienteError, FechaFinalizacionFuturaError) as exc:
+        raise _error_finalizacion(exc) from exc
+
+
+@router.post("/{expediente_id}/reapertura", response_model=ExpedienteRead)
+def reabrir_expediente(
+    expediente_id: str,
+    data: ReaperturaExpedienteCreate,
+    actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
+):
+    try:
+        resultado = finalizacion_expediente_service.reabrir(expediente_id, data)
+        historial_service.registrar(
+            expediente_id,
+            "EXPEDIENTE_REABIERTO",
+            fecha_administrativa=datetime.now().date(),
+            entidad_tipo="EXPEDIENTE",
+            entidad_id=expediente_id,
+            motivo=data.motivo,
+        )
+        return resultado
+    except (KeyError, FinalizacionExpedienteError) as exc:
         raise _error_finalizacion(exc) from exc
 
 
@@ -301,6 +353,23 @@ def actualizar_expediente(expediente_id: str, data: ExpedienteUpdate):
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Expediente no encontrado") from exc
     except EscrituraNumeroDisposicionLegacyDeshabilitadaError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.put("/{expediente_id}/datos-administrativos", response_model=ExpedienteRead)
+def actualizar_datos_administrativos(
+    expediente_id: str,
+    data: NumerosExpediente,
+    actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
+):
+    try:
+        expediente = expediente_repository.actualizar_numeros(
+            expediente_id, data.numero_interno, data.numero_gdeba
+        )
+        return ExpedienteRead.model_validate(expediente, from_attributes=True)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Expediente no encontrado") from exc
+    except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -415,6 +484,9 @@ async def cargar_op(
                 contratacion_id=contratacion_id,
             ),
         )
+    except ValueError as exc:
+        _eliminar_archivo_guardado(ruta_relativa)
+        raise _traducir_error_carga_op(exc) from exc
     except Exception:
         _eliminar_archivo_guardado(ruta_relativa)
         raise
@@ -502,8 +574,28 @@ def _verificar_op_legible_para_disposicion(expediente_id: str) -> AnalisisOPRead
     response_model=AnalisisOPRead,
     deprecated=True,
 )
-def analizar_op(expediente_id: str):
-    obtener_expediente(expediente_id)
+def analizar_op(
+    expediente_id: str,
+    actor: Annotated[UsuarioRead | None, Depends(usuario_actual)] = None,
+):
+    expediente = obtener_expediente(expediente_id)
+    if expediente.tipo_tramite == "FONDO_COMPENSADOR":
+        documentos_op = [
+            documento
+            for documento in documento_service.listar_por_expediente(expediente_id)
+            if documento.tipo.upper() == "OP"
+            and documento.estado_op != "INVALIDADA"
+        ]
+        if documentos_op:
+            # El análisis legado era solo una vista previa: reconocía el número
+            # en el PDF, pero no lo persistía en el documento que consulta el
+            # control contractual. Reutilizar el análisis direccionado y su
+            # persistencia protegida para la OP activa más antigua.
+            return analizar_documento_op(
+                expediente_id,
+                documentos_op[0].id,
+                actor,
+            )
     if not validacion_service.tiene_op(expediente_id):
         historial_service.registrar(expediente_id, "ANALISIS_OP_BLOQUEADO", detalle="No existe OP cargada.")
     analisis = _analizar_op_o_conflicto(expediente_id)
@@ -541,6 +633,8 @@ def _analizar_documento_op_o_error(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except DocumentoOPExpedienteInconsistenteError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
     except DocumentoNoEsOPError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ArchivoOPNoDisponibleError as exc:
@@ -582,6 +676,10 @@ def _analizar_documento_op_o_error(
         ) from exc
 
 
+def _traducir_error_carga_op(exc: ValueError) -> HTTPException:
+    return HTTPException(status_code=409, detail=str(exc))
+
+
 @router.get(
     "/{expediente_id}/analisis-op",
     response_model=AnalisisOPRead,
@@ -610,9 +708,7 @@ def obtener_analisis_op(expediente_id: str):
             bloqueos.append(
                 f"No se pudo verificar determinísticamente la OP {documento.numero_op or documento.id}."
             )
-    analisis.bloqueos_deterministicos = list(dict.fromkeys(bloqueos))
-    analisis.advertencias_deterministicas = list(dict.fromkeys(advertencias))
-    return analisis
+    return _aplicar_bloqueos_deterministicos(analisis, bloqueos, advertencias)
 
 
 @router.post(
@@ -639,8 +735,9 @@ def analizar_documento_op(
             bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
                 expediente_id, documento_id, analisis
             )
-            analisis.bloqueos_deterministicos = bloqueos or [str(exc)]
-            analisis.advertencias_deterministicas = advertencias
+            _aplicar_bloqueos_deterministicos(
+                analisis, bloqueos or [str(exc)], advertencias,
+            )
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -654,13 +751,13 @@ def analizar_documento_op(
         bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
             expediente_id, documento_id, analisis
         )
-        analisis.bloqueos_deterministicos = bloqueos
-        analisis.advertencias_deterministicas = advertencias
+        _aplicar_bloqueos_deterministicos(analisis, bloqueos, advertencias)
     historial_service.registrar(
         expediente_id,
         "OP_ANALIZADA_IA",
         usuario=actor.nombre if actor else "sistema",
         detalle=f"Documento {documento_id} | Modo {analisis.modo}",
+        documento_op_id=documento_id,
     )
     numero_identificado = (analisis.orden_pago or "").strip()
     if documento_previo and not documento_previo.numero_op and numero_identificado:
@@ -751,8 +848,7 @@ def obtener_analisis_documento_op(
     bloqueos, advertencias = contrataciones_service.diagnosticar_analisis_op(
         expediente_id, documento_id, analisis
     )
-    analisis.bloqueos_deterministicos = bloqueos
-    analisis.advertencias_deterministicas = advertencias
+    _aplicar_bloqueos_deterministicos(analisis, bloqueos, advertencias)
     return analisis
 
 
@@ -1147,10 +1243,18 @@ def obtener_borrador_disposicion_documento(
 ):
     obtener_expediente(expediente_id)
     try:
-        return disposicion_service.obtener_borrador(
+        borrador = disposicion_service.consultar_borrador(
             expediente_id, documento_id
         )
+        if borrador is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Todavía no se generó un borrador para esta OP.",
+            )
+        return borrador
     except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         raise _traducir_error_borrador(exc) from exc
 
 
@@ -1442,6 +1546,7 @@ def archivar_expediente_finalizado(
     except (
         EstadoExpedienteIncompatibleParaArchivoError,
         ArchivoYaRegistradoError,
+        CierreIrregularAlArchivarError,
     ) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (

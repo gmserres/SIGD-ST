@@ -7,12 +7,16 @@ from app.domain.estados import EstadoExpediente
 from app.domain.expediente import Expediente
 from app.infrastructure.database.mappers.expediente_mapper import a_dominio
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.persistence.finalizacion_expediente_postgres import (
+    PostgresFinalizacionExpedientePersistence,
+)
 from app.repositories.registrar_archivo_persistence import (
     ArchivoYaRegistradoError,
     EstadoExpedienteIncompatibleParaArchivoError,
     ExpedienteNoEncontradoAlRegistrarArchivoError,
     FechaArchivoAnteriorAFirmaError,
     FechaArchivoAnteriorAFinalizacionError,
+    CierreIrregularAlArchivarError,
     FirmaAusenteOInconsistenteAlArchivarError,
 )
 
@@ -20,6 +24,9 @@ from app.repositories.registrar_archivo_persistence import (
 class PostgresRegistrarArchivoPersistence:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+        self._finalizacion = PostgresFinalizacionExpedientePersistence(
+            session_factory
+        )
 
     def registrar(
         self,
@@ -99,6 +106,15 @@ class PostgresRegistrarArchivoPersistence:
                     raise EstadoExpedienteIncompatibleParaArchivoError(
                         expediente_id
                     )
+
+                if expediente.estado == EstadoExpediente.CERRADO.value:
+                    cierre = self._finalizacion.evaluar_requisitos_cierre_en_sesion(
+                        session, expediente
+                    )
+                    if not cierre.habilitado:
+                        raise CierreIrregularAlArchivarError(
+                            expediente_id, cierre.mensaje
+                        )
 
                 if expediente.estado == EstadoExpediente.CERRADO.value:
                     fecha_finalizacion = expediente.fecha_cierre

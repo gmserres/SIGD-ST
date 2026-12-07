@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { listarProveedores } from '../../api/proveedores';
 import type { Proveedor } from '../../api/proveedores';
 import type { ContratacionInput } from '../../api/contrataciones';
+import { formatearCentavosARS, importeACentavos } from '../../utils/moneda.mjs';
 
 type Props = {
   value: ContratacionInput[];
@@ -44,10 +45,10 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
   };
   const agregar = () => onChange([...value, filaVacia()]);
   const quitar = (index: number) => onChange(value.filter((_, rowIndex) => rowIndex !== index));
-  const totalCentavos = value.reduce((sum, row) => {
-    const amount = Number(row.importe_contratado);
-    return sum + (Number.isFinite(amount) ? Math.round(amount * 100) : 0);
-  }, 0);
+  const importesCentavos = value.map((row) => importeACentavos(row.importe_contratado));
+  const totalCentavos = importesCentavos.some((amount) => amount === null)
+    ? null
+    : importesCentavos.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n);
 
   return (
     <section className={`contract-entry ${compact ? 'compact' : ''}`}>
@@ -81,7 +82,7 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
       </div>
       <div className="contract-entry-footer">
         <button className="secondary" type="button" disabled={disabled} onClick={agregar}><Plus size={16} />Agregar contratación</button>
-        <strong>Total contratado: {new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(totalCentavos / 100)}</strong>
+        <strong>Total contratado: {formatearCentavosARS(totalCentavos)}</strong>
       </div>
     </section>
   );

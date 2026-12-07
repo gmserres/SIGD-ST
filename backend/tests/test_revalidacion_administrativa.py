@@ -350,17 +350,85 @@ class RevalidacionAdministrativaTest(unittest.TestCase):
             "Carga de OP posterior a la validación administrativa",
         )
 
-    def test_carga_op_sin_vigente_mantiene_regla_actual(self) -> None:
-        PostgresCargarOPPersistence(self.factory).guardar(
-            "EXP-1",
-            self._op(),
-            datetime(2026, 7, 29, 12),
+    def test_carga_op_sin_validacion_vigente_se_rechaza_en_ambos_origenes(self) -> None:
+        for solicitud_id in (None, "SOL-1"):
+            with self.subTest(origen="manual" if solicitud_id is None else "solicitud"):
+                with self.factory() as session:
+                    expediente = session.scalar(
+                        select(ExpedienteModel).where(
+                            ExpedienteModel.id == "EXP-1"
+                        )
+                    )
+                    expediente.solicitud_intervencion_id = solicitud_id
+                    session.commit()
+
+                with self.assertRaisesRegex(ValueError, "validación administrativa vigente"):
+                    PostgresCargarOPPersistence(self.factory).guardar(
+                        "EXP-1", self._op(), datetime(2026, 7, 29, 12)
+                    )
+
+                with self.factory() as session:
+                    self.assertEqual(
+                        0,
+                        session.scalar(select(func.count()).select_from(DocumentoModel)),
+                    )
+
+    def test_carga_op_con_validacion_vigente_funciona_en_origen_solicitud(self) -> None:
+        with self.factory() as session:
+            expediente = session.scalar(
+                select(ExpedienteModel).where(
+                    ExpedienteModel.id == "EXP-1"
+                )
+            )
+            expediente.solicitud_intervencion_id = "SOL-1"
+            session.commit()
+        self.validar_persistence.validar(self._validacion())
+
+        documento = PostgresCargarOPPersistence(self.factory).guardar(
+            "EXP-1", self._op(), datetime(2026, 7, 29, 12)
         )
 
+        self.assertEqual("OP", documento.tipo)
+        self.assertIsNone(self.repository.obtener_vigente("EXP-1"))
         self.assertEqual(
+            EstadoExpediente.PENDIENTE_REVALIDACION.value,
             self._estado_expediente(),
-            EstadoExpediente.DOCUMENTACION_EN_CARGA.value,
         )
+
+    def test_op_posteriores_exigen_revalidar_en_ambos_origenes(self) -> None:
+        for indice, solicitud_id in enumerate((None, "SOL-1")):
+            with self.subTest(origen="manual" if solicitud_id is None else "solicitud"):
+                hora_base = 10 + (indice * 6)
+                with self.factory() as session:
+                    expediente = session.scalar(
+                        select(ExpedienteModel).where(
+                            ExpedienteModel.id == "EXP-1"
+                        )
+                    )
+                    expediente.solicitud_intervencion_id = solicitud_id
+                    session.commit()
+                self.validar_persistence.validar(
+                    self._validacion(fecha=datetime(2026, 7, 29, hora_base))
+                )
+                persistence = PostgresCargarOPPersistence(self.factory)
+                persistence.guardar(
+                    "EXP-1", self._op(), datetime(2026, 7, 29, hora_base + 1)
+                )
+                with self.assertRaisesRegex(ValueError, "validación administrativa vigente"):
+                    persistence.guardar(
+                        "EXP-1", self._op(), datetime(2026, 7, 29, hora_base + 2)
+                    )
+
+                self.validar_persistence.validar(
+                    self._validacion(fecha=datetime(2026, 7, 29, hora_base + 3))
+                )
+                segunda = self._op().model_copy(
+                    update={"nombre_archivo": "op-segunda.pdf", "ruta": "storage/expedientes/EXP-1/op-segunda.pdf"}
+                )
+                documento = persistence.guardar(
+                    "EXP-1", segunda, datetime(2026, 7, 29, hora_base + 4)
+                )
+                self.assertEqual("OP", documento.tipo)
 
     def test_fallo_de_op_no_deja_metadatos_parciales(self) -> None:
         self.validar_persistence.validar(self._validacion())

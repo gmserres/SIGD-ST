@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { suscribirRefrescoPorMutacion } from '../src/api/mutationRefresh.mjs';
+import {
+  debePublicarEventoMutacion,
+  suscribirRefrescoPorMutacion,
+} from '../src/api/mutationRefresh.mjs';
+
+test('generar o guardar un borrador no dispara la sincronización que desmonta su tarjeta', () => {
+  const ruta = '/expedientes/EXP-000002/documentos/DOC-000015/disposicion/borrador';
+  assert.equal(debePublicarEventoMutacion('POST', ruta), false);
+  assert.equal(debePublicarEventoMutacion('PUT', ruta), false);
+  assert.equal(debePublicarEventoMutacion('POST', `${ruta}?regenerar=true`), false);
+  assert.equal(
+    debePublicarEventoMutacion('POST', '/expedientes/EXP-000002/documentos/DOC-000015/disposicion'),
+    true,
+  );
+  assert.equal(
+    debePublicarEventoMutacion('POST', '/disposiciones/df634ab3/formalizacion'),
+    true,
+  );
+});
 
 function targetDePrueba() {
   const listeners = new Map();
@@ -34,6 +52,26 @@ test('una mutación actualiza lista y detalle sin recargar la página', () => {
   assert.deepEqual(llamadas, []);
   pendientes.shift()();
   assert.deepEqual(llamadas, ['lista', 'detalle']);
+});
+
+test('formalizar desde workflow o Documentos refresca expediente, economía y timeline', () => {
+  const target = targetDePrueba();
+  const pendientes = [];
+  const llamadas = [];
+  suscribirRefrescoPorMutacion({
+    target,
+    obtenerExpedienteSeleccionado: () => 'EXP-000002',
+    refrescarLista: () => llamadas.push('expediente y próxima acción'),
+    refrescarDetalle: () => llamadas.push('economía, disposición e historial'),
+    encolar: (callback) => pendientes.push(callback),
+  });
+
+  target.emitir({ expedienteId: null });
+  pendientes.shift()();
+  assert.deepEqual(llamadas, [
+    'expediente y próxima acción',
+    'economía, disposición e historial',
+  ]);
 });
 
 test('coalesce mutaciones del mismo turno y no refresca un detalle ajeno', () => {

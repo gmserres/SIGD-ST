@@ -122,6 +122,19 @@ class TimelineSolicitudTest(TestCase):
         self.assertEqual(evento.nivel, "SOLICITUD")
         self.assertIsNone(evento.expediente_id)
         self.assertEqual(evento.precision_temporal, "DIA")
+        alta = self._expediente("EXP-1", datetime(2026, 8, 2, 11))
+        alta.decision_administrativa_id = decision.id_decision
+        fuentes = FuentesTimelineSolicitud(
+            solicitud=self._solicitud(), decisiones=[decision], expedientes=[alta],
+        )
+        servicio, _ = self._servicio(fuentes, {
+            alta.id: [self._evento("EXPEDIENTE_CREADO", alta.creado, alta.id)],
+        })
+        eventos = servicio.obtener("SOL-A")
+        self.assertEqual([e.tipo for e in eventos], [
+            "SOLICITUD_INGRESADA", "DECISION_ADMINISTRATIVA", "EXPEDIENTE_CREADO",
+        ])
+        self.assertEqual(eventos[1].precision_temporal, "DIA")
 
     def test_un_expediente_reutiliza_e2b_sin_duplicar_creacion(self):
         expediente = self._expediente(

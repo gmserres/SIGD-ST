@@ -62,8 +62,6 @@ def a_dominio(modelo: ExpedienteModel) -> Expediente:
 
 
 def actualizar_modelo(modelo: ExpedienteModel, expediente: Expediente) -> None:
-    modelo.numero_interno = expediente.numero_interno
-    modelo.numero_gdeba = expediente.numero_gdeba
     modelo.solicitud_intervencion_id = expediente.solicitud_intervencion_id
     modelo.decision_administrativa_id = expediente.decision_administrativa_id
     modelo.configuracion_uc_id = expediente.configuracion_uc_id

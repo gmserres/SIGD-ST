@@ -1,4 +1,5 @@
 import { API_URL } from './config';
+import { debePublicarEventoMutacion } from './mutationRefresh.mjs';
 
 const TOKEN_KEY = 'sigd_st_session_token';
 
@@ -35,12 +36,8 @@ export async function authenticatedFetch(
     window.dispatchEvent(new Event('sigd-st-auth-expired'));
   }
   const method = (init.method ?? 'GET').toUpperCase();
-  if (
-    response.ok
-    && !['GET', 'HEAD', 'OPTIONS'].includes(method)
-    && !new URL(String(input), window.location.href).pathname.startsWith('/auth/')
-  ) {
-    const pathname = new URL(String(input), window.location.href).pathname;
+  const pathname = new URL(String(input), window.location.href).pathname;
+  if (response.ok && debePublicarEventoMutacion(method, pathname)) {
     const match = pathname.match(/\/expedientes\/([^/]+)/);
     window.dispatchEvent(new CustomEvent('sigd-st:api-mutated', {
       detail: { expedienteId: match ? decodeURIComponent(match[1]) : null },

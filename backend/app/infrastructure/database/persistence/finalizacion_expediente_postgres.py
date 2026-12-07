@@ -1,5 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
+import json
+from uuid import uuid4
+from datetime import timezone
 
 from sqlalchemy import select
 from sqlalchemy import func
@@ -16,12 +19,21 @@ from app.infrastructure.database.models.disposicion_model import DisposicionMode
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
 from app.infrastructure.database.models.contratacion_model import ContratacionModel
+from app.infrastructure.database.models.historial_expediente_model import (
+    HistorialExpedienteModel,
+)
+from app.infrastructure.database.models.validacion_administrativa_model import (
+    ValidacionAdministrativaModel,
+)
+from app.core.actor_context import registrar_evento_historial_transaccional
+from app.schemas.historial import HistorialRead
 from app.repositories.finalizacion_expediente_persistence import (
     FechaCierreAnteriorAFormalizacionError,
     FechaDesistimientoAnteriorACreacionError,
     FinalizacionExpedienteError,
 )
 from app.schemas.finalizacion_expediente import (
+    ContratacionPendienteCierreRead,
     HabilitacionCierreRead,
     HabilitacionDesistimientoRead,
     OPPendienteCierreRead,
@@ -48,7 +60,35 @@ class PostgresFinalizacionExpedientePersistence:
             )
             if expediente is None:
                 raise KeyError(expediente_id)
+            if expediente.estado == EstadoExpediente.CERRADO.value:
+                requisitos = self._evaluar_cierre(
+                    session, expediente, permitir_cerrado=True
+                )
+                return requisitos.model_copy(update={
+                    "estado": EstadoHabilitacionCierre.YA_CERRADO,
+                    "habilitado": False,
+                    "cierre_regular": requisitos.habilitado,
+                    "mensaje": (
+                        "El Expediente está cerrado y cumple los requisitos de cierre."
+                        if requisitos.habilitado
+                        else "El cierre registrado no cumple los requisitos económicos o administrativos; no debe archivarse. "
+                        + requisitos.mensaje
+                    ),
+                    "proxima_accion": (
+                        "Continuar con el archivo institucional."
+                        if requisitos.habilitado
+                        else "Solicitar una reapertura controlada y conservar el cierre en el historial."
+                    ),
+                })
             return self._evaluar_cierre(session, expediente)
+
+    def evaluar_requisitos_cierre_en_sesion(
+        self, session: Session, expediente: ExpedienteModel
+    ) -> HabilitacionCierreRead:
+        """Evalúa requisitos del cierre dentro de la transacción que archiva."""
+        return self._evaluar_cierre(
+            session, expediente, permitir_cerrado=True
+        )
 
     def habilitacion_desistimiento(
         self, expediente_id: str
@@ -128,6 +168,125 @@ class PostgresFinalizacionExpedientePersistence:
                 session.rollback()
                 raise
 
+    def reabrir(
+        self,
+        expediente_id: str,
+        motivo: str,
+        usuario_id: str,
+        usuario: str,
+        registrado_en: datetime,
+    ) -> Expediente:
+        with self._session_factory() as session:
+            try:
+                expediente = self._bloquear(session, expediente_id)
+                if expediente.estado == EstadoExpediente.ARCHIVADO.value:
+                    raise FinalizacionExpedienteError(
+                        "No se permite reabrir un expediente archivado."
+                    )
+                if expediente.estado != EstadoExpediente.CERRADO.value:
+                    raise FinalizacionExpedienteError(
+                        "La reapertura sólo está permitida para expedientes cerrados."
+                    )
+                if not expediente.fecha_cierre:
+                    raise FinalizacionExpedienteError(
+                        "El cierre carece de fecha y no puede reabrirse sin regularización."
+                    )
+
+                cierre_anterior = session.scalar(
+                    select(HistorialExpedienteModel)
+                    .where(
+                        HistorialExpedienteModel.expediente_id == expediente_id,
+                        HistorialExpedienteModel.accion == "EXPEDIENTE_CERRADO",
+                        HistorialExpedienteModel.fecha_administrativa
+                        == expediente.fecha_cierre,
+                    )
+                    .order_by(
+                        HistorialExpedienteModel.registrado_en.desc(),
+                        HistorialExpedienteModel.id.desc(),
+                    )
+                    .limit(1)
+                )
+                validacion = session.scalar(
+                    select(ValidacionAdministrativaModel)
+                    .where(
+                        ValidacionAdministrativaModel.expediente_id == expediente_id
+                    )
+                    .order_by(
+                        ValidacionAdministrativaModel.fecha_validacion.desc(),
+                        ValidacionAdministrativaModel.id.desc(),
+                    )
+                    .limit(1)
+                )
+                if validacion is None:
+                    estado_retorno = EstadoExpediente.PENDIENTE_VALIDACION.value
+                elif (
+                    validacion.fecha_invalidacion is None
+                    and validacion.resultado in {"VALIDADA", "VALIDADA_CON_OBSERVACIONES"}
+                    and validacion.estado_expediente == EstadoExpediente.VALIDADO.value
+                ):
+                    estado_retorno = EstadoExpediente.VALIDADO.value
+                else:
+                    estado_retorno = EstadoExpediente.PENDIENTE_REVALIDACION.value
+
+                detalle = json.dumps(
+                    {
+                        "estado_retorno": estado_retorno,
+                        "cierre_anterior": {
+                            "evento_historial_id": (
+                                cierre_anterior.id if cierre_anterior else None
+                            ),
+                            "fecha": expediente.fecha_cierre.isoformat(),
+                            "usuario": expediente.usuario_registro_cierre,
+                            "registrado_en": (
+                                expediente.registrado_cierre_en.isoformat()
+                                if expediente.registrado_cierre_en else None
+                            ),
+                        },
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+                expediente.estado = estado_retorno
+                expediente.fecha_cierre = None
+                expediente.usuario_registro_cierre = None
+                expediente.registrado_cierre_en = None
+
+                evento = HistorialRead(
+                    id=str(uuid4()),
+                    expediente_id=expediente_id,
+                    accion="EXPEDIENTE_REABIERTO",
+                    usuario=usuario,
+                    usuario_id=usuario_id,
+                    fecha=datetime.now(timezone.utc).replace(tzinfo=None),
+                    fecha_administrativa=registrado_en.date(),
+                    entidad_tipo="EXPEDIENTE",
+                    entidad_id=expediente_id,
+                    motivo=motivo,
+                    detalle=detalle,
+                )
+                session.info["sigdst_reapertura_explicita"] = expediente_id
+                session.add(HistorialExpedienteModel(
+                    id=evento.id,
+                    expediente_id=evento.expediente_id,
+                    accion=evento.accion,
+                    usuario=evento.usuario,
+                    usuario_id=evento.usuario_id,
+                    registrado_en=evento.fecha,
+                    fecha_administrativa=evento.fecha_administrativa,
+                    entidad_tipo=evento.entidad_tipo,
+                    entidad_id=evento.entidad_id,
+                    motivo=evento.motivo,
+                    detalle=evento.detalle,
+                ))
+                session.flush()
+                resultado = a_dominio(expediente)
+                session.commit()
+                registrar_evento_historial_transaccional(evento)
+                return resultado
+            except Exception:
+                session.rollback()
+                raise
+
     @staticmethod
     def _bloquear(session: Session, expediente_id: str) -> ExpedienteModel:
         expediente = session.scalar(
@@ -152,7 +311,11 @@ class PostgresFinalizacionExpedientePersistence:
         ).all())
 
     def _evaluar_cierre(
-        self, session: Session, expediente: ExpedienteModel
+        self,
+        session: Session,
+        expediente: ExpedienteModel,
+        *,
+        permitir_cerrado: bool = False,
     ) -> HabilitacionCierreRead:
         ops = self._ops(session, expediente.id)
         contratos = list(session.scalars(select(ContratacionModel).where(
@@ -216,23 +379,46 @@ class PostgresFinalizacionExpedientePersistence:
             importe_op_formalizadas=importe_formalizado,
             saldo_pendiente=total_contratado - importe_ops,
         )
-        if expediente.estado == EstadoExpediente.CERRADO.value:
+        acumulados_por_contratacion: dict[str, Decimal] = {
+            contrato.id: Decimal("0") for contrato in contratos_vigentes
+        }
+        if (
+            expediente.estado == EstadoExpediente.CERRADO.value
+            and not permitir_cerrado
+        ):
             return HabilitacionCierreRead(estado="YA_CERRADO", habilitado=False, mensaje="El Expediente ya está cerrado.", proxima_accion="Consultar la documentación histórica.", **base)
         if expediente.estado == EstadoExpediente.DESISTIDO.value:
             return HabilitacionCierreRead(estado="YA_DESISTIDO", habilitado=False, mensaje="El Expediente fue desistido.", proxima_accion="Consultar la documentación histórica.", **base)
         if expediente.estado == EstadoExpediente.ARCHIVADO.value:
             return HabilitacionCierreRead(estado="ARCHIVADO", habilitado=False, mensaje="El Expediente está archivado.", proxima_accion="Consultar la documentación histórica.", **base)
-        if expediente.estado != EstadoExpediente.VALIDADO.value:
+        if expediente.estado != EstadoExpediente.VALIDADO.value and not (
+            permitir_cerrado
+            and expediente.estado == EstadoExpediente.CERRADO.value
+        ):
             return HabilitacionCierreRead(estado="ESTADO_NO_APTO", habilitado=False, mensaje="El Expediente debe estar VALIDADO para cerrarse.", proxima_accion="Completar el circuito administrativo.", **base)
+        if (
+            expediente.tipo_tramite == "FONDO_COMPENSADOR"
+            and ops
+            and not contratos_vigentes
+        ):
+            return HabilitacionCierreRead(
+                estado="ECONOMIA_INCONSISTENTE",
+                habilitado=False,
+                mensaje=(
+                    "El Expediente de Fondo Compensador no tiene contrataciones vigentes; "
+                    "no puede determinarse la completitud económica sin contratos registrados."
+                ),
+                proxima_accion="Registrar o regularizar las contrataciones con trazabilidad; no inferir importes desde las OP.",
+                **base,
+            )
         if contratos:
             contratos_por_id = {c.id: c for c in contratos_vigentes}
-            acumulados_por_contratacion: dict[str, Decimal] = {}
             for op in ops:
                 if op.estado_op == "VIGENTE" and op.numero_op and op.contratacion_id:
-                    acumulados_por_contratacion[op.contratacion_id] = (
-                        acumulados_por_contratacion.get(op.contratacion_id, Decimal("0"))
-                        + (op.importe_bruto_op or Decimal("0"))
-                    )
+                    if op.contratacion_id in acumulados_por_contratacion:
+                        acumulados_por_contratacion[op.contratacion_id] += (
+                            op.importe_bruto_op or Decimal("0")
+                        )
             if any(
                 op.contratacion_id not in contratos_por_id
                 or op.estado_op != "VIGENTE"
@@ -251,6 +437,30 @@ class PostgresFinalizacionExpedientePersistence:
                     mensaje="Las Órdenes de Pago no superan los controles de identificación y economía contractual.",
                     proxima_accion="Identificar el número de cada OP y corregir asociación, CUIT o importe.", **base,
                 )
+        contrataciones_pendientes = [
+            ContratacionPendienteCierreRead(
+                contratacion_id=contrato.id,
+                importe_vigente=contrato.importe_vigente,
+                importe_op_validas=acumulados_por_contratacion.get(
+                    contrato.id, Decimal("0")
+                ),
+                saldo_pendiente=(
+                    contrato.importe_vigente
+                    - acumulados_por_contratacion.get(contrato.id, Decimal("0"))
+                ),
+                porcentaje_ejecucion=(
+                    Decimal("100")
+                    if contrato.importe_vigente == 0
+                    else Decimal("100")
+                    * acumulados_por_contratacion.get(contrato.id, Decimal("0"))
+                    / contrato.importe_vigente
+                ),
+            )
+            for contrato in contratos_vigentes
+            if contrato.importe_vigente
+            > acumulados_por_contratacion.get(contrato.id, Decimal("0"))
+        ]
+        base["contrataciones_pendientes"] = contrataciones_pendientes
         if any(p.causa == "OP_SIN_IDENTIFICAR" for p in pendientes):
             return HabilitacionCierreRead(estado="ECONOMIA_INCONSISTENTE", habilitado=False, mensaje="Hay Órdenes de Pago sin número identificado.", proxima_accion="Regularizar la identificación de cada OP.", **base)
         if not ops:
@@ -259,7 +469,15 @@ class PostgresFinalizacionExpedientePersistence:
             return HabilitacionCierreRead(estado="OP_SIN_DISPOSICION", habilitado=False, mensaje="Existen Órdenes de Pago sin Disposición definitiva.", proxima_accion="Emitir las Disposiciones pendientes.", **base)
         if pendientes:
             return HabilitacionCierreRead(estado="DISPOSICION_SIN_FORMALIZAR", habilitado=False, mensaje="Existen Disposiciones pendientes de formalización.", proxima_accion="Formalizar las Disposiciones pendientes.", **base)
-        return HabilitacionCierreRead(estado="HABILITADO", habilitado=True, mensaje="Todas las Órdenes de Pago poseen una Disposición formalizada.", proxima_accion="Confirmar el cierre administrativo del Expediente.", **base)
+        if contrataciones_pendientes:
+            return HabilitacionCierreRead(
+                estado="SALDO_CONTRACTUAL_PENDIENTE",
+                habilitado=False,
+                mensaje="Todas las OP incorporadas están formalizadas, pero hay contrataciones vigentes con saldo pendiente.",
+                proxima_accion="Incorporar las siguientes Órdenes de Pago hasta completar cada contratación vigente.",
+                **base,
+            )
+        return HabilitacionCierreRead(estado="HABILITADO", habilitado=True, cierre_regular=True, mensaje="Todas las contrataciones vigentes están ejecutadas y todas las Órdenes de Pago tienen una Disposición formalizada.", proxima_accion="Confirmar el cierre administrativo del Expediente.", **base)
 
     def _evaluar_desistimiento(
         self, session: Session, expediente: ExpedienteModel

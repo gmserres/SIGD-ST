@@ -19,7 +19,11 @@ from app.domain.configuracion_uc import (
     ConfiguracionUC,
     RangoProcedimientoUC,
 )
-from app.modules.documentos.extractor_datos import DatosOPExtraidos, FacturaExtraida
+from app.modules.documentos.extractor_datos import (
+    DatosOPExtraidos,
+    FacturaExtraida,
+    RetencionExtraidaDato,
+)
 from app.schemas.checklist_fisico import ChecklistFisicoRead
 from app.services.analisis_op import AnalisisOPService
 from app.services.disposiciones import DisposicionService
@@ -108,6 +112,38 @@ class IntegracionMotorUCFondoCompensadorTest(unittest.TestCase):
                 )
 
                 self.assertEqual(motor.invocaciones[0][1], esperado)
+
+    def test_analisis_expone_total_retenido_y_calcula_uc_sobre_bruto_decimal(self) -> None:
+        motor = MotorDeterminacionFalso(self._crear_resultado())
+        servicio = AnalisisOPService(motor, MagicMock())
+        facturas = [
+            FacturaExtraida("Factura", "A", "00310001", "19/11/2026", Decimal("540000.00")),
+            FacturaExtraida("Factura", "A", "00310002", "20/11/2026", Decimal("360000.00")),
+        ]
+        retenciones = [
+            RetencionExtraidaDato("Ganancias", Decimal("18000.00")),
+            RetencionExtraidaDato("IIBB", Decimal("27000.00")),
+            RetencionExtraidaDato("IVA", Decimal("40500.00")),
+            RetencionExtraidaDato("SUSS", Decimal("9000.00")),
+        ]
+
+        analisis = self._analizar(
+            servicio,
+            monto_total_facturas=Decimal("900000.00"),
+            neto=Decimal("805500.00"),
+            facturas=facturas,
+            retenciones=retenciones,
+        )
+
+        self.assertEqual(motor.invocaciones[0][1], Decimal("900000.00"))
+        self.assertEqual(analisis.importe_bruto, Decimal("900000.00"))
+        self.assertEqual(analisis.importe_neto, Decimal("805500.00"))
+        self.assertEqual(analisis.importe_total_retenciones, Decimal("94500.00"))
+        self.assertEqual(
+            sum((item.importe for item in analisis.documentos_comerciales), Decimal("0.00")),
+            Decimal("900000.00"),
+        )
+        self.assertIn("La suma de facturas coincide con el monto total.", analisis.validaciones)
 
     def test_op_ausente_no_devuelve_parametros_uc_heredados(
         self,
@@ -394,11 +430,13 @@ class IntegracionMotorUCFondoCompensadorTest(unittest.TestCase):
     def _analizar(
         self,
         servicio: AnalisisOPService,
-        monto_total_facturas: float | None = 12345.67,
-        importe_pago: float | None = None,
-        importe_probable: float | None = None,
+        monto_total_facturas: Decimal | float | None = 12345.67,
+        importe_pago: Decimal | float | None = None,
+        importe_probable: Decimal | float | None = None,
         facturas: list[FacturaExtraida] | None = None,
         checklist: ChecklistFisicoRead | None = None,
+        neto: Decimal | float | None = 12000.0,
+        retenciones: list[RetencionExtraidaDato] | None = None,
     ):
         datos = DatosOPExtraidos(
             texto_extraido="ORDEN DE PAGO",
@@ -410,12 +448,12 @@ class IntegracionMotorUCFondoCompensadorTest(unittest.TestCase):
             proveedor="PROVEEDOR",
             fondo="Fondo Compensador",
             monto_total_facturas=monto_total_facturas,
-            monto_neto_pagar=12000.0,
+            monto_neto_pagar=neto,
             importe_pago=importe_pago,
             importe_probable=importe_probable,
             importe_contexto="Monto Total",
             facturas=facturas or [],
-            retenciones=[],
+            retenciones=retenciones or [],
             advertencias=[],
         )
         documento = SimpleNamespace(tipo="OP", ruta="op.pdf")

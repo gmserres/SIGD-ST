@@ -8,6 +8,7 @@ import {
   formalizarDisposicion,
   generarBorradorDisposicionOP,
   guardarBorradorDisposicionOP,
+  obtenerBorradorDisposicionOP,
   obtenerDisposicionOP,
 } from '../../api/disposiciones';
 import type {
@@ -45,6 +46,7 @@ export function DisposicionOPCard({
   integradaEnOP = false,
 }: Props) {
   const consulta = useRef(0);
+  const formalizacionEnCurso = useRef(false);
   const [habilitacion, setHabilitacion] = useState<HabilitacionProveedorOP | null>(null);
   const [borrador, setBorrador] = useState<DisposicionBorrador | null>(null);
   const [emitida, setEmitida] = useState<DisposicionEmitida | null>(null);
@@ -52,6 +54,7 @@ export function DisposicionOPCard({
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
+  const [confirmacion, setConfirmacion] = useState('');
   const [confirmandoFormalizacion, setConfirmandoFormalizacion] = useState(false);
   const [fechaFormalizacion, setFechaFormalizacion] = useState(fechaLocalISO());
 
@@ -60,13 +63,15 @@ export function DisposicionOPCard({
     setCargando(true);
     setError('');
     try {
-      const [disposicion, estado] = await Promise.all([
+      const [disposicion, estado, borradorExistente] = await Promise.all([
         obtenerDisposicionOP(expedienteId, documentoOpId),
         consultarHabilitacionProveedorOP(expedienteId, documentoOpId),
+        obtenerBorradorDisposicionOP(expedienteId, documentoOpId),
       ]);
       if (actual !== consulta.current) return;
       setEmitida(disposicion);
       setHabilitacion(estado);
+      setBorrador(borradorExistente);
       if (disposicion) setNumero(disposicion.numero_disposicion);
     } catch (errorDesconocido) {
       if (actual === consulta.current) setError(errorMensaje(errorDesconocido));
@@ -80,10 +85,16 @@ export function DisposicionOPCard({
   async function generar(regenerar = false) {
     setProcesando(true);
     setError('');
+    setConfirmacion('');
     try {
       setBorrador(await generarBorradorDisposicionOP(
         expedienteId, documentoOpId, regenerar,
       ));
+      setConfirmacion(
+        regenerar
+          ? 'Borrador regenerado. Revisá el texto antes de emitir la Disposición.'
+          : 'Borrador generado. Revisá el texto antes de emitir la Disposición.',
+      );
     } catch (errorDesconocido) {
       setError(errorMensaje(errorDesconocido));
     } finally {
@@ -94,10 +105,13 @@ export function DisposicionOPCard({
   async function guardar() {
     if (!borrador) return;
     setProcesando(true);
+    setError('');
+    setConfirmacion('');
     try {
       setBorrador(await guardarBorradorDisposicionOP(
         expedienteId, documentoOpId, borrador,
       ));
+      setConfirmacion('Cambios del borrador actualizados. La Disposición aún no fue emitida.');
     } catch (errorDesconocido) {
       setError(errorMensaje(errorDesconocido));
     } finally {
@@ -127,19 +141,23 @@ export function DisposicionOPCard({
   }
 
   async function formalizar() {
-    if (!emitida || !fechaFormalizacion) return;
+    if (formalizacionEnCurso.current || procesando || !emitida || !fechaFormalizacion) return;
+    formalizacionEnCurso.current = true;
     setProcesando(true);
     setError('');
+    setConfirmacion('');
     try {
       setEmitida(await formalizarDisposicion(
         emitida.id_disposicion,
         fechaFormalizacion,
       ));
+      setConfirmacion('Formalización registrada. El estado, los indicadores y el historial se están actualizando.');
       setConfirmandoFormalizacion(false);
     } catch (errorDesconocido) {
-      setError(errorMensaje(errorDesconocido));
       await cargar();
+      setError(errorMensaje(errorDesconocido));
     } finally {
+      formalizacionEnCurso.current = false;
       setProcesando(false);
     }
   }
@@ -188,7 +206,7 @@ export function DisposicionOPCard({
                 ) : (
                   <div className="disposicion-op-confirmacion">
                     <p>Confirme que la Disposición N.º {emitida.numero_disposicion} fue incorporada al expediente papel y firmada. SIGD-ST registrará esta constancia administrativa; no realiza ni valida la firma.</p>
-                    <label>Fecha de formalización<input type="date" min={emitida.fecha_emision.slice(0, 10)} max={fechaLocalISO()} value={fechaFormalizacion} onChange={(e) => setFechaFormalizacion(e.target.value)} /></label>
+                    <label>Fecha de formalización<input type="date" disabled={procesando} min={emitida.fecha_emision.slice(0, 10)} max={fechaLocalISO()} value={fechaFormalizacion} onChange={(e) => setFechaFormalizacion(e.target.value)} /></label>
                     <div className="disposicion-op-actions">
                       <button className="secondary" type="button" disabled={procesando} onClick={() => setConfirmandoFormalizacion(false)}>Cancelar</button>
                       <button className="primary" type="button" disabled={procesando || !fechaFormalizacion} onClick={() => void formalizar()}>{procesando ? 'Registrando...' : 'Confirmar formalización'}</button>
@@ -221,7 +239,8 @@ export function DisposicionOPCard({
           </div>
         </>
       )}
-      {error && <div className="notice error">{error}</div>}
+      {confirmacion && <div className="notice success" role="status" aria-live="polite">{confirmacion}</div>}
+      {error && <div className="notice error" role="alert">{error}</div>}
     </section>
   );
 }

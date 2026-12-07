@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from docx import Document
 
 from app.domain.habilitacion_proveedor_op import (
     EstadoHabilitacionProveedorOP,
@@ -210,6 +211,27 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
         resultado = self.servicio.generar_borrador("EXP-1", "DOC-000002")
         self.assertEqual(resultado.documento_op_id, "DOC-000002")
 
+    def test_generacion_repetida_reutiliza_borrador_y_no_duplica_eventos(self) -> None:
+        primero = self.servicio.generar_borrador("EXP-1", "DOC-000001")
+        segundo = self.servicio.generar_borrador("EXP-1", "DOC-000001")
+
+        self.assertEqual(primero.model_dump(), segundo.model_dump())
+        self.mocks["renderizar"].assert_called_once()
+        self.assertEqual(self.mocks["registrar"].call_count, 2)
+
+    def test_recuperacion_no_genera_ni_registra_un_borrador_ausente(self) -> None:
+        self.assertIsNone(
+            self.servicio.consultar_borrador("EXP-1", "DOC-000001")
+        )
+        self.mocks["renderizar"].assert_not_called()
+        self.mocks["registrar"].assert_not_called()
+
+    def test_recuperacion_devuelve_borrador_de_la_sesion(self) -> None:
+        generado = self.servicio.generar_borrador("EXP-1", "DOC-000001")
+        recuperado = self.servicio.consultar_borrador("EXP-1", "DOC-000001")
+        self.assertEqual(generado.model_dump(), recuperado.model_dump())
+        self.mocks["renderizar"].assert_called_once()
+
     def test_borradores_a_y_b_coexisten(self) -> None:
         self.servicio.generar_borrador("EXP-1", "DOC-000001")
         self._configurar_documento("DOC-000002", numero="OP-B")
@@ -340,11 +362,11 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
 
     def test_eventos_identifican_documento_op(self) -> None:
         self.servicio.generar_borrador("EXP-1", "DOC-000001")
-        detalles = [
-            llamada.kwargs.get("detalle", "")
+        referencias = [
+            llamada.kwargs.get("documento_op_id")
             for llamada in self.mocks["registrar"].call_args_list
         ]
-        self.assertTrue(all("DOC-000001" in detalle for detalle in detalles))
+        self.assertEqual(referencias, ["DOC-000001", "DOC-000001"])
 
     def test_get_marca_borrador_obsoleto(self) -> None:
         self.servicio.generar_borrador("EXP-1", "DOC-000001")
@@ -375,6 +397,70 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
         )
         self.assertEqual(resultado.control_proveedor_op_id, "CTRL-2")
         self.assertFalse(resultado.obsoleto)
+
+    def test_regenerar_toma_el_concepto_de_la_contratacion_de_la_op(self) -> None:
+        self.servicio.generar_borrador("EXP-1", "DOC-000001")
+        habilitacion = self._habilitacion("DOC-000001")
+        habilitacion.contratacion_id = "CTR-ELECTRICA"
+        self.mocks["habilitar"].return_value = habilitacion
+
+        with patch(
+            "app.services.disposiciones.contrataciones_service.objeto_contratacion",
+            return_value="Reparación de instalación eléctrica",
+        ) as obtener_objeto:
+            resultado = self.servicio.generar_borrador(
+                "EXP-1", "DOC-000001", regenerar=True
+            )
+
+        obtener_objeto.assert_called_once_with("EXP-1", "CTR-ELECTRICA")
+        self.assertEqual(resultado.contratacion_id, "CTR-ELECTRICA")
+        self.assertEqual(
+            self.mocks["renderizar"].call_args.args[1]["CONCEPTO_PAGO"],
+            "Reparación de instalación eléctrica",
+        )
+
+    def test_tres_contrataciones_mantienen_su_concepto_en_word(self) -> None:
+        casos = (
+            ("CTR-1", "Proveedor A", "Reparación de instalación eléctrica"),
+            ("CTR-2", "Proveedor A", "Reparación de instalación sanitaria"),
+            ("CTR-3", "Proveedor B", "Reparación de cubierta"),
+        )
+        objetos = {contrato: objeto for contrato, _, objeto in casos}
+        self.mocks["dividir"].side_effect = lambda contenido: ("VISTO", contenido, "DISPONE")
+        self.mocks["renderizar"].side_effect = lambda _, variables: SimpleNamespace(
+            contenido=f"En concepto de pago por: {variables['CONCEPTO_PAGO']}",
+            variables_usadas={"CONCEPTO_PAGO"},
+            variables_faltantes=set(),
+        )
+        with TemporaryDirectory() as temporal, patch(
+            "app.services.disposiciones.contrataciones_service.objeto_contratacion",
+            side_effect=lambda _, contrato: objetos[contrato],
+        ) as consultar, patch(
+            "app.services.disposicion_docx.disposicion_service", self.servicio,
+        ), patch("app.services.disposicion_docx.historial_service.registrar"):
+            docx = DisposicionDocxService(Path(temporal))
+            for indice, (contrato, proveedor, objeto) in enumerate(casos, 1):
+                documento = f"DOC-{indice:06d}"
+                self._configurar_documento(documento, razon=proveedor)
+                habilitacion = self.mocks["habilitar"].return_value
+                habilitacion.contratacion_id = contrato
+                habilitacion.proveedor_definitivo_id = "PROV-A" if proveedor == "Proveedor A" else "PROV-B"
+                borrador = self.servicio.generar_borrador("EXP-1", documento)
+                consultar.assert_called_with("EXP-1", contrato)
+                self.assertIn(objeto, borrador.considerando)
+                salida = docx.generar_docx("EXP-1", documento)
+                texto = "\n".join(p.text for p in Document(salida).paragraphs)
+                self.assertIn(objeto, texto)
+                for otro in objetos.values():
+                    if otro != objeto:
+                        self.assertNotIn(otro, texto)
+
+    def test_borrador_sin_vinculacion_conserva_el_concepto_historico(self) -> None:
+        self.servicio.generar_borrador("EXP-1", "DOC-000001")
+        self.assertEqual(
+            self.mocks["renderizar"].call_args.args[1]["CONCEPTO_PAGO"],
+            self.mocks["expediente"].return_value.objeto,
+        )
 
     def test_borrador_legacy_no_inicia_aunque_haya_una_op(self) -> None:
         self.mocks["listar_documentos"].return_value = [

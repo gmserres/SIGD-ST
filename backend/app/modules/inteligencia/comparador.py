@@ -1,16 +1,24 @@
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 
 @dataclass
 class ResultadoComparacion:
     estado: str
-    total_op: float | None
-    total_facturas: float | None
-    diferencia: float | None
+    total_op: Decimal | None
+    total_facturas: Decimal | None
+    diferencia: Decimal | None
     mensaje: str
 
 
-def comparar_total_facturas(*, total_op: float | None, facturas: list) -> ResultadoComparacion:
+def _decimal_monetario(valor: object) -> Decimal:
+    try:
+        return Decimal(str(valor)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError("El importe monetario no es válido.") from exc
+
+
+def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, facturas: list) -> ResultadoComparacion:
     if total_op is None:
         return ResultadoComparacion(
             estado="SIN_TOTAL_OP",
@@ -29,13 +37,17 @@ def comparar_total_facturas(*, total_op: float | None, facturas: list) -> Result
             mensaje="No se detectaron facturas liquidadas para comparar.",
         )
 
-    total_facturas = round(sum(getattr(f, "importe", 0) for f in facturas), 2)
-    diferencia = round(total_facturas - total_op, 2)
+    total_op_decimal = _decimal_monetario(total_op)
+    total_facturas = sum(
+        (_decimal_monetario(getattr(f, "importe", 0)) for f in facturas),
+        Decimal("0.00"),
+    )
+    diferencia = total_facturas - total_op_decimal
 
-    if abs(diferencia) <= 1:
+    if abs(diferencia) <= Decimal("1.00"):
         return ResultadoComparacion(
             estado="CONSISTENTE",
-            total_op=total_op,
+            total_op=total_op_decimal,
             total_facturas=total_facturas,
             diferencia=0,
             mensaje="La suma de facturas coincide con el monto total informado en la OP.",
@@ -43,7 +55,7 @@ def comparar_total_facturas(*, total_op: float | None, facturas: list) -> Result
 
     return ResultadoComparacion(
         estado="INCONSISTENTE",
-        total_op=total_op,
+            total_op=total_op_decimal,
         total_facturas=total_facturas,
         diferencia=diferencia,
         mensaje="La suma de facturas no coincide con el monto total informado en la OP.",

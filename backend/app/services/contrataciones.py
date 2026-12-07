@@ -103,6 +103,14 @@ class ContratacionesService:
                 estado_contratacion=contrato.estado,
             )
 
+    def objeto_contratacion(self, expediente_id: str, contratacion_id: str) -> str | None:
+        with self._factory() as session:
+            return session.scalar(select(ContratacionModel.objeto).where(
+                ContratacionModel.id == contratacion_id,
+                ContratacionModel.expediente_id == expediente_id,
+                ContratacionModel.estado == "VIGENTE",
+            ))
+
     def historial(self, contratacion_id: str) -> list[ModificacionContractualRead]:
         with self._factory() as session:
             if session.get(ContratacionModel, contratacion_id) is None:

@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.estados import EstadoExpediente
-from app.domain.expediente import Expediente
+from app.domain.expediente import Expediente, NumeroInternoRequeridoError
 from app.infrastructure.database.mappers.expediente_mapper import (
     a_dominio,
 )
@@ -56,6 +56,9 @@ class PostgresValidarExpedientePersistence:
                     raise ExpedienteTerminalError(
                         validacion.expediente_id, expediente.estado
                     )
+
+                if not expediente.numero_interno.strip():
+                    raise NumeroInternoRequeridoError()
 
                 vigente = obtener_modelo_vigente(
                     session,

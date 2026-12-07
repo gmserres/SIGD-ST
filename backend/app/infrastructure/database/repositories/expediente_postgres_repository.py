@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.expediente import Expediente
@@ -19,6 +19,38 @@ class PostgresExpedienteRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    @staticmethod
+    def _verificar_numero(session: Session, numero: str, expediente_id: str) -> None:
+        if not numero:
+            return
+        if session.get_bind().dialect.name == "postgresql":
+            # Todas las altas y ediciones comparten el bloqueo hasta commit o rollback.
+            session.execute(text("SELECT pg_advisory_xact_lock(47303, 1)"))
+            existente = func.btrim(func.regexp_replace(
+                ExpedienteModel.numero_interno, "[[:space:]]+", " ", "g"
+            ))
+        else:
+            existente = ExpedienteModel.numero_interno
+        if session.scalar(select(ExpedienteModel.id).where(
+            existente == numero, ExpedienteModel.id != expediente_id
+        ).limit(1)):
+            raise ValueError("El número interno ya está asignado a otro expediente.")
+
+    def actualizar_numeros(self, expediente_id: str, interno: str, gdeba: str | None) -> Expediente:
+        with self._session_factory.begin() as session:
+            modelo = session.scalar(select(ExpedienteModel).where(
+                ExpedienteModel.id == expediente_id
+            ).with_for_update())
+            if modelo is None:
+                raise KeyError(expediente_id)
+            if modelo.estado != "BORRADOR":
+                raise ValueError("Sólo se pueden editar los datos administrativos en BORRADOR.")
+            if interno != modelo.numero_interno:
+                self._verificar_numero(session, interno, expediente_id)
+            modelo.numero_interno = interno
+            modelo.numero_gdeba = gdeba
+            return a_dominio(modelo)
+
     def siguiente_id(self) -> str:
         with self._session_factory() as session:
             numero = session.scalar(
@@ -37,6 +69,7 @@ class PostgresExpedienteRepository:
                     ).with_for_update()
                 )
                 if modelo is None:
+                    self._verificar_numero(session, expediente.numero_interno, expediente.id)
                     session.add(a_modelo(expediente))
                 else:
                     from app.domain.finalizacion_expediente import (
@@ -56,6 +89,7 @@ class PostgresExpedienteRepository:
         from uuid import uuid4
         with self._session_factory() as session:
             try:
+                self._verificar_numero(session, expediente.numero_interno, expediente.id)
                 modelo = a_modelo(expediente)
                 session.add(modelo)
                 session.flush()

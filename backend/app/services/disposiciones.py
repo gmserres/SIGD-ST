@@ -10,6 +10,7 @@ from app.composition.habilitacion_proveedor_op import (
     evaluar_habilitacion_proveedor_op_service,
 )
 from app.composition.documento import documento_service
+from app.composition.contrataciones import contrataciones_service
 from app.composition.expediente import expediente_service
 from app.composition.checklist_fisico import checklist_fisico_service
 from app.composition.validacion import validacion_service
@@ -134,6 +135,11 @@ class DisposicionService:
             )
             proveedor_presentacion = seleccion.proveedor_razon_social
 
+        contratacion_id = getattr(habilitacion, "contratacion_id", None)
+        concepto_pago = (
+            contrataciones_service.objeto_contratacion(expediente_id, contratacion_id)
+            if contratacion_id else expediente.objeto
+        )
         plantilla = template_engine.cargar(self._plantilla_fc)
         variables = self._construir_variables(
             expediente,
@@ -141,6 +147,7 @@ class DisposicionService:
             datos_op,
             proveedor=proveedor_presentacion,
             cuit=habilitacion.proveedor_definitivo_cuit,
+            concepto_pago=concepto_pago,
         )
         render = template_engine.renderizar(plantilla, variables)
         visto, considerando, dispone = dividir_disposicion(render.contenido)
@@ -164,7 +171,7 @@ class DisposicionService:
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,
             seleccion_proveedor_id=habilitacion.seleccion_proveedor_id,
-            contratacion_id=getattr(habilitacion, "contratacion_id", None),
+            contratacion_id=contratacion_id,
             proveedor_definitivo_id=habilitacion.proveedor_definitivo_id,
             proveedor_definitivo_cuit=(
                 habilitacion.proveedor_definitivo_cuit
@@ -187,6 +194,7 @@ class DisposicionService:
         historial_service.registrar(
             expediente_id,
             "PLANTILLA_APLICADA",
+            documento_op_id=documento_op_id,
             detalle=(
                 f"Documento OP: {documento_op_id} | "
                 f"{self._plantilla_version} | variables: "
@@ -197,10 +205,8 @@ class DisposicionService:
         historial_service.registrar(
             expediente_id,
             "BORRADOR_DISPOSICION_GENERADO",
-            detalle=(
-                f"Documento OP: {documento_op_id} | "
-                f"Borrador de Disposición Nº {numero}"
-            ),
+            documento_op_id=documento_op_id,
+            detalle="Borrador de disposición sin numerar",
         )
         return borrador
 
@@ -223,6 +229,7 @@ class DisposicionService:
             expediente_id,
             "BORRADOR_DISPOSICION_ACTUALIZADO",
             detalle=f"Documento OP: {documento_op_id}",
+            documento_op_id=documento_op_id,
         )
         return actualizado
 
@@ -237,6 +244,18 @@ class DisposicionService:
             expediente_id, documento_op_id
         )
         return self._con_estado_actual(self._borradores[clave], habilitacion)
+
+    def consultar_borrador(
+        self, expediente_id: str, documento_op_id: str
+    ) -> DisposicionRead | None:
+        """Recupera el borrador de la sesión sin crearlo por efecto lateral."""
+        borrador = self._borradores.get((expediente_id, documento_op_id))
+        if borrador is None:
+            return None
+        habilitacion = evaluar_habilitacion_proveedor_op_service.evaluar(
+            expediente_id, documento_op_id
+        )
+        return self._con_estado_actual(borrador, habilitacion)
 
     def obtener_exportable(
         self, expediente_id: str, documento_op_id: str
@@ -299,6 +318,7 @@ class DisposicionService:
         *,
         proveedor: str | None = None,
         cuit: str | None = None,
+        concepto_pago: str | None = None,
     ) -> dict[str, str]:
         parametros = parametros_institucionales_service.obtener()
         importe_bruto = analisis.importe_bruto
@@ -344,7 +364,7 @@ class DisposicionService:
             "UC": formatear_numero(analisis.cantidad_uc, 2),
             "NORMA_UC": analisis.norma_uc or "norma pendiente de parametrización",
             "TABLA_FACTURAS": self._tabla_facturas(facturas),
-            "CONCEPTO_PAGO": expediente.objeto or "concepto pendiente de completar",
+            "CONCEPTO_PAGO": (concepto_pago or "").strip() or "concepto pendiente de completar",
             "ESTABLECIMIENTOS": expediente.establecimiento or "establecimientos pendientes de completar",
             "ARTICULO_DR": articulo_dr,
             "PROCEDIMIENTO": analisis.procedimiento or "procedimiento pendiente",

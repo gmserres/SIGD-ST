@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from app.domain.estados import EstadoExpediente
+from app.domain.finalizacion_expediente import EstadoHabilitacionCierre
 from app.domain.habilitacion_proveedor_op import EstadoHabilitacionProveedorOP
 from app.schemas.expediente import ExpedienteRead
 from app.schemas.proxima_accion_expediente import CodigoProximaAccionExpediente as Codigo
@@ -17,12 +18,14 @@ class ProximaAccionExpedienteTest(unittest.TestCase):
         self.validaciones = Mock()
         self.habilitaciones = Mock()
         self.disposiciones = Mock()
+        self.finalizacion = Mock()
         self.service = ProximaAccionExpedienteService(
             self.expedientes,
             self.documentos,
             self.validaciones,
             self.habilitaciones,
             self.disposiciones,
+            finalizacion_expediente_service=self.finalizacion,
         )
         self.documentos.listar_por_expediente.return_value = []
         self.validaciones.obtener_vigente.return_value = object()
@@ -109,6 +112,29 @@ class ProximaAccionExpedienteTest(unittest.TestCase):
             disposicion=self.disposicion(formalizada=True),
         )
         self.assertEqual(self.derivar().codigo, Codigo.CERRAR_EXPEDIENTE)
+
+    def test_saldo_contractual_pendiente_indica_incorporar_siguiente_op(self):
+        self.configurar_op(
+            EstadoHabilitacionProveedorOP.HABILITADO,
+            disposicion=self.disposicion(formalizada=True),
+        )
+        self.finalizacion.habilitacion_cierre.return_value = SimpleNamespace(
+            habilitado=False,
+            estado=EstadoHabilitacionCierre.SALDO_CONTRACTUAL_PENDIENTE,
+            cierre_regular=False,
+        )
+        resultado = self.derivar()
+        self.assertEqual(resultado.codigo, Codigo.INCORPORAR_OP)
+        self.assertEqual(resultado.etiqueta, "Incorporar siguiente Orden de Pago")
+
+    def test_cierre_irregular_no_recomienda_archivo(self):
+        self.finalizacion.habilitacion_cierre.return_value = SimpleNamespace(
+            habilitado=False,
+            cierre_regular=False,
+            estado=EstadoHabilitacionCierre.YA_CERRADO,
+        )
+        resultado = self.derivar(self.expediente(EstadoExpediente.CERRADO))
+        self.assertEqual(resultado.codigo, Codigo.CONSULTAR_HISTORIAL)
 
     def test_cerrado_requiere_archivo(self):
         self.assertEqual(self.derivar(self.expediente(EstadoExpediente.CERRADO)).codigo, Codigo.ARCHIVAR_EXPEDIENTE)

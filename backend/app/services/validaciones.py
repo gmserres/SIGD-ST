@@ -49,7 +49,7 @@ class ValidacionService:
             else:
                 advertencias.append(observacion_error)
 
-        agregar("Expediente interno", bool(expediente.numero_interno), "Expediente informado.", "Falta número de expediente interno.")
+        agregar("Expediente interno", bool(expediente.numero_interno.strip()), "Expediente informado.", "Falta número de expediente interno.")
         agregar("Establecimiento", bool(expediente.establecimiento), "Establecimiento informado.", "Falta establecimiento.")
         agregar("Objeto", bool(expediente.objeto), "Objeto informado.", "Falta objeto de la contratación.")
 

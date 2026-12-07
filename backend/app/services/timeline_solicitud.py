@@ -129,7 +129,21 @@ class TimelineSolicitudService:
                     )
                 )
 
-        return sorted(eventos, key=self._clave_orden)
+        ordenados = sorted(eventos, key=self._clave_orden)
+        decisiones = {
+            evento.entidad_origen_id: evento
+            for evento in ordenados if evento.tipo == "DECISION_ADMINISTRATIVA"
+        }
+        for expediente in fuentes.expedientes:
+            decision = decisiones.get(getattr(expediente, "decision_administrativa_id", None))
+            alta = next((
+                evento for evento in ordenados
+                if evento.tipo == "EXPEDIENTE_CREADO" and evento.expediente_id == expediente.id
+            ), None)
+            if decision is not None and alta is not None and ordenados.index(decision) > ordenados.index(alta):
+                ordenados.remove(decision)
+                ordenados.insert(ordenados.index(alta), decision)
+        return ordenados
 
     @staticmethod
     def _clave_orden(evento: EventoTimelineSolicitudRead):

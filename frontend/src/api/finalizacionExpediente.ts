@@ -7,8 +7,16 @@ export type OPPendienteCierre = {
   causa: 'OP_SIN_IDENTIFICAR' | 'SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR';
 };
 
+export type ContratacionPendienteCierre = {
+  contratacion_id: string;
+  importe_vigente: string | number;
+  importe_op_validas: string | number;
+  saldo_pendiente: string | number;
+  porcentaje_ejecucion: string | number;
+};
+
 export type HabilitacionCierre = {
-  estado: 'HABILITADO' | 'YA_CERRADO' | 'YA_DESISTIDO' | 'ARCHIVADO' | 'ESTADO_NO_APTO' | 'SIN_OP' | 'OP_SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR' | 'ECONOMIA_INCONSISTENTE';
+  estado: 'HABILITADO' | 'YA_CERRADO' | 'YA_DESISTIDO' | 'ARCHIVADO' | 'ESTADO_NO_APTO' | 'SIN_OP' | 'OP_SIN_DISPOSICION' | 'DISPOSICION_SIN_FORMALIZAR' | 'ECONOMIA_INCONSISTENTE' | 'SALDO_CONTRACTUAL_PENDIENTE';
   habilitado: boolean;
   cantidad_op: number;
   disposiciones_emitidas: number;
@@ -20,6 +28,8 @@ export type HabilitacionCierre = {
   importe_op_validas: string | number;
   importe_op_formalizadas: string | number;
   saldo_pendiente: string | number;
+  contrataciones_pendientes: ContratacionPendienteCierre[];
+  cierre_regular: boolean;
 };
 
 export type HabilitacionDesistimiento = {
@@ -55,4 +65,10 @@ export const archivarExpediente = <T>(expedienteId: string, fecha_archivo: strin
   apiRequest<T>(`/expedientes/${expedienteId}/archivo`, {
     method: 'POST',
     body: JSON.stringify({ fecha_archivo }),
+  });
+
+export const reabrirExpediente = <T>(expedienteId: string, motivo: string) =>
+  apiRequest<T>(`/expedientes/${expedienteId}/reapertura`, {
+    method: 'POST',
+    body: JSON.stringify({ motivo, confirmacion_reapertura: true }),
   });

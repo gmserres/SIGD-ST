@@ -12,6 +12,7 @@ from app.api.expedientes import (
     cargar_op,
     listar_documentos,
     subir_documento,
+    _traducir_error_carga_op,
 )
 from app.domain.estados import EstadoExpediente
 from app.infrastructure.database.base import Base
@@ -354,6 +355,7 @@ class DocumentoEndpointTest(unittest.IsolatedAsyncioTestCase):
             "storage/expedientes/EXP-1/factura.pdf"
         )
 
+
     def test_listado_conserva_respuesta_documental(self) -> None:
         esperado = [
             DocumentoRead(
@@ -382,6 +384,19 @@ class DocumentoEndpointTest(unittest.IsolatedAsyncioTestCase):
             resultado = listar_documentos("EXP-1")
 
         self.assertEqual(resultado, esperado)
+
+
+class TraduccionErrorCargaOPTest(unittest.TestCase):
+    def test_validacion_administrativa_ausente_se_traduce_a_409(self) -> None:
+        error = _traducir_error_carga_op(
+            ValueError(
+                "Debe completar la validación administrativa vigente "
+                "antes de incorporar una Orden de Pago."
+            )
+        )
+
+        self.assertEqual(409, error.status_code)
+        self.assertIn("validación administrativa vigente", error.detail)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from app.domain.estados import EstadoExpediente
 from app.domain.habilitacion_proveedor_op import EstadoHabilitacionProveedorOP
+from app.domain.finalizacion_expediente import EstadoHabilitacionCierre
 from app.repositories.disposicion_repository import DisposicionRepository
 from app.schemas.expediente import ExpedienteRead
 from app.schemas.proxima_accion_expediente import (
@@ -30,6 +31,7 @@ class ProximaAccionExpedienteService:
         habilitacion_proveedor_op_service,
         disposicion_repository: DisposicionRepository,
         contrataciones_service=None,
+        finalizacion_expediente_service=None,
     ) -> None:
         self._expedientes = expediente_service
         self._documentos = documento_service
@@ -37,6 +39,7 @@ class ProximaAccionExpedienteService:
         self._habilitaciones = habilitacion_proveedor_op_service
         self._disposiciones = disposicion_repository
         self._contrataciones = contrataciones_service
+        self._finalizacion = finalizacion_expediente_service
 
     def obtener(self, expediente_id: str) -> ProximaAccionExpedienteRead:
         return self._derivar(self._expedientes.obtener(expediente_id))
@@ -52,7 +55,18 @@ class ProximaAccionExpedienteService:
         estado = expediente.estado.value if hasattr(expediente.estado, "value") else str(expediente.estado)
         if estado == EstadoExpediente.ARCHIVADO.value:
             return self._respuesta(expediente.id, _Candidata(10, Codigo.CONSULTAR_HISTORIAL, "Consulta histórica", "El Expediente está archivado y permanece disponible para consulta."))
-        if estado in {EstadoExpediente.CERRADO.value, EstadoExpediente.DESISTIDO.value}:
+        if estado == EstadoExpediente.CERRADO.value:
+            if self._finalizacion is not None:
+                cierre = self._finalizacion.habilitacion_cierre(expediente.id)
+                if not cierre.cierre_regular:
+                    return self._respuesta(expediente.id, _Candidata(
+                        9,
+                        Codigo.CONSULTAR_HISTORIAL,
+                        "Revisar cierre irregular",
+                        "El cierre no cumple los requisitos contractuales; no archivar hasta una reapertura controlada.",
+                    ))
+            return self._respuesta(expediente.id, _Candidata(9, Codigo.ARCHIVAR_EXPEDIENTE, "Archivar expediente", "Registrar el archivo institucional del Expediente."))
+        if estado == EstadoExpediente.DESISTIDO.value:
             return self._respuesta(expediente.id, _Candidata(9, Codigo.ARCHIVAR_EXPEDIENTE, "Archivar expediente", "Registrar el archivo institucional del Expediente."))
         if estado == EstadoExpediente.PENDIENTE_REVALIDACION.value:
             return self._respuesta(expediente.id, _Candidata(1, Codigo.REVALIDAR_EXPEDIENTE, "Revalidar expediente", "La validación administrativa fue invalidada y debe registrarse nuevamente."))
@@ -100,7 +114,33 @@ class ProximaAccionExpedienteService:
             disposicion.fecha_formalizacion is not None
             for disposicion in disposiciones_por_op.values()
         ):
-            return self._respuesta(expediente.id, _Candidata(8, Codigo.CERRAR_EXPEDIENTE, "Cerrar expediente", "Todas las Disposiciones de las OP están formalizadas."))
+            cierre = (
+                self._finalizacion.habilitacion_cierre(expediente.id)
+                if self._finalizacion is not None
+                else None
+            )
+            if cierre is None or cierre.habilitado:
+                return self._respuesta(expediente.id, _Candidata(8, Codigo.CERRAR_EXPEDIENTE, "Cerrar expediente", "Todas las contrataciones vigentes están ejecutadas y las Disposiciones están formalizadas."))
+            if cierre.estado == EstadoHabilitacionCierre.SALDO_CONTRACTUAL_PENDIENTE:
+                return self._respuesta(expediente.id, _Candidata(
+                    5,
+                    Codigo.INCORPORAR_OP,
+                    "Incorporar siguiente Orden de Pago",
+                    "Las OP existentes están formalizadas, pero hay saldo contractual vigente pendiente de ejecutar.",
+                ))
+            if cierre.estado == EstadoHabilitacionCierre.ECONOMIA_INCONSISTENTE:
+                return self._respuesta(expediente.id, _Candidata(
+                    4,
+                    Codigo.REVISAR_DOCUMENTACION_OP,
+                    "Revisar integridad contractual",
+                    cierre.mensaje,
+                ))
+            return self._respuesta(expediente.id, _Candidata(
+                1,
+                Codigo.COMPLETAR_VALIDACION,
+                "Completar requisitos administrativos",
+                cierre.mensaje,
+            ))
 
         validacion = self._validaciones.obtener_vigente(expediente.id)
         if validacion is None:

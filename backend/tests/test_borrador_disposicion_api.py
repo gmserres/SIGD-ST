@@ -27,7 +27,7 @@ class BorradorDisposicionApiTest(unittest.TestCase):
             "app.api.expedientes.disposicion_service.generar_borrador",
             return_value=esperado,
         ) as generar, patch(
-            "app.api.expedientes.disposicion_service.obtener_borrador",
+            "app.api.expedientes.disposicion_service.consultar_borrador",
             return_value=esperado,
         ) as obtener:
             self.assertIs(
@@ -46,6 +46,23 @@ class BorradorDisposicionApiTest(unittest.TestCase):
             "EXP-1", "DOC-1", regenerar=True
         )
         obtener.assert_called_once_with("EXP-1", "DOC-1")
+
+    def test_get_sin_borrador_responde_404_sin_generarlo(self) -> None:
+        with patch(
+            "app.api.expedientes.obtener_expediente"
+        ), patch(
+            "app.api.expedientes.disposicion_service.consultar_borrador",
+            return_value=None,
+        ) as consultar, patch(
+            "app.api.expedientes.disposicion_service.generar_borrador"
+        ) as generar:
+            with self.assertRaises(HTTPException) as contexto:
+                obtener_borrador_disposicion_documento("EXP-1", "DOC-1")
+
+        self.assertEqual(contexto.exception.status_code, 404)
+        self.assertIn("no se generó", contexto.exception.detail)
+        consultar.assert_called_once_with("EXP-1", "DOC-1")
+        generar.assert_not_called()
 
     def test_api_traduce_f5_y_legacy_ambiguo_a_409(self) -> None:
         habilitacion = SimpleNamespace(

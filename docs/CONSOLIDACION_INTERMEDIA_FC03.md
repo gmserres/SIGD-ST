@@ -1,5 +1,26 @@
 # Consolidación intermedia FC03
 
+## Cierre técnico FC03-F1 · 07/12/2026
+
+Se registra la aprobación visual autenticada informada por el usuario para los historiales de B y C y el historial global de la Solicitud vinculada a C. El alcance es Fondo Compensador en el entorno aislado de pruebas.
+
+La consulta de solo lectura a `sigdst_fc03_fresh_test` confirmó que A, B y C siguen archivados. A conserva 19 actuaciones reconstruidas y su archivo tiene precisión de día. B conserva 48 eventos persistidos y C conserva 85. El servicio representa cada evento persistido una sola vez, incluidas las tres altas contractuales de C y la secuencia de cierre, reapertura y cierre definitivo de B. Los motivos de invalidación, ampliación y reapertura siguen disponibles. El historial global reproduce las 85 actuaciones de C en el mismo orden, separadas de las actuaciones de la Solicitud. La decisión vinculada precede al alta y conserva su precisión diaria.
+
+Las horas de registro del archivo se recuperan del historial persistido. En Buenos Aires fueron las 17:40:09 del 03/12/2026 para B y las 17:55:14 del 04/12/2026 para C. En A la evidencia disponible acredita solamente la fecha de archivo. Los registros históricos sin actor identificable siguen conservando esa limitación.
+
+Se verificaron 673 pruebas del backend con el ejecutor seguro e integración PostgreSQL habilitada en `sigdst_fc03_upgrade_test`, además de typecheck, 16 pruebas de frontend, build de producción y `git diff --check`. El build conserva los avisos de `lucide-react` sobre `use client`. FC03-F1 no requiere migración.
+
+### Pendientes para el rediseño gráfico FC03-E3
+
+- Historial compacto mediante filas y detalles desplegables.
+- Filtros y búsqueda de actuaciones.
+- Formato monetario argentino.
+- Presentación de CUIT y proveedores.
+- Agrupación visual de eventos genéricos.
+- Identificación de OP sin número registrado.
+- Terminología comprensible para usuarios administrativos.
+- Denominación «Historial de la Solicitud».
+
 ## Alcance y estado
 
 Esta consolidación reúne el FIX FC 03 y los bloques FC03-E1 y E2.1-A/B/C, antes del inicio de FC03-B. Se implementó Fondo Compensador; no incorpora el módulo SAE ni aprueba el uso institucional o productivo.

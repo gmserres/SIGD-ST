@@ -43,3 +43,12 @@ class FinalizacionExpedientePersistence(Protocol):
         usuario: str,
         registrado_en: datetime,
     ) -> Expediente: ...
+
+    def reabrir(
+        self,
+        expediente_id: str,
+        motivo: str,
+        usuario_id: str,
+        usuario: str,
+        registrado_en: datetime,
+    ) -> Expediente: ...

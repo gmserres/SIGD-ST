@@ -191,11 +191,24 @@ class AnalisisOPService:
             raise ArchivoOPNoAnalizableError(op.id)
 
         if datos.texto_extraido:
-            importe_bruto = datos.monto_total_facturas or datos.importe_pago or datos.importe_probable
-            importe_neto = datos.monto_neto_pagar or datos.importe_pago
+            importe_bruto = next(
+                (self._decimal_monetario(valor) for valor in (
+                    datos.monto_total_facturas,
+                    datos.importe_pago,
+                    datos.importe_probable,
+                ) if valor is not None and self._decimal_monetario(valor) > 0),
+                None,
+            )
+            importe_neto = next(
+                (self._decimal_monetario(valor) for valor in (
+                    datos.monto_neto_pagar,
+                    datos.importe_pago,
+                ) if valor is not None and self._decimal_monetario(valor) > 0),
+                None,
+            )
             determinacion = None
             if importe_bruto is not None:
-                monto = Decimal(str(importe_bruto))
+                monto = importe_bruto
                 if expediente.configuracion_uc_id is not None:
                     configuracion = (
                         self._configuracion_uc_repository.obtener_por_id(
@@ -227,15 +240,26 @@ class AnalisisOPService:
                     letra=factura.letra,
                     numero=factura.numero,
                     fecha=factura.fecha,
-                    importe=factura.importe,
+                    importe=self._decimal_monetario(factura.importe),
                 )
                 for factura in datos.facturas
             ]
 
             retenciones = [
-                RetencionExtraida(concepto=ret.concepto, importe=ret.importe)
+                RetencionExtraida(
+                    concepto=ret.concepto,
+                    importe=self._decimal_monetario(ret.importe),
+                )
                 for ret in datos.retenciones
             ]
+            importe_total_retenciones = (
+                sum(
+                    (retencion.importe for retencion in retenciones),
+                    Decimal("0.00"),
+                )
+                if retenciones
+                else None
+            )
 
             validaciones = [
                 "OP cargada y asociada al expediente.",
@@ -281,12 +305,18 @@ class AnalisisOPService:
                 validaciones.append("Monto neto a pagar detectado.")
 
             if datos.facturas:
-                suma_facturas = round(sum(f.importe for f in datos.facturas), 2)
+                suma_facturas = sum(
+                    (self._decimal_monetario(f.importe) for f in datos.facturas),
+                    Decimal("0.00"),
+                )
                 validaciones.append(f"{len(datos.facturas)} factura(s) liquidadas detectadas.")
 
                 if datos.monto_total_facturas is not None:
-                    diferencia = round(abs(suma_facturas - datos.monto_total_facturas), 2)
-                    if diferencia <= 1:
+                    total_facturas_declarado = self._decimal_monetario(
+                        datos.monto_total_facturas
+                    )
+                    diferencia = abs(suma_facturas - total_facturas_declarado)
+                    if diferencia <= Decimal("1.00"):
                         validaciones.append("La suma de facturas coincide con el monto total.")
                     else:
                         faltantes.append(f"Revisar diferencia entre facturas y monto total: ${diferencia:,.2f}")
@@ -372,6 +402,7 @@ class AnalisisOPService:
                 fecha_op=datos.fecha,
                 importe_bruto=importe_bruto,
                 importe_neto=importe_neto,
+                importe_total_retenciones=importe_total_retenciones,
                 valor_uc=(
                     determinacion.valor_uc
                     if determinacion is not None
@@ -459,6 +490,13 @@ class AnalisisOPService:
             ),
             None,
         )
+
+    @staticmethod
+    def _decimal_monetario(valor: object) -> Decimal:
+        try:
+            return Decimal(str(valor)).quantize(Decimal("0.01"))
+        except Exception as exc:
+            raise ValueError("El importe monetario extraído no es válido.") from exc
 
     @staticmethod
     def _obtener_op(

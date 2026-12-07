@@ -17,6 +17,7 @@ from app.api.contrataciones import router as contrataciones_router
 from app.core.settings import APP_STATE, APP_VERSION, STORAGE_DIR
 from app.core.security import autorizar_operacion
 from app.domain.finalizacion_expediente import ExpedienteTerminalError
+from app.domain.expediente import NumeroInternoRequeridoError
 from app.core.actor_context import iniciar_contexto_actor, finalizar_contexto_actor
 from app.composition.expediente import session_factory
 from app.infrastructure.database.repositories.historial_expediente_postgres_repository import (
@@ -58,8 +59,9 @@ async def contexto_actor_request(request: Request, call_next):
 
 
 @app.exception_handler(ExpedienteTerminalError)
+@app.exception_handler(NumeroInternoRequeridoError)
 def expediente_terminal_handler(
-    _request: Request, exc: ExpedienteTerminalError
+    _request: Request, exc: ExpedienteTerminalError | NumeroInternoRequeridoError
 ) -> JSONResponse:
     return JSONResponse(status_code=409, content={"detail": str(exc)})
 

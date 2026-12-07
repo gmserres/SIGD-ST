@@ -198,6 +198,123 @@ class TimelineExpedienteTest(TestCase):
         despues = servicio.obtener("EXP-A")
         self.assertEqual(antes, despues)
 
+    def test_historial_utc_ingenuo_se_compara_con_evento_horario_argentino(self) -> None:
+        fuentes = self._fuentes(
+            validaciones=[
+                ns(
+                    id=9,
+                    fecha_validacion=datetime(2026, 8, 2, 12, 0),
+                    resultado="VALIDADA",
+                    motivo_observacion=None,
+                    usuario="Secretaría Técnica",
+                    fecha_invalidacion=None,
+                    motivo_invalidacion=None,
+                    usuario_invalidacion=None,
+                )
+            ],
+            historial=[
+                ns(
+                    id="historial-1",
+                    accion="EXPEDIENTE_VALIDADO",
+                    entidad_id=None,
+                    registrado_en=datetime(2026, 8, 2, 15, 0),
+                    usuario="Secretaría Técnica",
+                    usuario_id=None,
+                    detalle=None,
+                    motivo=None,
+                    entidad_tipo=None,
+                    documento_op_id=None,
+                    fecha_administrativa=None,
+                )
+            ],
+        )
+
+        eventos = self._servicio(fuentes).obtener("EXP-A")
+
+        self.assertEqual(
+            [evento.tipo for evento in eventos].count(
+                "VALIDACION_ADMINISTRATIVA"
+            ),
+            1,
+        )
+        self.assertNotIn(
+            "ACTUACION_ADMINISTRATIVA",
+            [evento.tipo for evento in eventos],
+        )
+
+    def _registro(self, identificador, accion, entidad, origen, hora, **campos):
+        return ns(**{
+            "id": identificador, "accion": accion, "entidad_id": entidad,
+            "entidad_tipo": origen, "registrado_en": hora,
+            "usuario": "Actora autenticada", "usuario_id": "USR-1",
+            "detalle": None, "motivo": None, "documento_op_id": None,
+            "fecha_administrativa": hora.date(), **campos,
+        })
+
+    def test_persistidos_simultaneos_de_distintos_contratos_no_se_fusionan(self):
+        hora = datetime(2026, 8, 1, 12)
+        fuentes = self._fuentes(historial=[
+            self._registro(f"H-{n}", "CONTRATACION_CREADA", f"CTR-{n}", "CONTRATACION", hora)
+            for n in range(3)
+        ])
+        eventos = self._servicio(fuentes).obtener("EXP-A")
+        altas = [e for e in eventos if e.metadatos.get("accion") == "CONTRATACION_CREADA"]
+        self.assertEqual({e.entidad_origen_id for e in altas}, {"CTR-0", "CTR-1", "CTR-2"})
+        self.assertEqual(len(altas), 3)
+        self.assertTrue(all(e.usuario == "Actora autenticada" for e in altas))
+
+    def test_dos_cierres_y_reapertura_con_hora_autentica_de_archivo(self):
+        fuentes = self._fuentes(historial=[
+            self._registro(f"H-{i}", accion, "EXP-A", "EXPEDIENTE", datetime(2026, 8, 1, hora))
+            for i, (accion, hora) in enumerate([
+                ("EXPEDIENTE_CERRADO", 15), ("EXPEDIENTE_REABIERTO", 16),
+                ("EXPEDIENTE_CERRADO", 17), ("EXPEDIENTE_ARCHIVADO", 18),
+            ])
+        ])
+        expediente = fuentes.expediente
+        expediente.fecha_cierre = expediente.fecha_archivo = date(2026, 8, 1)
+        expediente.registrado_cierre_en = datetime(2026, 8, 1, 14)
+        expediente.usuario_registro_cierre = "Usuario genérico"
+        eventos = self._servicio(fuentes).obtener("EXP-A")[1:]
+        self.assertEqual([e.tipo for e in eventos], [
+            "EXPEDIENTE_CERRADO", "EXPEDIENTE_REABIERTO", "EXPEDIENTE_CERRADO", "EXPEDIENTE_ARCHIVADO",
+        ])
+        self.assertEqual([e.metadatos["historial_id"] for e in eventos], ["H-0", "H-1", "H-2", "H-3"])
+        self.assertEqual(eventos[2].usuario, "Actora autenticada")
+        self.assertNotIn("precision_fecha", eventos[3].metadatos)
+        self.assertEqual(eventos[3].fecha_hora.isoformat(), "2026-08-01T18:00:00+00:00")
+
+    def test_carga_con_secuencia_y_referencia_historica_exponen_numero_de_op(self):
+        hora = datetime(2026, 8, 1, 12)
+        fuentes = self._fuentes(
+            documentos=[ns(secuencia=18, tipo="OP", nombre_archivo="op.pdf",
+                           numero_op="OP 990007/2026", fecha_carga=hora)],
+            historial=[
+                self._registro("H-1", "OP_CARGADA", None, "DOCUMENTO", hora, documento_op_secuencia=18),
+                self._registro("H-2", "BORRADOR_DISPOSICION_GENERADO", None, None, hora,
+                               detalle="Documento OP: DOC-000018 | Borrador de Disposición Nº None"),
+            ],
+        )
+        eventos = self._servicio(fuentes).obtener("EXP-A")
+        relevantes = [e for e in eventos if e.documento_op_id == "DOC-000018"]
+        self.assertEqual(len(relevantes), 2)
+        self.assertTrue(all(e.metadatos["numero_op"] == "OP 990007/2026" for e in relevantes))
+        self.assertEqual(relevantes[0].descripcion, "Borrador de disposición sin numerar")
+
+    def test_checklist_historico_sin_id_conserva_actor_y_una_actuacion(self):
+        fuentes = self._fuentes(
+            checklist=ns(id=1, fecha_registro=datetime(2026, 8, 1, 10),
+                         observaciones=None, usuario="Secretario Técnico",
+                         factura=True, remito_conformidad=True, cae=True, arca=True, arba=True),
+            historial=[self._registro("H-1", "CHECKLIST_FISICO_REGISTRADO",
+                                      "None", "CHECKLIST_FISICO", datetime(2026, 8, 1, 13))],
+        )
+        eventos = [e for e in self._servicio(fuentes).obtener("EXP-A")
+                   if e.tipo == "CHECKLIST_FISICO_REGISTRADO"]
+        self.assertEqual(len(eventos), 1)
+        self.assertEqual(eventos[0].usuario, "Actora autenticada")
+        self.assertEqual(eventos[0].metadatos["origen_historial"], "FUSIONADO")
+
     def test_orden_determinista_en_empates(self) -> None:
         instante = datetime(2026, 8, 2, 10)
         fuentes = self._fuentes(

@@ -5,6 +5,7 @@ import { asociarOPHistorica, regularizarIdentificacionOP } from '../../api/contr
 import type { Contratacion } from '../../api/contrataciones';
 import { formatearFechaHoraArgentina } from '../../utils/fechas';
 import { normalizarNumeroOP } from '../../utils/identidadOP';
+import { formatearCentavosARS, formatearMonedaARS, importeACentavos } from '../../utils/moneda.mjs';
 
 type DocumentoOP = {
   id: string;
@@ -36,7 +37,7 @@ type Props = {
   onActualizado: () => void;
 };
 
-const dinero = (value: string | number | null | undefined) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(value ?? 0));
+const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
 const cuitComparable = (value: string | null | undefined) => (value || '').replace(/\D/g, '');
 
 export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones, soloLectura, puedeGestionarContratos, usuarioAsociacion, onActualizado }: Props) {
@@ -51,15 +52,17 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
   const contrato = contrataciones.find((item) => item.id === documento.contratacion_id) || null;
   const bruto = documento.importe_bruto_op ?? analisis?.importe_bruto ?? null;
   const cuitOp = documento.cuit_op || analisis?.cuit || null;
-  const acumuladoBackend = Number(contrato?.importe_op_validas || 0);
-  const saldoBackend = Number(contrato?.saldo_pendiente || 0);
+  const acumuladoBackend = importeACentavos(contrato?.importe_op_validas) ?? 0n;
+  const saldoBackend = importeACentavos(contrato?.saldo_pendiente) ?? 0n;
+  const importeDocumentoCentavos = importeACentavos(documento.importe_bruto_op);
+  const brutoCentavos = importeACentavos(bruto);
   const importeActualEnAcumulado = documento.estado_op === 'VIGENTE' && Boolean(documento.numero_op) && documento.importe_bruto_op != null;
-  const acumuladoAnterior = Math.max(0, acumuladoBackend - (importeActualEnAcumulado ? Number(documento.importe_bruto_op) : 0));
+  const acumuladoAnterior = acumuladoBackend - (importeActualEnAcumulado ? importeDocumentoCentavos ?? 0n : 0n);
   const saldoResultante = documento.estado_op === 'INVALIDADA'
     ? saldoBackend
     : documento.importe_bruto_op != null
       ? saldoBackend
-      : bruto == null ? saldoBackend : saldoBackend - Number(bruto);
+      : brutoCentavos === null ? saldoBackend : saldoBackend - brutoCentavos;
   const cuitCoincide = !contrato || !cuitOp || cuitComparable(contrato.proveedor_cuit) === cuitComparable(cuitOp);
   const contratosActivos = contrataciones.filter((item) => item.estado === 'VIGENTE');
 
@@ -134,8 +137,8 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
         <div><span>CUIT extraído de la OP</span><strong>{cuitOp || 'Pendiente de análisis'}</strong></div>
         <div><span>Importe bruto de la OP</span><strong>{bruto == null ? 'Pendiente de análisis' : dinero(bruto)}</strong></div>
         <div><span>Importe vigente contratado</span><strong>{dinero(contrato.importe_vigente)}</strong></div>
-        <div><span>Acumulado anterior</span><strong>{dinero(acumuladoAnterior)}</strong></div>
-        <div><span>Saldo resultante</span><strong>{dinero(saldoResultante)}</strong></div>
+        <div><span>Acumulado anterior</span><strong>{formatearCentavosARS(acumuladoAnterior)}</strong></div>
+        <div><span>Saldo resultante</span><strong>{formatearCentavosARS(saldoResultante)}</strong></div>
       </div>
       {cuitOp && !cuitCoincide && <div className="notice error" role="alert"><TriangleAlert />El CUIT de la OP difiere del proveedor contratado. El backend impide continuar.</div>}
       {analisis?.advertencias.map((warning) => <div key={warning} className="notice warning"><TriangleAlert />{warning}</div>)}

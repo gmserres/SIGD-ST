@@ -1,3 +1,5 @@
+export function debePublicarEventoMutacion(method: string, pathname: string): boolean;
+
 export function suscribirRefrescoPorMutacion(options: {
   target: EventTarget;
   obtenerExpedienteSeleccionado: () => string | null;

@@ -95,6 +95,7 @@ textarea { min-height: 88px; resize: vertical; }
 .primary, .secondary, .small-button { display: inline-flex; justify-content: center; }
 .primary svg, .secondary svg, .small-button svg, .icon-link svg { width: 17px; height: 17px; flex: 0 0 auto; }
 .primary { background: #2563eb; color: white; padding: 10px 15px; font-weight: 700; margin-top: 12px; }
+.registrar-firma-button:disabled { background: #94a3b8; color: #f8fafc; cursor: not-allowed; }
 .secondary { background: #e2e8f0; color: #0f172a; padding: 10px 15px; font-weight: 700; margin-top: 12px; }
 .small-button { background: #e0f2fe; color: #075985; padding: 7px 10px; margin-right: 8px; }
 .small-link { color: #2563eb; font-weight: 700; text-decoration: none; }
@@ -836,6 +837,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 18px;
   padding: 20px;
   box-shadow: 0 24px 60px rgba(15, 23, 42, .35);
+}
+.modal-datos-administrativos {
+  width: min(420px, calc(100vw - 32px));
+}
+.modal-datos-administrativos form,
+.modal-datos-administrativos label {
+  display: grid;
+  gap: 8px;
+}
+.modal-datos-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .check-row {
   display: flex;

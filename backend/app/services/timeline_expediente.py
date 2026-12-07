@@ -1,4 +1,6 @@
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timezone, tzinfo
+import json
+import re
 from zoneinfo import ZoneInfo
 
 from app.repositories.timeline_expediente_repository import (
@@ -21,6 +23,7 @@ PRIORIDAD_EVENTO = {
     "DISPOSICION_EMITIDA": 70,
     "DISPOSICION_FORMALIZADA": 71,
     "EXPEDIENTE_CERRADO": 80,
+    "EXPEDIENTE_REABIERTO": 85,
     "EXPEDIENTE_DESISTIDO": 81,
     "EXPEDIENTE_ARCHIVADO": 90,
     "OP_INVALIDADA": 22,
@@ -56,13 +59,36 @@ ACCION_A_TIPO_TIMELINE = {
     "EXPEDIENTE_VALIDADO": "VALIDACION_ADMINISTRATIVA",
     "VALIDACION_ADMINISTRATIVA": "VALIDACION_ADMINISTRATIVA",
     "CONTROL_PROVEEDOR_OP": "CONTROL_PROVEEDOR_OP",
+    "CONTROL_PROVEEDOR_OP_REGISTRADO": "CONTROL_PROVEEDOR_OP",
+    "OP_CARGADA": "OP_INCORPORADA",
+    "DOCUMENTO_CARGADO": "DOCUMENTO_INCORPORADO",
+    "CHECKLIST_FISICO_REGISTRADO": "CHECKLIST_FISICO_REGISTRADO",
+    "EXPEDIENTE_VALIDADO_CON_OBSERVACIONES": "VALIDACION_ADMINISTRATIVA",
+    "VALIDACION_INVALIDADA": "VALIDACION_ADMINISTRATIVA_INVALIDADA",
     "DISPOSICION_EMITIDA": "DISPOSICION_EMITIDA",
     "DISPOSICION_GENERADA": "DISPOSICION_EMITIDA",
     "DISPOSICION_FORMALIZADA": "DISPOSICION_FORMALIZADA",
     "EXPEDIENTE_CERRADO": "EXPEDIENTE_CERRADO",
+    "EXPEDIENTE_REABIERTO": "EXPEDIENTE_REABIERTO",
     "EXPEDIENTE_DESISTIDO": "EXPEDIENTE_DESISTIDO",
     "EXPEDIENTE_ARCHIVADO": "EXPEDIENTE_ARCHIVADO",
     "OP_INVALIDADA": "OP_INVALIDADA",
+}
+
+TITULOS_HISTORIAL = {
+    "CONTRATACION_CREADA": "Contratación creada",
+    "CONTRATACION_MODIFICADA": "Contratación modificada",
+    "DATOS_ADMINISTRATIVOS_ACTUALIZADOS": "Datos administrativos actualizados",
+    "BORRADOR_DISPOSICION_GENERADO": "Borrador de disposición generado",
+    "BORRADOR_DISPOSICION_ACTUALIZADO": "Borrador de disposición actualizado",
+    "PLANTILLA_APLICADA": "Plantilla aplicada",
+    "OP_ANALIZADA_IA": "Orden de Pago analizada",
+    "OP_IDENTIFICACION_REGULARIZADA": "Identificación de la OP regularizada",
+    "EXPEDIENTE_ACTUALIZADO": "Expediente actualizado",
+    "EXPEDIENTE_CERRADO": "Expediente cerrado",
+    "EXPEDIENTE_ARCHIVADO": "Expediente archivado",
+    "CHECKLIST_FISICO_REGISTRADO": "Checklist físico registrado",
+    "DISPOSICION_DOCX_GENERADA": "Disposición exportada a Word",
 }
 
 
@@ -365,7 +391,14 @@ class TimelineExpedienteService:
 
         self._agregar_finalizacion(eventos, fuentes)
         self._agregar_historial_persistido(eventos, fuentes)
+        numeros_op = {
+            self._documento_id(doc.secuencia): getattr(doc, "numero_op", None)
+            for doc in fuentes.documentos if doc.tipo.upper() == "OP"
+        }
         for evento in eventos:
+            evento.metadatos.setdefault("origen_historial", "RECONSTRUIDO")
+            if evento.documento_op_id in numeros_op:
+                evento.metadatos["numero_op"] = numeros_op[evento.documento_op_id]
             if evento.metadatos.get("precision_fecha") == "DIA":
                 continue
             if evento.fecha_hora.tzinfo is None:
@@ -378,43 +411,65 @@ class TimelineExpedienteService:
         fuentes: FuentesTimelineExpediente,
     ) -> None:
         emparejados: set[int] = set()
+        reconstruidos = tuple(eventos)
+        documentos_op = {
+            self._documento_id(doc.secuencia)
+            for doc in fuentes.documentos if doc.tipo.upper() == "OP"
+        }
         for registro in fuentes.historial:
             tipo = ACCION_A_TIPO_TIMELINE.get(
                 registro.accion, "ACTUACION_ADMINISTRATIVA"
             )
-            candidatos = [
-                (indice, evento)
-                for indice, evento in enumerate(eventos)
-                if indice not in emparejados and evento.tipo == tipo
-            ]
-            if registro.entidad_id:
-                por_entidad = [
-                    pareja for pareja in candidatos
-                    if pareja[1].entidad_origen_id == registro.entidad_id
-                ]
-                if por_entidad:
-                    candidatos = por_entidad
-            evento_existente = min(
-                candidatos,
-                key=lambda pareja: abs(
-                    (pareja[1].fecha_hora - registro.registrado_en).total_seconds()
-                ),
-                default=None,
+            secuencia = getattr(registro, "documento_op_secuencia", None)
+            documento = registro.documento_op_id or (
+                self._documento_id(secuencia) if secuencia is not None else None
             )
-            if evento_existente is not None and abs(
-                (evento_existente[1].fecha_hora - registro.registrado_en).total_seconds()
-            ) <= 300 or (
-                evento_existente is not None
-                and tipo in {"EXPEDIENTE_ARCHIVADO", "EXPEDIENTE_CERRADO", "EXPEDIENTE_DESISTIDO"}
-                and evento_existente[1].fecha_hora.date() == registro.registrado_en.date()
-            ):
-                emparejados.add(evento_existente[0])
-                evento_existente = evento_existente[1]
-            else:
-                evento_existente = None
+            origen = registro.entidad_tipo
+            if origen == "VALIDACION":
+                origen = "VALIDACION_ADMINISTRATIVA"
+            entidad = registro.entidad_id
+            if entidad in (None, "None") and origen == "DOCUMENTO":
+                entidad = documento
+            candidatos = []
+            for indice, evento in enumerate(reconstruidos):
+                if indice in emparejados or evento.tipo != tipo or tipo == "ACTUACION_ADMINISTRATIVA":
+                    continue
+                if origen is not None and evento.entidad_origen != origen:
+                    continue
+                if documento is not None and (evento.documento_op_id or evento.entidad_origen_id) != documento:
+                    continue
+                distancia = self._distancia_temporal_segundos(evento.fecha_hora, registro.registrado_en)
+                if entidad in (None, "None"):
+                    # Los IDs autogenerados faltaban en algunos eventos históricos.
+                    if tipo not in {"VALIDACION_ADMINISTRATIVA", "CHECKLIST_FISICO_REGISTRADO"} or distancia > 1:
+                        continue
+                elif entidad != evento.entidad_origen_id:
+                    continue
+                if tipo in {"EXPEDIENTE_CERRADO", "EXPEDIENTE_DESISTIDO"} and distancia > 1:
+                    continue
+                if tipo == "EXPEDIENTE_ARCHIVADO" and not self._misma_fecha_administrativa(
+                    evento.fecha_hora, registro.registrado_en
+                ):
+                    continue
+                candidatos.append((indice, evento))
+            evento_existente = None
+            if len(candidatos) == 1:
+                indice, evento_existente = candidatos[0]
+                emparejados.add(indice)
+            registro_utc = self._a_utc(registro.registrado_en, timezone.utc)
             if evento_existente is not None:
-                if evento_existente.usuario in (None, "sistema", "Secretario Técnico") and registro.usuario:
+                if registro.usuario_id or not evento_existente.usuario:
                     evento_existente.usuario = registro.usuario
+                evento_existente.metadatos.update({
+                    "accion": registro.accion,
+                    "historial_id": registro.id,
+                    "usuario_id": registro.usuario_id,
+                    "registrado_en": registro_utc.isoformat(),
+                    "origen_historial": "FUSIONADO",
+                })
+                if tipo == "EXPEDIENTE_ARCHIVADO":
+                    evento_existente.fecha_hora = registro_utc
+                    evento_existente.metadatos.pop("precision_fecha", None)
                 if registro.detalle and not evento_existente.descripcion:
                     evento_existente.descripcion = registro.detalle
                 if registro.fecha_administrativa is not None:
@@ -422,30 +477,99 @@ class TimelineExpedienteService:
                         registro.fecha_administrativa.isoformat()
                     )
                 continue
+            titulo = (
+                "Expediente reabierto"
+                if registro.accion == "EXPEDIENTE_REABIERTO"
+                else registro.accion.replace("_", " ").title()
+            )
+            titulo = TITULOS_HISTORIAL.get(registro.accion, titulo)
+            descripcion = registro.detalle or registro.motivo
+            if descripcion:
+                descripcion = descripcion.replace("Borrador de Disposición Nº None", "Borrador de disposición sin numerar")
+                # Compatibilidad de presentación de los eventos previos a la FK documental.
+                referencia = re.match(r"Documento(?: OP)?:? (DOC-\d+)\b", descripcion)
+                if documento is None and referencia and referencia[1] in documentos_op:
+                    documento = referencia[1]
+                if referencia and documento == referencia[1]:
+                    descripcion = descripcion[referencia.end():].strip(" |") or None
+            metadatos = {
+                "accion": registro.accion,
+                "usuario_id": registro.usuario_id,
+                "motivo": registro.motivo,
+                "historial_id": registro.id,
+                "registrado_en": registro_utc.isoformat(),
+                "origen_historial": "PERSISTIDO",
+                "fecha_administrativa": (
+                    registro.fecha_administrativa.isoformat()
+                    if registro.fecha_administrativa else None
+                ),
+            }
+            if registro.accion == "EXPEDIENTE_REABIERTO" and registro.detalle:
+                try:
+                    detalle_reapertura = json.loads(registro.detalle)
+                    cierre = detalle_reapertura.get("cierre_anterior", {})
+                    descripcion = (
+                        f"Motivo: {registro.motivo}. Cierre anterior: "
+                        f"{cierre.get('fecha', 'fecha no disponible')} por "
+                        f"{cierre.get('usuario', 'usuario no disponible')}. "
+                        f"Estado de retorno: {detalle_reapertura.get('estado_retorno', 'no disponible')}."
+                    )
+                    metadatos.update({
+                        "cierre_anterior_evento_id": cierre.get("evento_historial_id"),
+                        "cierre_anterior_fecha": cierre.get("fecha"),
+                        "cierre_anterior_usuario": cierre.get("usuario"),
+                        "estado_retorno": detalle_reapertura.get("estado_retorno"),
+                    })
+                except (TypeError, ValueError):
+                    pass
             evento = EventoTimelineExpedienteRead(
-                tipo="ACTUACION_ADMINISTRATIVA",
+                tipo=tipo,
                 fecha_hora=(
                     registro.registrado_en.replace(tzinfo=timezone.utc)
                     if registro.registrado_en.tzinfo is None
                     else registro.registrado_en
                 ),
-                titulo=registro.accion.replace("_", " ").title(),
-                descripcion=registro.detalle or registro.motivo,
+                titulo=titulo,
+                descripcion=descripcion,
                 usuario=registro.usuario,
                 entidad_origen=registro.entidad_tipo or "HISTORIAL",
-                entidad_origen_id=registro.entidad_id or registro.id,
-                documento_op_id=registro.documento_op_id,
-                metadatos={
-                    "accion": registro.accion,
-                    "usuario_id": registro.usuario_id,
-                    "motivo": registro.motivo,
-                    "fecha_administrativa": (
-                        registro.fecha_administrativa.isoformat()
-                        if registro.fecha_administrativa else None
-                    ),
-                },
+                entidad_origen_id=entidad if entidad not in (None, "None") else registro.id,
+                documento_op_id=documento if documento in documentos_op else registro.documento_op_id,
+                metadatos=metadatos,
             )
             eventos.append(evento)
+
+    @staticmethod
+    def _a_utc(fecha_hora: datetime, zona_horaria_ingenua: tzinfo) -> datetime:
+        if fecha_hora.tzinfo is None:
+            fecha_hora = fecha_hora.replace(tzinfo=zona_horaria_ingenua)
+        return fecha_hora.astimezone(timezone.utc)
+
+    @classmethod
+    def _distancia_temporal_segundos(
+        cls,
+        fecha_evento: datetime,
+        fecha_historial: datetime,
+    ) -> float:
+        # Los eventos de dominio con hora ingenua se interpretan en Argentina;
+        # registrado_en se persiste como UTC ingenuo en HistorialService.
+        evento_utc = cls._a_utc(fecha_evento, ZONA_ARGENTINA)
+        historial_utc = cls._a_utc(fecha_historial, timezone.utc)
+        return abs((evento_utc - historial_utc).total_seconds())
+
+    @classmethod
+    def _misma_fecha_administrativa(
+        cls,
+        fecha_evento: datetime,
+        fecha_historial: datetime,
+    ) -> bool:
+        evento_local = cls._a_utc(fecha_evento, ZONA_ARGENTINA).astimezone(
+            ZONA_ARGENTINA
+        )
+        historial_local = cls._a_utc(fecha_historial, timezone.utc).astimezone(
+            ZONA_ARGENTINA
+        )
+        return evento_local.date() == historial_local.date()
 
     def _agregar_finalizacion(
         self,

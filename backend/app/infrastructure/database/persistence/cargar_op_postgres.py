@@ -64,6 +64,17 @@ class PostgresCargarOPPersistence:
                 if contratacion is None:
                     raise ValueError("La contratación seleccionada no está vigente en este expediente.")
 
+                vigente = obtener_modelo_vigente(
+                    session,
+                    expediente_id,
+                    bloquear=True,
+                )
+                if vigente is None:
+                    raise ValueError(
+                        "Debe completar la validación administrativa vigente "
+                        "antes de incorporar una Orden de Pago."
+                    )
+
                 documento = a_modelo(
                     expediente_id,
                     data,
@@ -71,25 +82,15 @@ class PostgresCargarOPPersistence:
                 )
                 session.add(documento)
 
-                vigente = obtener_modelo_vigente(
-                    session,
-                    expediente_id,
-                    bloquear=True,
+                invalidar_modelo(
+                    vigente,
+                    fecha=fecha_carga,
+                    motivo=MOTIVO_CARGA_OP,
+                    usuario=USUARIO_CAMBIO_MATERIAL,
                 )
-                if vigente is None:
-                    expediente.estado = (
-                        EstadoExpediente.DOCUMENTACION_EN_CARGA.value
-                    )
-                else:
-                    invalidar_modelo(
-                        vigente,
-                        fecha=fecha_carga,
-                        motivo=MOTIVO_CARGA_OP,
-                        usuario=USUARIO_CAMBIO_MATERIAL,
-                    )
-                    expediente.estado = (
-                        EstadoExpediente.PENDIENTE_REVALIDACION.value
-                    )
+                expediente.estado = (
+                    EstadoExpediente.PENDIENTE_REVALIDACION.value
+                )
 
                 session.flush()
                 resultado = a_schema(documento)

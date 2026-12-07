@@ -1,14 +1,20 @@
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
+from uuid import uuid4
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.disposicion_model import DisposicionModel
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.contratacion_model import ContratacionModel
+from app.infrastructure.database.models.historial_expediente_model import HistorialExpedienteModel
+from app.infrastructure.database.models.usuario_model import UsuarioModel
+from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.infrastructure.database.persistence.finalizacion_expediente_postgres import (
     PostgresFinalizacionExpedientePersistence,
 )
@@ -20,7 +26,12 @@ from app.repositories.finalizacion_expediente_persistence import (
 from app.schemas.finalizacion_expediente import (
     CierreExpedienteCreate,
     DesistimientoExpedienteCreate,
+    ReaperturaExpedienteCreate,
 )
+from app.core.actor_context import (
+    establecer_actor, finalizar_contexto_actor, iniciar_contexto_actor,
+)
+from app.domain.roles import RolUsuario
 from app.services.finalizacion_expediente import (
     FechaFinalizacionFuturaError,
     FinalizacionExpedienteService,
@@ -68,7 +79,34 @@ class FinalizacionExpedienteTest(unittest.TestCase):
             session.commit()
         return modelo
 
-    def _op(self, expediente_id="EXP-1", secuencia=1):
+    def _contratacion(self, expediente_id="EXP-1", importe=Decimal("100")):
+        proveedor_id = str(uuid4())
+        contrato_id = str(uuid4())
+        with self.factory() as session:
+            session.add(ProveedorModel(
+                id_proveedor=proveedor_id,
+                cuit="30712345678",
+                razon_social=f"Proveedor {proveedor_id}",
+                activo=True,
+            ))
+            session.add(ContratacionModel(
+                id=contrato_id,
+                expediente_id=expediente_id,
+                proveedor_id=proveedor_id,
+                proveedor_cuit="30712345678",
+                objeto="Obra de prueba",
+                importe_original=importe,
+                importe_vigente=importe,
+                fecha=date(2026, 8, 1),
+                estado="VIGENTE",
+                usuario_responsable="usuario-prueba",
+                creada_en=datetime(2026, 8, 1, 10),
+            ))
+            session.commit()
+        return contrato_id
+
+    def _op(self, expediente_id="EXP-1", secuencia=1, contratacion_id=None, importe=Decimal("100")):
+        contratacion_id = contratacion_id or self._contratacion(expediente_id, importe)
         with self.factory() as session:
             session.add(DocumentoModel(
                 secuencia=secuencia,
@@ -79,6 +117,9 @@ class FinalizacionExpedienteTest(unittest.TestCase):
                 fecha_carga=datetime(2026, 8, 10),
                 numero_op=f"OP-{secuencia}",
                 estado_op="VIGENTE",
+                contratacion_id=contratacion_id,
+                importe_bruto_op=importe,
+                cuit_op="30712345678",
             ))
             session.commit()
 
@@ -145,8 +186,9 @@ class FinalizacionExpedienteTest(unittest.TestCase):
 
     def test_varias_op_formalizadas_habilitan(self):
         self._expediente()
+        contratacion_id = self._contratacion(importe=Decimal("200"))
         for numero in (1, 2):
-            self._op(secuencia=numero); self._disposicion(secuencia=numero)
+            self._op(secuencia=numero, contratacion_id=contratacion_id); self._disposicion(secuencia=numero)
         resultado = self.service.habilitacion_cierre("EXP-1")
         self.assertEqual((2, 2, 2), (
             resultado.cantidad_op,
@@ -269,6 +311,54 @@ class FinalizacionExpedienteTest(unittest.TestCase):
         )
         with self.assertRaises(ExpedienteTerminalError):
             PostgresSeleccionProveedorRepository(self.factory).guardar(seleccion)
+
+
+    def test_reapertura_requiere_rol_autorizado_y_registra_rectificacion(self):
+        expediente = self._expediente(estado="VALIDADO")
+        operador_id, admin_id = str(uuid4()), str(uuid4())
+        with self.factory() as session:
+            model = session.query(ExpedienteModel).filter_by(id=expediente.id).one()
+            model.estado = "CERRADO"
+            model.fecha_cierre = date(2026, 8, 18)
+            model.usuario_registro_cierre = "Cierre anterior"
+            model.registrado_cierre_en = datetime(2026, 8, 18, 10)
+            for user_id, name in ((operador_id, "Operador"), (admin_id, "Administrador")):
+                session.add(UsuarioModel(
+                    id=user_id, nombre=name, email=f"{user_id}@example.invalid",
+                    rol="OPERADOR" if name == "Operador" else "ADMINISTRADOR",
+                    password_hash="fixture-hash", activo=True,
+                    creado_en=self.ahora, actualizado_en=self.ahora,
+                ))
+            session.commit()
+
+        data = ReaperturaExpedienteCreate(
+            motivo="Corrección ficticia de prueba",
+            confirmacion_reapertura=True,
+        )
+        token = iniciar_contexto_actor()
+        try:
+            establecer_actor(SimpleNamespace(
+                id=operador_id, nombre="Operador", rol=RolUsuario.OPERADOR
+            ))
+            with self.assertRaises(FinalizacionExpedienteError):
+                self.service.reabrir("EXP-1", data)
+            establecer_actor(SimpleNamespace(
+                id=admin_id, nombre="Administrador", rol=RolUsuario.ADMINISTRADOR
+            ))
+            reopened = self.service.reabrir("EXP-1", data)
+        finally:
+            finalizar_contexto_actor(token)
+
+        self.assertEqual(reopened.estado.value, "PENDIENTE_VALIDACION")
+        self.assertIsNone(reopened.fecha_cierre)
+        with self.factory() as session:
+            events = list(session.scalars(select(HistorialExpedienteModel).where(
+                HistorialExpedienteModel.expediente_id == "EXP-1"
+            )))
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].accion, "EXPEDIENTE_REABIERTO")
+        self.assertEqual(events[0].usuario_id, admin_id)
+        self.assertEqual(events[0].motivo, "Corrección ficticia de prueba")
 
 
 if __name__ == "__main__":

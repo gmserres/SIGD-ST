@@ -1,15 +1,33 @@
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from unicodedata import category
 
 from app.domain.estados import EstadoExpediente
 from app.schemas.contratacion import ContratacionCreate
 
 
-class ExpedienteCreate(BaseModel):
-    numero_interno: str = Field(..., examples=["033-188/2025"])
+class NumerosExpediente(BaseModel):
+    numero_interno: str = Field(default="", examples=["033-188/2025"])
     numero_gdeba: Optional[str] = Field(default=None)
+
+    @field_validator("numero_interno", "numero_gdeba", mode="before")
+    @classmethod
+    def normalizar_numero(cls, value, info):
+        if value is None:
+            value = ""
+        if not isinstance(value, str) or any(
+            category(char).startswith("C") and char not in "\t\r\n" for char in value
+        ):
+            raise ValueError("Ingrese un número de expediente válido.")
+        numero = " ".join(value.split())
+        if len(numero) > 255 or (numero and not any(char.isalnum() for char in numero)):
+            raise ValueError("Ingrese un número de expediente válido de hasta 255 caracteres.")
+        return numero or ("" if info.field_name == "numero_interno" else None)
+
+
+class ExpedienteCreate(NumerosExpediente):
     solicitud_intervencion_id: str | None = None
     decision_administrativa_id: str | None = None
     configuracion_uc_id: str | None = None

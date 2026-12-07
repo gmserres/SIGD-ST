@@ -8,7 +8,9 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 
 from app.api.expedientes import (
+    _aplicar_bloqueos_deterministicos,
     _analizar_documento_op_o_error,
+    analizar_op,
     analizar_documento_op,
     obtener_analisis_documento_op,
 )
@@ -80,6 +82,43 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
         self.assertEqual(analisis.documento_op_id, self.op_b.id)
         self.assertEqual(analisis.orden_pago, "OP B")
         self.assertEqual(analisis.cuit, "30-00000000-2")
+
+    def test_bloqueos_deterministicos_sustituyen_recomendaciones_favorables(self) -> None:
+        analisis = AnalisisOPRead(
+            expediente_id="EXP-1", documento_op_id="DOC-1",
+            modo="ALFA_PDF_TEXTO", op_detectada=True,
+            proveedor="Proveedor", cuit="30-00000000-1", fondo="FC",
+            orden_pago="OP 990004/2026", liquidacion=None, fecha_op=None,
+            importe_bruto=Decimal("900000.00"), importe_neto=Decimal("805500.00"),
+            valor_uc=None, norma_uc=None, cantidad_uc=None,
+            procedimiento=None, articulo=None, inciso=None, encuadre_legal=None,
+            documentos_comerciales=[], retenciones=[],
+            validaciones=[
+                "Prioridad de revisión: BAJA.",
+                "Riesgo administrativo: BAJO.",
+                "Acción sugerida: Continuar trámite.",
+                "Recomendación IA: El expediente puede avanzar.",
+                "Texto extraído correctamente.",
+            ], advertencias=[], faltantes=[],
+        )
+
+        resultado = _aplicar_bloqueos_deterministicos(
+            analisis,
+            ["El CUIT no coincide con el proveedor contratado."],
+            [],
+        )
+
+        self.assertEqual(resultado.bloqueos_deterministicos, [
+            "El CUIT no coincide con el proveedor contratado."
+        ])
+        self.assertIn("Texto extraído correctamente.", resultado.validaciones)
+        self.assertIn("Prioridad de revisión: ALTA.", resultado.validaciones)
+        self.assertTrue(any("no continuar" in texto for texto in resultado.validaciones))
+        self.assertFalse(any(
+            "continuar trámite" in texto.casefold()
+            or "puede avanzar" in texto.casefold()
+            for texto in resultado.validaciones
+        ))
 
     def test_documento_inexistente(self) -> None:
         with patch(
@@ -234,6 +273,7 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             "OP_ANALIZADA_IA",
             usuario="sistema",
             detalle="Documento DOC-000001 | Modo ALFA_PDF_TEXTO",
+            documento_op_id="DOC-000001",
         )
 
     def test_get_direccionado_no_registra_historial(self) -> None:
@@ -253,6 +293,30 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
         self.assertIs(resultado, esperado)
         reconstruir.assert_called_once_with("EXP-1", "DOC-000001")
         registrar.assert_not_called()
+
+    def test_analisis_legacy_fc_persiste_mediante_ruta_direccionada(self) -> None:
+        expediente = SimpleNamespace(tipo_tramite="FONDO_COMPENSADOR")
+        documento = SimpleNamespace(
+            id="DOC-000001", tipo="OP", estado_op="PENDIENTE_IDENTIFICACION"
+        )
+        esperado = SimpleNamespace(documento_op_id="DOC-000001")
+        actor = SimpleNamespace(nombre="Secretaría Técnica")
+        with patch(
+            "app.api.expedientes.obtener_expediente", return_value=expediente
+        ), patch(
+            "app.api.expedientes.documento_service.listar_por_expediente",
+            return_value=[documento],
+        ), patch(
+            "app.api.expedientes.analizar_documento_op",
+            return_value=esperado,
+        ) as analizar_direccionado, patch(
+            "app.api.expedientes._analizar_op_o_conflicto"
+        ) as analizar_legacy:
+            resultado = analizar_op("EXP-1", actor)
+
+        self.assertIs(resultado, esperado)
+        analizar_direccionado.assert_called_once_with("EXP-1", "DOC-000001", actor)
+        analizar_legacy.assert_not_called()
 
     def test_api_traduce_documento_inexistente_a_404(self) -> None:
         self._comprobar_http(

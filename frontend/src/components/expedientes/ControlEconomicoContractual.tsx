@@ -13,6 +13,7 @@ import {
 import type { Contratacion, ContratacionInput, EconomiaExpediente, ModificacionContractual } from '../../api/contrataciones';
 import { ContratacionesAltaTable } from './ContratacionesAltaTable';
 import { formatearFechaHoraArgentina } from '../../utils/fechas';
+import { formatearCentavosARS, formatearMonedaARS, importeACentavos } from '../../utils/moneda.mjs';
 
 type Props = {
   expedienteId: string;
@@ -20,7 +21,7 @@ type Props = {
   onEconomiaChange?: (economia: EconomiaExpediente, contrataciones: Contratacion[]) => void;
 };
 
-const dinero = (value: string | number | null | undefined) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(value ?? 0));
+const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
 const puedeEditarEstado = (estado: string) => !['CERRADO', 'ARCHIVADO', 'DESISTIDO'].includes(estado);
 const terminales = new Set(['CERRADO', 'ARCHIVADO', 'DESISTIDO']);
 const fechaHoy = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -110,6 +111,14 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
   const porcentaje = Number(economia?.importe_contratado)
     ? Number(economia?.importe_op_validas) * 100 / Number(economia?.importe_contratado)
     : 0;
+  const saldoNuevoCentavos = edicionId
+    ? (() => {
+      const contrato = contratos.find((item) => item.id === edicionId);
+      const nuevo = importeACentavos(importeNuevo || '0');
+      const acumulado = importeACentavos(contrato?.importe_op_validas);
+      return nuevo === null || acumulado === null ? null : nuevo - acumulado;
+    })()
+    : null;
 
   return <section className="card economic-contractual-card" aria-labelledby="control-economico-heading">
     <div className="card-title"><div><span className="eyebrow">Fondo Compensador</span><h3 id="control-economico-heading">Control económico y contractual</h3></div>
@@ -145,7 +154,7 @@ export function ControlEconomicoContractual({ expedienteId, estadoExpediente, on
                 </div></td>
               </tr>
               {edicionId === contrato.id && <tr key={`${contrato.id}-edit`}><td colSpan={10}><div className="contract-inline-editor">
-                <div className="contract-edit-metrics"><span>Importe original: <strong>{dinero(contrato.importe_original)}</strong></span><span>Importe vigente: <strong>{dinero(contrato.importe_vigente)}</strong></span><span>OP válidas acumuladas: <strong>{dinero(contrato.importe_op_validas)}</strong></span><span>Nuevo saldo: <strong>{dinero(Number(importeNuevo || 0) - Number(contrato.importe_op_validas))}</strong></span></div>
+                <div className="contract-edit-metrics"><span>Importe original: <strong>{dinero(contrato.importe_original)}</strong></span><span>Importe vigente: <strong>{dinero(contrato.importe_vigente)}</strong></span><span>OP válidas acumuladas: <strong>{dinero(contrato.importe_op_validas)}</strong></span><span>Nuevo saldo: <strong>{saldoNuevoCentavos === null ? '—' : formatearCentavosARS(saldoNuevoCentavos)}</strong></span></div>
                 <label>Nuevo importe contratado<input type="number" min={Number(contrato.importe_op_validas)} step="0.01" value={importeNuevo} onChange={(event) => setImporteNuevo(event.target.value)} /></label>
                 <label>Motivo obligatorio<textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} maxLength={4000} /></label>
                 <div className="actions"><button className="secondary" type="button" onClick={() => setEdicionId(null)}>Cancelar</button><button className="primary" type="button" disabled={procesando} onClick={() => void guardarModificacion(contrato.id)}>{procesando ? 'Guardando…' : 'Guardar modificación'}</button></div>

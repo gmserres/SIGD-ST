@@ -55,6 +55,7 @@ class DisposicionDocxService:
         historial_service.registrar(
             expediente_id,
             "DISPOSICION_DOCX_GENERADA",
+            documento_op_id=documento_op_id,
             detalle=(
                 f"Documento OP: {documento_op_id} | "
                 f"Archivo generado: {salida.name}"

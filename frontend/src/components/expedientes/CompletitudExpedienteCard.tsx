@@ -6,12 +6,14 @@ import {
   consultarHabilitacionDesistimiento,
   consultarEconomiaCierre,
   desistirExpediente,
+  reabrirExpediente,
 } from '../../api/finalizacionExpediente';
 import type {
   HabilitacionCierre,
   HabilitacionDesistimiento,
 } from '../../api/finalizacionExpediente';
 import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
+import { formatearMonedaARS, importeACentavos } from '../../utils/moneda.mjs';
 
 type Props<T> = {
   expediente: T & {
@@ -31,6 +33,7 @@ type Props<T> = {
   pendientesAdministrativos?: string[];
   opsPendientesControl?: string[];
   regularizacionContractualPendiente?: boolean;
+  puedeReabrir?: boolean;
 };
 
 const hoy = () => {
@@ -42,26 +45,35 @@ const hoy = () => {
 const mensajeError = (error: unknown) => error instanceof Error
   ? error.message : 'No fue posible completar la operación.';
 
-export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false }: Props<T>) {
+export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false, puedeReabrir = false }: Props<T>) {
   const [cierre, setCierre] = useState<HabilitacionCierre | null>(null);
   const [desistimiento, setDesistimiento] = useState<HabilitacionDesistimiento | null>(null);
   const [economia, setEconomia] = useState<Awaited<ReturnType<typeof consultarEconomiaCierre>> | null>(null);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
-  const [modo, setModo] = useState<'cierre' | 'desistimiento' | 'archivo' | null>(null);
+  const [mensajeExito, setMensajeExito] = useState('');
+  const [modo, setModo] = useState<'cierre' | 'desistimiento' | 'archivo' | 'reapertura' | null>(null);
   const [fecha, setFecha] = useState(hoy());
   const [motivo, setMotivo] = useState('');
   const [confirmado, setConfirmado] = useState(false);
+  const [confirmadoReapertura, setConfirmadoReapertura] = useState(false);
+  const [motivoReapertura, setMotivoReapertura] = useState('');
 
   const cargar = useCallback(async () => {
-    if (['CERRADO', 'DESISTIDO', 'ARCHIVADO'].includes(expediente.estado)) {
+    if (['DESISTIDO', 'ARCHIVADO'].includes(expediente.estado)) {
       setCargando(false);
       return;
     }
     setCargando(true);
     setError('');
     try {
+      if (expediente.estado === 'CERRADO') {
+        setCierre(await consultarHabilitacionCierre(expediente.id));
+        setEconomia(null);
+        setDesistimiento(null);
+        return;
+      }
       const [estadoCierre, estadoEconomico] = await Promise.all([
         consultarHabilitacionCierre(expediente.id), consultarEconomiaCierre(expediente.id),
       ]);
@@ -84,6 +96,7 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
   async function confirmar() {
     setProcesando(true);
     setError('');
+    setMensajeExito('');
     try {
       if (modo === 'cierre') {
         onFinalizado(await cerrarExpediente<T>(expediente.id, fecha));
@@ -91,6 +104,9 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
         onFinalizado(await desistirExpediente<T>(expediente.id, fecha, motivo.trim()));
       } else if (modo === 'archivo') {
         onFinalizado(await archivarExpediente<T>(expediente.id, fecha));
+      } else if (modo === 'reapertura') {
+        onFinalizado(await reabrirExpediente<T>(expediente.id, motivoReapertura.trim()));
+        setMensajeExito('Expediente reabierto. El cierre anterior y las actuaciones históricas se conservaron.');
       }
       setModo(null);
     } catch (err) {
@@ -127,8 +143,28 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
         const valor = cerrado ? expediente.registrado_cierre_en : expediente.registrado_desistimiento_en;
         return formatearFechaHoraArgentina(valor);
       })()}</strong></p>
-      {error && <div className="notice error">{error}</div>}
-      {modo !== 'archivo' && <button className="primary" type="button" onClick={() => setModo('archivo')}>Archivar expediente</button>}
+      {error && <div className="notice error" role="alert">{error}</div>}
+      {mensajeExito && <div className="notice success" role="status">{mensajeExito}</div>}
+      {cerrado && cierre && !cierre.cierre_regular && <div className="notice error" role="alert">
+        <strong>Cierre irregular: archivo bloqueado.</strong>
+        <p>{cierre.mensaje}</p>
+        {cierre.contrataciones_pendientes.map((contrato) => <p key={contrato.contratacion_id}>
+          Contratación parcialmente ejecutada: {formatearMonedaARS(contrato.importe_op_validas)} de {formatearMonedaARS(contrato.importe_vigente)}; saldo {formatearMonedaARS(contrato.saldo_pendiente)}.
+        </p>)}
+      </div>}
+      {cerrado && puedeReabrir && modo !== 'reapertura' && <button className="secondary" type="button" disabled={procesando} onClick={() => { setError(''); setModo('reapertura'); }}>
+        Reabrir por corrección
+      </button>}
+      {cerrado && modo === 'reapertura' && <div className="completitud-confirmacion" role="group" aria-label="Confirmar reapertura excepcional">
+        <p>La reapertura conservará el cierre anterior y todas las actuaciones. El estado de retorno dependerá de la validación administrativa vigente. Esta acción quedará registrada en el historial.</p>
+        <label>Motivo obligatorio<textarea value={motivoReapertura} onChange={(event) => setMotivoReapertura(event.target.value)} maxLength={2000} required disabled={procesando} /></label>
+        <label className="checkbox-row"><input type="checkbox" checked={confirmadoReapertura} onChange={(event) => setConfirmadoReapertura(event.target.checked)} disabled={procesando} /><span>Confirmo expresamente la reapertura excepcional de este expediente.</span></label>
+        <div className="actions">
+          <button className="secondary" type="button" disabled={procesando} onClick={() => { setModo(null); setConfirmadoReapertura(false); setMotivoReapertura(''); }}>Cancelar</button>
+          <button className="primary" type="button" disabled={procesando || !confirmadoReapertura || !motivoReapertura.trim()} onClick={() => void confirmar()}>{procesando ? 'Reabriendo...' : 'Confirmar reapertura'}</button>
+        </div>
+      </div>}
+      {modo !== 'archivo' && (!cerrado || cierre?.cierre_regular) && <button className="primary" type="button" onClick={() => setModo('archivo')}>Archivar expediente</button>}
       {modo === 'archivo' && <div className="completitud-confirmacion">
         <p>Confirme que este Expediente fue incorporado al archivo. Esta acción no modifica ni elimina las actuaciones registradas y no puede deshacerse desde el circuito ordinario.</p>
         <label>Fecha de archivo<input type="date" min={(cerrado ? expediente.fecha_cierre : expediente.fecha_desistimiento) || undefined} max={hoy()} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
@@ -143,14 +179,21 @@ export function CompletitudExpedienteCard<T>({ expediente, onFinalizado, pendien
     {error && <div className="notice error">{error}</div>}
     {!cargando && cierre && cierre.cantidad_op > 0 && <>
       <div className="closure-economic-summary">
-        <span>Total contratado vigente <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_contratado))}</strong></span>
-        <span>OP válidas incorporadas <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_op_validas))}</strong></span>
-        <span>OP formalizadas <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.importe_op_formalizadas))}</strong></span>
-        <span>Saldo contractual <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.saldo_pendiente))}</strong></span>
+        <span>Total contratado vigente <strong>{formatearMonedaARS(cierre.importe_contratado)}</strong></span>
+        <span>OP válidas incorporadas <strong>{formatearMonedaARS(cierre.importe_op_validas)}</strong></span>
+        <span>OP formalizadas <strong>{formatearMonedaARS(cierre.importe_op_formalizadas)}</strong></span>
+        <span>Saldo contractual <strong>{formatearMonedaARS(cierre.saldo_pendiente)}</strong></span>
       </div>
       {(regularizacionContractualPendiente || (economia && !economia.tiene_contrataciones_registradas)) && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> El cierre requiere contratos registrados; no se infiere el monto desde las OP.</div>}
       <div className="completitud-metricas"><span><strong>{cierre.cantidad_op}</strong> Órdenes de Pago</span><span><strong>{cierre.disposiciones_emitidas}</strong> Disposiciones emitidas</span><span><strong>{cierre.disposiciones_formalizadas}</strong> Formalizadas</span></div>
-      {Number(cierre.saldo_pendiente) > 0 && <p className="muted">Saldo contractual pendiente: <strong>{new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(Number(cierre.saldo_pendiente))}</strong></p>}
+      {(importeACentavos(cierre.saldo_pendiente) ?? 0n) > 0n && <p className="muted">Saldo contractual pendiente: <strong>{formatearMonedaARS(cierre.saldo_pendiente)}</strong></p>}
+      {cierre.contrataciones_pendientes.length > 0 && <div className="notice warning" aria-live="polite">
+        <strong>Contrataciones parcialmente ejecutadas</strong>
+        <ul>{cierre.contrataciones_pendientes.map((contrato) => <li key={contrato.contratacion_id}>
+          {formatearMonedaARS(contrato.importe_op_validas)} de {formatearMonedaARS(contrato.importe_vigente)}
+          {' '}({Number(contrato.porcentaje_ejecucion).toLocaleString('es-AR', { maximumFractionDigits: 2 })} %); saldo pendiente {formatearMonedaARS(contrato.saldo_pendiente)}.
+        </li>)}</ul>
+      </div>}
       {opsPendientesControl.length > 0 && <div><strong>OP pendientes de control económico</strong><ul>{opsPendientesControl.map((op) => <li key={op}>{op}: analizar, asociar contratación y validar CUIT e importe bruto.</li>)}</ul></div>}
       {cierre.op_pendientes.length > 0 && <div><strong>Actuaciones pendientes</strong><ul>{cierre.op_pendientes.map((op) => <li key={op.documento_op_id}>{op.nombre_archivo}: {op.causa === 'OP_SIN_IDENTIFICAR' ? 'regularizar el número de OP' : op.causa === 'SIN_DISPOSICION' ? 'emitir Disposición' : 'formalizar Disposición'}</li>)}</ul></div>}
       {pendientesAdministrativos.length > 0 && <div><strong>Otros requisitos administrativos pendientes</strong><ul>{pendientesAdministrativos.map((item) => <li key={item}>{item}</li>)}</ul></div>}

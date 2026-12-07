@@ -54,6 +54,13 @@ def _event_data(model, inserted: bool, changes: dict[str, tuple[object, object]]
         if "fecha_firma" in changed:
             return ("DISPOSICION_FORMALIZADA_LEGACY", "EXPEDIENTE", model.id,
                     None, model.fecha_firma, "Formalización legacy")
+        numeros = [
+            f"{campo}: {changes[campo][0]!r} → {changes[campo][1]!r}"
+            for campo in ("numero_interno", "numero_gdeba") if campo in changes
+        ]
+        if numeros:
+            return ("DATOS_ADMINISTRATIVOS_ACTUALIZADOS", "EXPEDIENTE", model.id,
+                    None, None, "; ".join(numeros))
         if changes:
             return ("EXPEDIENTE_ACTUALIZADO", "EXPEDIENTE", model.id, None,
                     None, f"Expediente {model.numero_interno} actualizado")
@@ -156,6 +163,12 @@ def _antes_de_flush(session: Session, _flush_context, _instances) -> None:
     for model in list(session.new) + list(session.dirty):
         if isinstance(model, HistorialExpedienteModel) or id(model) in processed:
             continue
+        if (
+            isinstance(model, ExpedienteModel)
+            and session.info.get("sigdst_reapertura_explicita") == model.id
+        ):
+            processed.add(id(model))
+            continue
         inserted = model in session.new
         if not inserted and not session.is_modified(model, include_collections=False):
             continue
@@ -185,6 +198,12 @@ def _despues_de_flush(session: Session, _flush_context) -> None:
     usuario = getattr(actor, "nombre", None) or "sistema"
     for source, data in pending:
         accion, entidad_tipo, entidad_id, documento_id, fecha_administrativa, detalle = data
+        if isinstance(source, DocumentoModel):
+            entidad_id = f"DOC-{source.secuencia:06d}"
+            if source.tipo.upper() == "OP":
+                documento_id = entidad_id
+        elif isinstance(source, (ValidacionAdministrativaModel, ChecklistFisicoModel)):
+            entidad_id = str(source.id)
         evento = HistorialRead(
             id=str(uuid4()),
             expediente_id=_expediente_id(source),

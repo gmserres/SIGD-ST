@@ -30,6 +30,7 @@ class AnalisisOPRead(BaseModel):
     fecha_op: Optional[str]
     importe_bruto: Optional[Decimal]
     importe_neto: Optional[Decimal]
+    importe_total_retenciones: Decimal | None = None
     valor_uc: Decimal | None
     norma_uc: str | None
     cantidad_uc: Decimal | None

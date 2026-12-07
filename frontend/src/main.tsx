@@ -33,6 +33,8 @@ import { authenticatedFetch as fetch } from './api/auth';
 import { suscribirRefrescoPorMutacion } from './api/mutationRefresh.mjs';
 import { formatearFechaArgentina, formatearFechaHoraArgentina } from './utils/fechas';
 import { normalizarNumeroOP } from './utils/identidadOP';
+import { formatearCentavosARS, formatearMonedaARS, importeACentavos, sumarImportesCentavos } from './utils/moneda.mjs';
+import { validacionAdministrativaVigente } from './api/validacionAdministrativa.mjs';
 import { AuthGate } from './components/AuthGate';
 import { PanelBusquedaFiltros } from './components/PanelBusquedaFiltros';
 import {
@@ -50,7 +52,10 @@ import type { UsuarioSesion } from './api/auth';
 import { listarContrataciones } from './api/contrataciones';
 import type { Contratacion, ContratacionInput, EconomiaExpediente } from './api/contrataciones';
 import { invalidarOP } from './api/contrataciones';
-import { obtenerDisposicionOP } from './api/disposiciones';
+import {
+  formalizarDisposicion,
+  obtenerDisposicionOP,
+} from './api/disposiciones';
 import './styles.css';
 
 const procedenciasDisponibles = [
@@ -230,11 +235,13 @@ type Validacion = {
 };
 
 type ValidacionAdministrativa = {
+  expediente_id: string;
   resultado: 'VALIDADA' | 'VALIDADA_CON_OBSERVACIONES';
   fecha_invalidacion: string | null;
 };
 
 type DisposicionEmitida = {
+  contratacion_id?: string | null;
   id_disposicion: string;
   expediente_id: string;
   documento_op_id?: string | null;
@@ -281,15 +288,16 @@ type AnalisisOP = {
   orden_pago: string | null;
   liquidacion: string | null;
   fecha_op: string | null;
-  importe_bruto: number | null;
-  importe_neto: number | null;
+  importe_bruto: string | number | null;
+  importe_neto: string | number | null;
+  importe_total_retenciones?: string | number | null;
   valor_uc: number;
   norma_uc: string;
   cantidad_uc: number | null;
   procedimiento: string | null;
   encuadre_legal: string | null;
-  documentos_comerciales: { tipo: string; letra: string; numero: string; fecha: string; importe: number }[];
-  retenciones: { concepto: string; importe: number }[];
+  documentos_comerciales: { tipo: string; letra: string; numero: string; fecha: string; importe: string | number }[];
+  retenciones: { concepto: string; importe: string | number }[];
   validaciones: string[];
   advertencias: string[];
   faltantes: string[];
@@ -298,12 +306,7 @@ type AnalisisOP = {
 };
 
 function moneda(valor: number | string | null | undefined) {
-  if (valor === null || valor === undefined) return '-';
-  const normalizado = typeof valor === 'number'
-    ? valor
-    : Number(String(valor).replace(/\./g, '').replace(',', '.'));
-  if (!Number.isFinite(normalizado)) return '-';
-  return normalizado.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+  return formatearMonedaARS(valor);
 }
 
 function formatearCantidadUC(valor: string | number | null | undefined) {
@@ -374,14 +377,9 @@ function textoMetadata(metadatos: Record<string, string | number | boolean | nul
   return typeof valor === 'string' && valor.trim() ? valor : null;
 }
 
-function identidadAdministrativaOP(
-  documentoOpId: string,
-  metadatos: Record<string, string | number | boolean | null>,
-) {
-  return normalizarNumeroOP(textoMetadata(metadatos, 'numero_op')
-    || textoMetadata(metadatos, 'nombre_archivo')
-    || textoMetadata(metadatos, 'documento_op_nombre')
-    || documentoOpId);
+function identidadAdministrativaOP(metadatos: Record<string, string | number | boolean | null>) {
+  const numero = textoMetadata(metadatos, 'numero_op');
+  return numero ? `OP ${normalizarNumeroOP(numero)}` : 'OP sin número registrado';
 }
 
 function etiquetaFondoInterviniente(fondo: string | null) {
@@ -499,43 +497,44 @@ function diagnosticoIA(analisis: AnalisisOP | null) {
 
 function sumarFacturas(analisis: AnalisisOP | null) {
   if (!analisis) return null;
-  return analisis.documentos_comerciales.reduce((acc, doc) => acc + doc.importe, 0);
+  return sumarImportesCentavos(analisis.documentos_comerciales.map((documento) => documento.importe));
 }
 
 function comparacionDocumental(analisis: AnalisisOP | null) {
-  if (!analisis || !analisis.op_detectada || !analisis.importe_bruto) {
+  const totalOpCentavos = analisis ? importeACentavos(analisis.importe_bruto) : null;
+  if (!analisis || !analisis.op_detectada || totalOpCentavos === null || totalOpCentavos <= 0n) {
     return {
       estado: 'Sin datos',
       color: 'rojo',
-      totalOp: null as number | null,
-      totalFacturas: null as number | null,
-      diferencia: null as number | null,
+      totalOpCentavos: null as bigint | null,
+      totalFacturasCentavos: null as bigint | null,
+      diferenciaCentavos: null as bigint | null,
       mensaje: 'No hay información suficiente para comparar OP y facturas.',
     };
   }
 
-  const totalFacturas = sumarFacturas(analisis);
+  const totalFacturasCentavos = sumarFacturas(analisis);
 
-  if (!totalFacturas) {
+  if (totalFacturasCentavos === null || totalFacturasCentavos === 0n) {
     return {
       estado: 'Pendiente',
       color: 'amarillo',
-      totalOp: analisis.importe_bruto,
-      totalFacturas: null as number | null,
-      diferencia: null as number | null,
+      totalOpCentavos,
+      totalFacturasCentavos: null as bigint | null,
+      diferenciaCentavos: null as bigint | null,
       mensaje: 'No se detectaron facturas liquidadas para comparar.',
     };
   }
 
-  const diferencia = Math.round((totalFacturas - analisis.importe_bruto) * 100) / 100;
+  const diferenciaCentavos = totalFacturasCentavos - totalOpCentavos;
 
-  if (Math.abs(diferencia) <= 1) {
+  if (diferenciaCentavos >= -100n && diferenciaCentavos <= 100n) {
     return {
       estado: 'Consistente',
       color: 'verde',
-      totalOp: analisis.importe_bruto,
-      totalFacturas,
-      diferencia: 0,
+      totalOpCentavos,
+      totalFacturasCentavos,
+      diferenciaCentavos: 0n,
       mensaje: 'La suma de facturas coincide con el monto total de la OP.',
     };
   }
@@ -543,9 +542,9 @@ function comparacionDocumental(analisis: AnalisisOP | null) {
   return {
     estado: 'Inconsistente',
     color: 'rojo',
-    totalOp: analisis.importe_bruto,
-    totalFacturas,
-    diferencia,
+    totalOpCentavos,
+    totalFacturasCentavos,
+    diferenciaCentavos,
     mensaje: 'La suma de facturas no coincide con el monto total de la OP.',
   };
 }
@@ -568,7 +567,7 @@ function confiabilidadIA(analisis: AnalisisOP | null) {
   puntaje = Math.max(0, Math.min(100, puntaje - Math.min(analisis.faltantes.length * 3, 15)));
 
   let prioridad = 'BAJA';
-  if (comp.estado === 'Inconsistente' || puntaje < 45) prioridad = 'ALTA';
+  if (analisis.bloqueos_deterministicos?.length || comp.estado === 'Inconsistente' || puntaje < 45) prioridad = 'ALTA';
   else if (analisis.faltantes.length >= 3 || puntaje < 80) prioridad = 'MEDIA';
 
   return { valor: puntaje, prioridad };
@@ -617,8 +616,12 @@ function App() {
   const [cargandoExpedientes, setCargandoExpedientes] = useState(false);
   const [errorExpedientes, setErrorExpedientes] = useState('');
   const [seleccionado, setSeleccionado] = useState<Expediente | null>(null);
+  const [edicionNumeros, setEdicionNumeros] = useState<{ interno: string; gdeba: string } | null>(null);
+  const [guardandoNumeros, setGuardandoNumeros] = useState(false);
+  const [errorNumeros, setErrorNumeros] = useState('');
   const [usuarioSesion, setUsuarioSesion] = useState<UsuarioSesion | null>(null);
   const [contrataciones, setContrataciones] = useState<Contratacion[]>([]);
+  const [errorCargaDetalle, setErrorCargaDetalle] = useState('');
   const [contratacionesAlta, setContratacionesAlta] = useState<ContratacionInput[]>([]);
   const [contratacionesDecision, setContratacionesDecision] = useState<ContratacionInput[]>([]);
   const [contratacionOPSeleccionada, setContratacionOPSeleccionada] = useState('');
@@ -641,6 +644,11 @@ function App() {
   const [mostrarTextoDisposicionEmitida, setMostrarTextoDisposicionEmitida] = useState(false);
   const [fechaFirma, setFechaFirma] = useState('');
   const [registrandoFirma, setRegistrandoFirma] = useState(false);
+  const firmaEnCurso = useRef(false);
+  const [mensajeFirma, setMensajeFirma] = useState<{
+    texto: string;
+    tipo: 'ok' | 'error';
+  } | null>(null);
   const [fechaArchivo, setFechaArchivo] = useState('');
   const [registrandoArchivo, setRegistrandoArchivo] = useState(false);
   const [checklistFisico, setChecklistFisico] = useState<ChecklistFisico>({ factura: false, remito_conformidad: false, cae: false, arca: false, arba: false, observaciones: '' });
@@ -711,7 +719,7 @@ function App() {
   const [solicitudMotivo, setSolicitudMotivo] = useState('');
   const [solicitudPrioridad, setSolicitudPrioridad] = useState('');
 
-  const [numeroInterno, setNumeroInterno] = useState('033-188/2025');
+  const [numeroInterno, setNumeroInterno] = useState('');
   const [numeroGdeba, setNumeroGdeba] = useState('');
   const [idSuna, setIdSuna] = useState('45872');
   const [establecimiento, setEstablecimiento] = useState('EP N° 2');
@@ -1595,9 +1603,10 @@ function App() {
     }
   }
 
-  async function cargarDetalle(expediente: Expediente) {
+  async function cargarDetalle(expediente: Expediente, conservarPestana = false) {
     const solicitudDetalle = ++solicitudDetalleActual.current;
     const solicitudAnalisis = ++solicitudAnalisisActual.current;
+    if (seleccionado?.id !== expediente.id) setMensajeFirma(null);
     const accionExpediente = proximasAcciones[expediente.id];
     const esLegacy = accionExpediente?.circuito_legacy ?? (
       ['DISPOSICION_EMITIDA', 'FIRMADO'].includes(expediente.estado)
@@ -1609,10 +1618,11 @@ function App() {
     );
     setSeleccionado(expediente);
     setContrataciones([]);
+    setErrorCargaDetalle('');
     setTimeline([]);
     setValidacionAdministrativa(null);
     setPantalla('detalle');
-    setTabDetalle('workflow');
+    if (!conservarPestana) setTabDetalle('workflow');
     setAnalisis(null);
     setCargandoAnalisis(false);
     setErrorAnalisis('');
@@ -1621,49 +1631,69 @@ function App() {
     setDecisionOrigenExpediente(null);
     const disposicionEmitidaPromise = cargarDisposicionEmitida(expediente, solicitudDetalle);
 
+    const fetchSinBloquearDetalle = async (url: string) => {
+      try {
+        return await fetch(url);
+      } catch {
+        return null;
+      }
+    };
+    const contratacionesPromise = listarContrataciones(expediente.id)
+      .then((contratacionesCargadas) => ({
+        ok: true as const,
+        contrataciones: contratacionesCargadas,
+      }))
+      .catch(() => ({ ok: false as const, contrataciones: [] }));
+
     const [
       docsRes,
       timelineRes,
       validacionAdministrativaRes,
       solicitudOrigenRes,
       decisionOrigenRes,
+      contratacionesRes,
     ] = await Promise.all([
-      fetch(`${API_URL}/expedientes/${expediente.id}/documentos`),
-      fetch(`${API_URL}/expedientes/${expediente.id}/timeline`),
+      fetchSinBloquearDetalle(`${API_URL}/expedientes/${expediente.id}/documentos`),
+      fetchSinBloquearDetalle(`${API_URL}/expedientes/${expediente.id}/timeline`),
       esLegacy
         ? Promise.resolve(null)
-        : fetch(
+        : fetchSinBloquearDetalle(
             `${API_URL}/expedientes/${expediente.id}/validacion-administrativa`,
           ),
       expediente.solicitud_intervencion_id
-        ? fetch(`${API_URL}/solicitudes/${expediente.solicitud_intervencion_id}`)
+        ? fetchSinBloquearDetalle(`${API_URL}/solicitudes/${expediente.solicitud_intervencion_id}`)
         : Promise.resolve(null),
       expediente.decision_administrativa_id
-        ? fetch(`${API_URL}/decisiones/${expediente.decision_administrativa_id}`)
+        ? fetchSinBloquearDetalle(`${API_URL}/decisiones/${expediente.decision_administrativa_id}`)
         : Promise.resolve(null),
+      contratacionesPromise,
     ]);
 
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
 
-    const documentosCargados = await docsRes.json();
+    const documentosCargados = docsRes?.ok
+      ? await docsRes.json().catch(() => [])
+      : [];
+    if (solicitudDetalle !== solicitudDetalleActual.current) return;
+    const timelineCargado = timelineRes?.ok
+      ? await timelineRes.json().catch(() => [])
+      : [];
+    const validacionAdministrativaCargada = validacionAdministrativaRes?.ok
+      ? await validacionAdministrativaRes.json().catch(() => null)
+      : null;
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
     setDocumentos(documentosCargados);
-    try {
-      const contratacionesCargadas = await listarContrataciones(expediente.id);
-      if (solicitudDetalle === solicitudDetalleActual.current) {
-        setContrataciones(contratacionesCargadas);
-      }
-    } catch {
-      if (solicitudDetalle === solicitudDetalleActual.current) setContrataciones([]);
-    }
-    const timelineCargado = await timelineRes.json();
-    if (solicitudDetalle !== solicitudDetalleActual.current) return;
+    setContrataciones(contratacionesRes.contrataciones);
     setTimeline(timelineCargado);
-    setValidacionAdministrativa(
-      validacionAdministrativaRes?.ok
-        ? await validacionAdministrativaRes.json()
-        : null,
-    );
+    setValidacionAdministrativa(validacionAdministrativaCargada);
+    const erroresCarga: string[] = [];
+    if (!docsRes?.ok) erroresCarga.push('No se pudo actualizar la lista de documentos.');
+    if (!timelineRes?.ok) erroresCarga.push('No se pudo actualizar el historial del expediente.');
+    if (!contratacionesRes.ok) erroresCarga.push('No se pudo recuperar la lista contractual.');
+    if (!esLegacy && !validacionAdministrativaRes?.ok) {
+      erroresCarga.push('No se pudo verificar la validación administrativa vigente.');
+    }
+    setErrorCargaDetalle(erroresCarga.join(' '));
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
 
     if (
@@ -1702,12 +1732,12 @@ function App() {
 
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
     if (solicitudOrigenRes?.ok) {
-      setSolicitudOrigenExpediente(await solicitudOrigenRes.json());
+      setSolicitudOrigenExpediente(await solicitudOrigenRes.json().catch(() => null));
     }
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
 
     if (decisionOrigenRes?.ok) {
-      setDecisionOrigenExpediente(await decisionOrigenRes.json());
+      setDecisionOrigenExpediente(await decisionOrigenRes.json().catch(() => null));
     }
     if (solicitudDetalle !== solicitudDetalleActual.current) return;
 
@@ -1724,6 +1754,40 @@ function App() {
     setMensaje('');
     await cargarSolicitudes();
     await seleccionarSolicitud(solicitudOrigenExpediente);
+  }
+
+  const puedeEditarNumeros = seleccionado?.estado === 'BORRADOR'
+    && ['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '');
+
+  function abrirEdicionNumeros() {
+    if (!seleccionado || !puedeEditarNumeros) return;
+    setErrorNumeros('');
+    setEdicionNumeros({ interno: seleccionado.numero_interno, gdeba: seleccionado.numero_gdeba || '' });
+  }
+
+  async function guardarNumeros() {
+    if (!seleccionado || !edicionNumeros || !puedeEditarNumeros || guardandoNumeros) return;
+    setGuardandoNumeros(true);
+    setErrorNumeros('');
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/datos-administrativos`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numero_interno: edicionNumeros.interno, numero_gdeba: edicionNumeros.gdeba }),
+      });
+      if (!res.ok) {
+        const { detail } = await res.json();
+        setErrorNumeros(typeof detail === 'string' ? detail : detail?.[0]?.msg || 'No se pudieron guardar los números.');
+        return;
+      }
+      const actualizado: Expediente = await res.json();
+      setEdicionNumeros(null);
+      await Promise.all([cargarDetalle(actualizado, true), cargarExpedientes()]);
+    } catch {
+      setErrorNumeros('No se pudo confirmar el guardado. Verificá la conexión.');
+    } finally {
+      setGuardandoNumeros(false);
+    }
   }
 
   async function refrescarDetalleActual() {
@@ -1745,6 +1809,11 @@ function App() {
         setErrorExpedientes('No se pudo sincronizar el expediente con el backend.');
       }
     }
+  }
+
+  async function abrirDocumentos() {
+    await refrescarDetalleActual();
+    setTabDetalle('documentos');
   }
 
   async function crearExpediente() {
@@ -1941,7 +2010,11 @@ function App() {
     const actualizado = await res.json();
     avisar('Expediente validado correctamente.', 'ok');
     await cargarExpedientes();
-    await cargarDetalle(actualizado);
+    if (seleccionado?.id === actualizado.id) {
+      await refrescarDetalleActual();
+    } else {
+      await cargarDetalle(actualizado);
+    }
   }
 
   async function validarConObservaciones() {
@@ -1968,7 +2041,11 @@ function App() {
     setMotivoObservacion('');
     avisar('Expediente validado con observaciones. La decisión quedó registrada en historial.', 'ok');
     await cargarExpedientes();
-    await cargarDetalle(actualizado);
+    if (seleccionado?.id === actualizado.id) {
+      await refrescarDetalleActual();
+    } else {
+      await cargarDetalle(actualizado);
+    }
   }
 
   function descargarDisposicionEmitida() {
@@ -1981,34 +2058,44 @@ function App() {
   }
 
   async function registrarFirma() {
-    if (!seleccionado || !fechaFirma) {
-      avisar('Debe indicar la fecha de firma.', 'error');
+    if (firmaEnCurso.current || registrandoFirma) return;
+    if (!seleccionado || !fechaFirma || !disposicionEmitidaDetalle) {
+      setMensajeFirma({
+        texto: 'No se puede registrar la formalización: falta la fecha o la Disposición emitida.',
+        tipo: 'error',
+      });
       return;
     }
-    if (!window.confirm('¿Confirma el registro de la firma ológrafa?')) return;
+    if (!window.confirm(
+      `Confirme que la Disposición N.º ${disposicionEmitidaDetalle.numero_disposicion} fue incorporada al expediente papel y firmada. SIGD-ST registrará esta constancia administrativa.`,
+    )) return;
 
+    firmaEnCurso.current = true;
     setRegistrandoFirma(true);
+    setMensajeFirma(null);
     try {
-      const res = await fetch(
-        `${API_URL}/expedientes/${seleccionado.id}/registrar-firma`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fecha_firma: fechaFirma }),
-        },
+      const formalizada = await formalizarDisposicion(
+        disposicionEmitidaDetalle.id_disposicion,
+        fechaFirma,
       );
-      if (!res.ok) {
-        avisar(await obtenerMensajeError(res), 'error');
-        return;
-      }
-      const actualizado: Expediente = await res.json();
-      await cargarExpedientes();
-      await cargarDetalle(actualizado);
+      setDisposicionEmitidaDetalle(formalizada);
+      setDisposicionesEmitidas((actuales) => actuales.map((item) => (
+        item.id_disposicion === formalizada.id_disposicion ? formalizada : item
+      )));
       setFechaFirma('');
-      avisar('Firma ológrafa registrada correctamente.', 'ok');
-    } catch {
-      avisar('No se pudo conectar con el backend para registrar la firma.', 'error');
+      setMensajeFirma({
+        texto: `Formalización de la Disposición ${formalizada.numero_disposicion} registrada correctamente. El estado, los indicadores económicos y el historial se actualizarán automáticamente.`,
+        tipo: 'ok',
+      });
+    } catch (error) {
+      setMensajeFirma({
+        texto: error instanceof Error
+          ? error.message
+          : 'No se pudo registrar la formalización de la Disposición.',
+        tipo: 'error',
+      });
     } finally {
+      firmaEnCurso.current = false;
       setRegistrandoFirma(false);
     }
   }
@@ -2079,6 +2166,12 @@ function App() {
   const documentosComplementarios = documentos.filter((documento) => documento.tipo !== 'OP');
   const opConExtraccionFallida = analisis?.modo === 'EXTRACCION_FALLIDA';
   const opConBloqueoDeterministico = Boolean(analisis?.bloqueos_deterministicos?.length);
+  const validacionesAnalisisVisibles = opConBloqueoDeterministico
+    ? [
+      ...(analisis?.validaciones ?? []).filter((validacion) => !/^(?:Prioridad de revisión:|Riesgo administrativo:|Acción sugerida:|Recomendación IA:)/i.test(validacion)),
+      'Bloqueo determinístico vigente: no continuar hasta resolverlo.',
+    ]
+    : analisis?.validaciones ?? [];
   const opAnalizadaCorrectamente = Boolean(
     analisis?.op_detectada && analisis.modo !== 'EXTRACCION_FALLIDA',
   );
@@ -2109,14 +2202,13 @@ function App() {
   const firmaPendiente = disposicionesEmitidas.some(
     (disposicion) => disposicion.estado_formalizacion !== 'FORMALIZADA',
   );
-  const validacionAdministrativaCompleta = Boolean(
-    validacionAdministrativa
-      ? validacionAdministrativa.fecha_invalidacion === null
-      : timeline.some((evento) => (
-        evento.tipo === 'VALIDACION_ADMINISTRATIVA'
-        && evento.metadatos.vigente !== false
-      )),
-  );
+  const validacionAdministrativaCompleta = Boolean(seleccionado && (
+    validacionAdministrativaVigente({
+      expedienteId: seleccionado.id,
+      validacion: validacionAdministrativa,
+      timeline,
+    })
+  ));
   const opsVigentes = documentosOP.filter((documento) => documento.estado_op !== 'INVALIDADA');
   const disposicionesPorDocumento = new Map(
     disposicionesEmitidas.map((disposicion) => [disposicion.documento_op_id, disposicion]),
@@ -2170,7 +2262,7 @@ function App() {
     ...(seleccionado?.tipo_tramite === 'FONDO_COMPENSADOR' ? [{
       texto: 'Contratación vigente asociada a cada OP.',
       accion: 'Completar la contratación y vincular cada OP.',
-      completo: contrataciones.length > 0,
+      completo: contrataciones.some((contratacion) => contratacion.estado === 'VIGENTE'),
       obligatorio: true,
     }] : []),
     ...(seleccionado?.solicitud_intervencion_id ? [{
@@ -3118,7 +3210,7 @@ function App() {
                             key={expediente.id}
                           >
                             <div className="solicitud-rama-identidad">
-                              <strong>{expediente.numero_interno}</strong>
+                              <strong>{expediente.numero_interno.trim() || 'Sin número interno asignado'}</strong>
                               <span className={claseEstado(expediente.estado)}>
                                 {etiquetaEstado(expediente.estado)}
                               </span>
@@ -3488,7 +3580,7 @@ function App() {
                                 </div>
                                 {evento.documento_op_id && (
                                   <span className="badge blue">
-                                    OP {identidadAdministrativaOP(evento.documento_op_id, evento.metadatos)}
+                                    {identidadAdministrativaOP(evento.metadatos)}
                                   </span>
                                 )}
                                 {evento.descripcion && <p>{evento.descripcion}</p>}
@@ -3525,10 +3617,36 @@ function App() {
 
         {pantalla === 'detalle' && seleccionado && (
           <section className="expediente-page">
+            {errorCargaDetalle && <div className="notice error" role="alert">{errorCargaDetalle}</div>}
             <div className="expediente-header">
               <div className="expediente-identity">
                 <span className="eyebrow">Expediente</span>
-                <h2>{seleccionado.numero_interno}</h2>
+                <h2>{seleccionado.numero_interno.trim() || 'Sin número interno asignado'}</h2>
+                {puedeEditarNumeros && (
+                  <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Editar datos administrativos</button>
+                )}
+                {edicionNumeros && puedeEditarNumeros && (
+                  <dialog className="modal-card modal-datos-administrativos" aria-label="Editar datos administrativos"
+                    ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+                    onCancel={(e) => { e.preventDefault(); if (!guardandoNumeros) setEdicionNumeros(null); }}>
+                    <form onSubmit={(e) => { e.preventDefault(); void guardarNumeros(); }}>
+                      <h3>Editar datos administrativos</h3>
+                      <label>Número interno
+                        <input maxLength={255} value={edicionNumeros.interno} disabled={guardandoNumeros}
+                          onChange={(e) => setEdicionNumeros({ ...edicionNumeros, interno: e.target.value })} />
+                      </label>
+                      <label>Número GDEBA (opcional)
+                        <input maxLength={255} value={edicionNumeros.gdeba} disabled={guardandoNumeros}
+                          onChange={(e) => setEdicionNumeros({ ...edicionNumeros, gdeba: e.target.value })} />
+                      </label>
+                      {errorNumeros && <p role="alert">{errorNumeros}</p>}
+                      <div className="modal-datos-acciones">
+                        <button type="button" className="secondary" disabled={guardandoNumeros} onClick={() => setEdicionNumeros(null)}>Cancelar</button>
+                        <button type="submit" disabled={guardandoNumeros}>{guardandoNumeros ? 'Guardando…' : 'Guardar'}</button>
+                      </div>
+                    </form>
+                  </dialog>
+                )}
                 <div className="expediente-header-facts">
                   <span><strong>GDEBA</strong> {seleccionado.numero_gdeba || 'No informado'}</span>
                   <span>
@@ -3547,6 +3665,14 @@ function App() {
                 <span className={estadoAdministrativo(seleccionado, validacionAdministrativa).clase}>
                   {estadoAdministrativo(seleccionado, validacionAdministrativa).texto}
                 </span>
+                {!seleccionado.numero_interno.trim() && !expedienteTerminal && (
+                  <div className="notice warning">
+                    Falta el número interno para validar administrativamente el expediente.
+                    {puedeEditarNumeros && (
+                      <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Completar número interno</button>
+                    )}
+                  </div>
+                )}
                 <div>
                   <span>Fondo Interviniente</span>
                   <strong>
@@ -3660,6 +3786,7 @@ function App() {
                   .filter((documento) => !documento.contratacion_id || !documento.cuit_op || documento.importe_bruto_op == null)
                   .map((documento) => `${documento.id} · ${documento.nombre_archivo}`)}
                 regularizacionContractualPendiente={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && contrataciones.length === 0}
+                puedeReabrir={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '')}
                 onFinalizado={(actualizado) => {
                   setSeleccionado(actualizado);
                   void cargarDetalle(actualizado);
@@ -3728,7 +3855,7 @@ function App() {
                 <button className={tabDetalle === 'workflow' ? 'active' : ''} type="button" onClick={() => setTabDetalle('workflow')}>
                   <CircleDot aria-hidden="true" /> Estado del trámite
                 </button>
-                <button className={tabDetalle === 'documentos' ? 'active' : ''} type="button" onClick={() => setTabDetalle('documentos')}>
+                <button className={tabDetalle === 'documentos' ? 'active' : ''} type="button" onClick={() => { void abrirDocumentos(); }}>
                   <FileText aria-hidden="true" /> Documentos
                 </button>
                 {!circuitoLegacy && <button className={tabDetalle === 'ia' ? 'active' : ''} type="button" onClick={() => setTabDetalle('ia')}>
@@ -3829,7 +3956,7 @@ function App() {
                         <div className="contract-table-wrap"><table className="contract-table">
                           <thead><tr><th>Disposición</th><th>OP</th><th>Proveedor</th><th>Importe</th><th>Estado</th><th>Fecha</th></tr></thead>
                           <tbody>{disposicionesEmitidas.map((item) => <tr key={item.id_disposicion}>
-                            <td>{item.numero_disposicion}</td><td>{normalizarNumeroOP(item.numero_op)}</td><td>{item.proveedor}</td><td>{moneda(Number(item.importe))}</td><td>{item.estado_formalizacion || 'Emitida'}</td><td>{formatearFechaHora(item.fecha_emision)}</td>
+                            <td>{item.numero_disposicion}</td><td>{normalizarNumeroOP(item.numero_op)}</td><td>{item.proveedor}</td><td>{moneda(item.importe)}</td><td>{item.estado_formalizacion || 'Emitida'}</td><td>{formatearFechaHora(item.fecha_emision)}</td>
                           </tr>)}</tbody>
                         </table></div>
                       </section>}
@@ -3842,7 +3969,11 @@ function App() {
                             <div><span>Expediente</span><strong>{seleccionado.numero_interno}</strong></div>
                             <div><span>OP</span><strong>{normalizarNumeroOP(disposicionEmitidaDetalle.numero_op)}</strong></div>
                             <div><span>Proveedor</span><strong>{disposicionEmitidaDetalle.proveedor}</strong></div>
-                            <div><span>Importe</span><strong>{moneda(Number(disposicionEmitidaDetalle.importe))}</strong></div>
+                            <div><span>Objeto general del expediente</span><strong>{seleccionado.objeto || 'No informado'}</strong></div>
+                            {contrataciones.find((contrato) => contrato.id === disposicionEmitidaDetalle.contratacion_id)?.objeto && (
+                              <div><span>Objeto de la contratación vinculada</span><strong>{contrataciones.find((contrato) => contrato.id === disposicionEmitidaDetalle.contratacion_id)?.objeto}</strong></div>
+                            )}
+                            <div><span>Importe</span><strong>{moneda(disposicionEmitidaDetalle.importe)}</strong></div>
                             <div><span>Procedimiento</span><strong>{disposicionEmitidaDetalle.procedimiento_contratacion}</strong></div>
                             <div><span>Norma</span><strong>{disposicionEmitidaDetalle.norma_uc}</strong></div>
                             <div><span>Fecha</span><strong>{formatearFechaHora(disposicionEmitidaDetalle.fecha_emision)}</strong></div>
@@ -3870,23 +4001,35 @@ function App() {
                           {firmaPendiente && !expedienteTerminal && (
                             <div className="form-grid">
                               <label>
-                                Fecha de firma
+                                Fecha de formalización
                                 <input
                                   type="date"
                                   value={fechaFirma}
                                   max={new Date().toISOString().slice(0, 10)}
+                                  disabled={registrandoFirma}
                                   onChange={(evento) => setFechaFirma(evento.target.value)}
                                 />
                               </label>
                               <div className="actions-row">
                                 <button
+                                  className="primary registrar-firma-button"
+                                  type="button"
                                   onClick={registrarFirma}
-                                  disabled={registrandoFirma || !fechaFirma}
+                                  disabled={registrandoFirma || !fechaFirma || !disposicionEmitidaDetalle}
                                 >
                                   <PenLine aria-hidden="true" />
                                   {registrandoFirma ? 'Registrando...' : 'Registrar firma'}
                                 </button>
                               </div>
+                            </div>
+                          )}
+                          {mensajeFirma && (
+                            <div
+                              className={`notice ${mensajeFirma.tipo === 'ok' ? 'success' : 'error'}`}
+                              role={mensajeFirma.tipo === 'ok' ? 'status' : 'alert'}
+                              aria-live={mensajeFirma.tipo === 'ok' ? 'polite' : 'assertive'}
+                            >
+                              {mensajeFirma.texto}
                             </div>
                           )}
 
@@ -3950,12 +4093,12 @@ function App() {
                                 <label>Contratación asociada
                                   <select value={contratacionOPSeleccionada} onChange={(e) => setContratacionOPSeleccionada(e.target.value)} required>
                                     <option value="">Seleccionar contratación</option>
-                                    {contrataciones.filter((item) => item.estado === 'VIGENTE').map((item) => <option key={item.id} value={item.id}>{item.proveedor_razon_social} · CUIT {item.proveedor_cuit} · {item.objeto} · {moneda(Number(item.saldo_pendiente))} disponibles</option>)}
+                                    {contrataciones.filter((item) => item.estado === 'VIGENTE').map((item) => <option key={item.id} value={item.id}>{item.proveedor_razon_social} · CUIT {item.proveedor_cuit} · {item.objeto} · {moneda(item.saldo_pendiente)} disponibles</option>)}
                                   </select>
                                 </label>
                                 {contrataciones.find((item) => item.id === contratacionOPSeleccionada) && (() => {
                                   const contrato = contrataciones.find((item) => item.id === contratacionOPSeleccionada)!;
-                                  return <div className="contract-op-selection-summary"><strong>{contrato.proveedor_razon_social}</strong><span>CUIT contratado: {contrato.proveedor_cuit}</span><span>Importe vigente: {moneda(Number(contrato.importe_vigente))}</span><span>OP válidas acumuladas: {moneda(Number(contrato.importe_op_validas))}</span><span>Saldo antes de esta OP: {moneda(Number(contrato.saldo_pendiente))}</span></div>;
+                                  return <div className="contract-op-selection-summary"><strong>{contrato.proveedor_razon_social}</strong><span>CUIT contratado: {contrato.proveedor_cuit}</span><span>Importe vigente: {moneda(contrato.importe_vigente)}</span><span>OP válidas acumuladas: {moneda(contrato.importe_op_validas)}</span><span>Saldo antes de esta OP: {moneda(contrato.saldo_pendiente)}</span></div>;
                                 })()}
                               </>
                             ) : (
@@ -4185,9 +4328,9 @@ function App() {
                             <h4>{comparacion.estado}</h4>
                             <p>{comparacion.mensaje}</p>
                             <dl>
-                              <dt>Total OP</dt><dd>{moneda(comparacion.totalOp)}</dd>
-                              <dt>Total facturas</dt><dd>{moneda(comparacion.totalFacturas)}</dd>
-                              <dt>Diferencia</dt><dd>{moneda(comparacion.diferencia)}</dd>
+                              <dt>Total OP</dt><dd>{formatearCentavosARS(comparacion.totalOpCentavos)}</dd>
+                              <dt>Total facturas</dt><dd>{formatearCentavosARS(comparacion.totalFacturasCentavos)}</dd>
+                              <dt>Diferencia</dt><dd>{formatearCentavosARS(comparacion.diferenciaCentavos)}</dd>
                             </dl>
                           </div>
 
@@ -4208,6 +4351,7 @@ function App() {
                           <div><strong>Fecha OP</strong><p>{analisis.fecha_op ? formatearFechaArgentina(analisis.fecha_op) : '-'}</p></div>
                           <div><strong>Importe bruto</strong><p>{moneda(analisis.importe_bruto)}</p></div>
                           <div><strong>Importe neto</strong><p>{moneda(analisis.importe_neto)}</p></div>
+                          <div><strong>Total retenciones</strong><p>{moneda(analisis.importe_total_retenciones)}</p></div>
                           <div><strong>UC</strong><p>{formatearCantidadUC(analisis.cantidad_uc)}</p></div>
                           <div><strong>Procedimiento</strong><p>{analisis.procedimiento}</p></div>
                           <div><strong>Norma</strong><p>{analisis.norma_uc}</p></div>
@@ -4287,7 +4431,7 @@ function App() {
                         <div className="validation-columns">
                           <div>
                             <h4>Validaciones</h4>
-                            {analisis.validaciones.map((v, i) => <p key={i} className="ok"><CircleCheck className="inline-status-icon" aria-hidden="true" /> {v}</p>)}
+                            {validacionesAnalisisVisibles.map((v, i) => <p key={i} className={v.startsWith('Bloqueo determinístico') ? 'warn' : 'ok'}>{v.startsWith('Bloqueo determinístico') ? <TriangleAlert className="inline-status-icon" aria-hidden="true" /> : <CircleCheck className="inline-status-icon" aria-hidden="true" />} {v}</p>)}
                           </div>
                           <div>
                             <h4>Faltantes</h4>
@@ -4397,7 +4541,14 @@ function App() {
                         {validacion.estado_general === 'ROJO' && (
                           <div className="validation-action-panel red-panel">
                             <h4>Validación bloqueada</h4>
-                            <p>Existen errores críticos que deben corregirse antes de continuar.</p>
+                            {!seleccionado.numero_interno.trim() ? (
+                              <>
+                                <p>Falta el número interno del expediente.</p>
+                                {puedeEditarNumeros && (
+                                  <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Completar número interno</button>
+                                )}
+                              </>
+                            ) : <p>Existen errores críticos que deben corregirse antes de continuar.</p>}
                           </div>
                         )}
                       </>
@@ -4419,7 +4570,7 @@ function App() {
                         {timeline.map((evento) => (
                           <li
                             className="expediente-timeline-item"
-                            key={`${evento.tipo}-${evento.entidad_origen}-${evento.entidad_origen_id}-${evento.fecha_hora}`}
+                            key={textoMetadata(evento.metadatos, 'historial_id') || `${evento.tipo}-${evento.entidad_origen}-${evento.entidad_origen_id}-${evento.fecha_hora}`}
                           >
                             <span className="expediente-timeline-marker" aria-hidden="true" />
                             <div className="expediente-timeline-content">
@@ -4434,15 +4585,18 @@ function App() {
                                 </div>
                                 {evento.documento_op_id && (
                                   <span className="badge blue">
-                                    OP {identidadAdministrativaOP(evento.documento_op_id, evento.metadatos)}
+                                    {identidadAdministrativaOP(evento.metadatos)}
                                   </span>
                                 )}
                               </div>
                               {evento.descripcion && <p>{evento.descripcion}</p>}
                               <div className="expediente-timeline-metadata">
-                                {evento.usuario && <span>Usuario: {evento.usuario}</span>}
+                                <span>Usuario: {evento.usuario || 'No registrado'}</span>
                                 {typeof evento.metadatos.fecha_administrativa === 'string' && (
                                   <span>Fecha administrativa: {formatearFecha(evento.metadatos.fecha_administrativa)}</span>
+                                )}
+                                {typeof evento.metadatos.registrado_en === 'string' && (
+                                  <span>Registrado: {formatearFechaHora(evento.metadatos.registrado_en)}</span>
                                 )}
                                 {typeof evento.metadatos.motivo === 'string' && evento.metadatos.motivo && (
                                   <span>Motivo: {evento.metadatos.motivo}</span>
@@ -4454,6 +4608,7 @@ function App() {
                               <details className="timeline-technical-details">
                                 <summary>Datos técnicos</summary>
                                 <span>{evento.entidad_origen} · {evento.entidad_origen_id}</span>
+                                {evento.metadatos.origen_historial && <span>Origen: {evento.metadatos.origen_historial}</span>}
                                 {evento.documento_op_id && <span>Documento: {evento.documento_op_id}</span>}
                               </details>
                             </div>
@@ -4479,7 +4634,7 @@ function App() {
                     <button
                       className={tabDetalle === 'documentos' ? 'active' : ''}
                       type="button"
-                      onClick={() => setTabDetalle('documentos')}
+                      onClick={() => { void abrirDocumentos(); }}
                     >
                       Documentos
                     </button>
