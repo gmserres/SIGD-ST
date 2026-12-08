@@ -18,6 +18,9 @@ from app.repositories.emitir_disposicion_persistence import (
 from app.schemas.disposicion import DisposicionEmitidaRead, TextoBorradorConfirmado
 from app.schemas.expediente import ExpedienteRead
 from app.services.disposiciones import BorradorDisposicionObsoletoError
+from app.services.disposicion_docx import ComprobantesWordInconsistentesError
+from app.modules.inteligencia.comparador import comparar_total_facturas
+from app.services.template_engine import formatear_moneda
 from app.services.habilitacion_disposicion import (
     EvaluadorHabilitacionDisposicion,
     HabilitacionDisposicion,
@@ -136,17 +139,30 @@ class EmisionDisposicionService:
                 raise BorradorDisposicionObsoletoError(documento_op_id)
             proveedor_presentacion = seleccion.proveedor_razon_social
 
+        analisis = contexto.analisis_op
+        comprobantes = getattr(analisis, "documentos_comerciales", None)
+        if comprobantes is not None:
+            comparacion = comparar_total_facturas(
+                total_op=analisis.importe_bruto, facturas=comprobantes, tolerancia=Decimal("0.00")
+            )
+            if comparacion.estado != "CONSISTENTE":
+                raise EmisionDisposicionError(
+                    f"El total de comprobantes ({formatear_moneda(comparacion.total_facturas)}) no coincide "
+                    f"con el importe bruto de la OP ({formatear_moneda(comparacion.total_op)}). "
+                    "Revise los comprobantes de la orden de pago antes de emitir."
+                )
+
         id_disposicion = str(uuid4())
         texto_emitido = self._docx.construir_texto_emitido(
             borrador
         ).replace("____/____", numero)
-        ruta_absoluta = self._docx.generar_docx_definitivo(
-            expediente_id,
-            documento_op_id,
-            id_disposicion,
-            numero,
-            borrador,
-        )
+        try:
+            ruta_absoluta = self._docx.generar_docx_definitivo(
+                expediente_id, documento_op_id, id_disposicion, numero, borrador,
+                importe_bruto=analisis.importe_bruto,
+            )
+        except ComprobantesWordInconsistentesError as exc:
+            raise EmisionDisposicionError(str(exc)) from exc
         ruta_generada = Path(ruta_absoluta).resolve()
         try:
             ruta_docx = ruta_generada.relative_to(
@@ -158,7 +174,6 @@ class EmisionDisposicionService:
                 "El DOCX fue generado fuera del almacenamiento permitido."
             ) from exc
 
-        analisis = contexto.analisis_op
         expediente = contexto.expediente
         disposicion = Disposicion(
             id_disposicion=id_disposicion,

@@ -285,25 +285,28 @@ def extraer_facturas_liquidadas(texto: str) -> list[FacturaExtraida]:
     facturas: list[FacturaExtraida] = []
 
     patron = re.compile(
-        rf"(FAC\[[A-Z]\]\d{{5}}-\d{{8}})\s+(\d{{1,2}}/\d{{1,2}}/\d{{4}})\s+\$?\s*({_TOKEN_MONETARIO})",
+        rf"(FAC|N\.?\s*[CD]\.?|NOTA\s+DE\s+(?:CR[EÉ]DITO|D[EÉ]BITO))\s*\[([A-Z])\]\s*(\d{{5}}-\d{{8}})"
+        rf"\s+(\d{{1,2}}/\d{{1,2}}/\d{{4}})[ \t\r\n]+([+\-−]?)\s*\$?\s*([+\-−]?)\s*({_TOKEN_MONETARIO})",
         flags=re.IGNORECASE,
     )
 
     for match in patron.finditer(texto):
-        codigo = match.group(1)
-        fecha = match.group(2)
-        importe = normalizar_importe(match.group(3))
+        codigo, letra, numero, fecha, signo, signo_tras_moneda, monto = match.groups()
+        importe = normalizar_importe(monto)
         if importe is None:
             continue
 
-        letra_match = re.search(r"FAC\[([A-Z])\]", codigo, flags=re.IGNORECASE)
-        numero_match = re.search(r"\](\d{5}-\d{8})", codigo)
+        clave = re.sub(r"[.\s]", "", codigo).upper()
+        credito = clave == "NC" or clave.startswith("NOTADEC")
+        tipo = "Nota de crédito" if credito else "Factura" if clave == "FAC" else "Nota de débito"
+        if credito or any(s in ("-", "−") for s in (signo, signo_tras_moneda)):
+            importe = -abs(importe)
 
         facturas.append(
             FacturaExtraida(
-                tipo="Factura",
-                letra=letra_match.group(1).upper() if letra_match else "",
-                numero=numero_match.group(1) if numero_match else codigo,
+                tipo=tipo,
+                letra=letra.upper(),
+                numero=numero,
                 fecha=fecha,
                 importe=importe,
             )

@@ -138,13 +138,22 @@ defectos de la versión demostrable.
 
 ## 7. Hoja de ruta
 
-1. **E4 — Disposiciones Word con formato institucional.** Definir un nombre de archivo identificable, encabezado institucional y tablas nativas. Revisar márgenes, sangrías, tipografía, párrafos e identificación formal del documento.
+1. **E4 — Disposiciones Word con formato institucional.** E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B y E4-C quedan pendientes.
 2. **Persistencia durable de borradores de disposiciones.** Requisito previo a producción. Verificar que los borradores guardados puedan recuperarse tras reiniciar el backend.
 3. **Seguridad, respaldo y verificaciones finales.** Validar acceso y permisos, respaldo y restauración, y completar la comprobación funcional del entorno institucional.
 4. **Puesta en funcionamiento institucional de Fondo Compensador.** Habilitar el circuito una vez satisfechos los requisitos previos a producción.
 5. **SI-01 — Importación desde SUNA y preservación documental.** Prioridad inmediata después de la puesta en funcionamiento de Fondo Compensador.
 6. **Mesa de Control general.** También prioritaria después de Fondo Compensador.
 7. **Ampliación posterior a CUFP, otros fondos y SAE.**
+
+**N-01 — Adecuación normativa pendiente.** La incorporación del Decreto 2147/2026 queda sujeta a las instrucciones operativas de DGCyE. E4-A conserva el motor normativo vigente y los fundamentos de las disposiciones históricas.
+
+### Decisiones de E4-A
+
+- Generar un DOCX editable por OP a partir del borrador y de los datos del circuito vigente. Descargarlo como `DISPOSICION_FC_{numero}-{anio}.docx`. La contratación aporta el concepto y la OP aporta el importe bruto. El ejercicio de imputación se registra por separado.
+- Conciliar el total de facturas, notas de débito y notas de crédito contra el bruto de la OP al emitir. El cálculo usa `Decimal` y conserva el signo de las notas de crédito ya negativas. Cualquier diferencia bloquea la emisión.
+- Mostrar el TOTAL incluso con un único comprobante. Presentar retenciones y neto con los datos disponibles. Mostrar forma de pago cuando esté informada y CBU cuando supere la validación de formato y dígitos verificadores. Esa validación no acredita titularidad bancaria.
+- Mantener el diseño en una plantilla de presentación libre de datos de proveedor y cuenta. La aprobación visual cubrió los modelos A, B, C y el caso mixto de comprobantes.
 
 Registrar como mejora pendiente los mensajes de error de conexión en castellano, incluido el equivalente de «Failed to fetch».
 

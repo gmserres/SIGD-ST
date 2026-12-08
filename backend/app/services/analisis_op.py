@@ -7,7 +7,7 @@ from app.application.configuracion_uc.determinar_procedimiento_contratacion impo
 from app.composition.documento import documento_service
 from app.domain.configuracion_uc import ConfiguracionUCId
 from app.modules.documentos.extractor_datos import extraer_datos_op_desde_pdf
-from app.modules.inteligencia.comparador import comparar_total_facturas
+from app.modules.inteligencia.comparador import comparar_total_facturas, importe_comprobante
 from app.modules.inteligencia.confiabilidad import calcular_confiabilidad, calcular_prioridad
 from app.modules.inteligencia.reglas import diagnosticar_expediente
 from app.repositories.configuracion_uc_repository import (
@@ -310,7 +310,7 @@ class AnalisisOPService:
 
             if datos.facturas:
                 suma_facturas = sum(
-                    (self._decimal_monetario(f.importe) for f in datos.facturas),
+                    (importe_comprobante(f) for f in datos.facturas),
                     Decimal("0.00"),
                 )
                 validaciones.append(f"{len(datos.facturas)} factura(s) liquidadas detectadas.")

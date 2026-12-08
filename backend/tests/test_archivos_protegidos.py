@@ -36,9 +36,12 @@ class ArchivosProtegidosTest(unittest.TestCase):
             "app.api.expedientes.documento_service.obtener",
             side_effect=lambda expediente, documento: registro if (expediente, documento) == (self.exp.id, registro.id) else None,
         ))
-        self.enterContext(patch("app.api.disposiciones.disposicion_repository.obtener_por_id", return_value=SimpleNamespace(
+        self.disposicion = SimpleNamespace(
             expediente_id=self.exp.id, ruta_docx="exports/EXP-TEST/disposicion.docx",
-        )))
+            fondo_interviniente="FONDO COMPENSADOR", numero_disposicion="009/2026.",
+            fecha_emision=datetime(2027, 1, 1),
+        )
+        self.enterContext(patch("app.api.disposiciones.disposicion_repository.obtener_por_id", return_value=self.disposicion))
         self.historial = self.enterContext(patch("app.api.expedientes.historial_service"))
         consulta = UsuarioRead(
             id="usr", nombre="Lector de prueba", email="lector@example.invalid", rol="CONSULTA",
@@ -98,8 +101,20 @@ class ArchivosProtegidosTest(unittest.TestCase):
         respuesta = self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers)
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.content, self.docx.read_bytes())
-        self.assertIn("disposicion.docx", respuesta.headers["content-disposition"])
+        self.assertIn("DISPOSICION_FC_009-2026.docx", respuesta.headers["content-disposition"])
         self.assertEqual(self.client.get("/storage/exports/EXP-TEST/disposicion.docx").status_code, 404)
+
+    def test_nombre_administrativo_usa_anio_de_emision_si_el_numero_no_lo_incluye(self):
+        self.disposicion.numero_disposicion = "009"
+        respuesta = self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("DISPOSICION_FC_009-2027.docx", respuesta.headers["content-disposition"])
+
+    def test_descarga_de_otro_fondo_conserva_el_nombre_del_archivo(self):
+        self.disposicion.fondo_interviniente = "CUFP"
+        respuesta = self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("disposicion.docx", respuesta.headers["content-disposition"])
 
     def test_vista_previa_no_renderiza_html_almacenado_como_pdf(self):
         self.documento.write_bytes(b"<html>archivo de prueba</html>")

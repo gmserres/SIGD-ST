@@ -1,5 +1,11 @@
 # Consolidación intermedia FC03
 
+## E4-A — Referencia Word definitiva
+
+El maestro aprobado es `DISPOSICION_OFICIAL_FC_2026_BASE(1).docx`, con SHA-256 `9d77efa7d29fc2072f0789f2fc62aaf00b672d87d63df86741ec53c4a17427a0`. Es idéntico byte por byte a la copia sin sufijo usada para derivar `storage/templates/disposicion_fc_presentacion.docx`. La plantilla conserva el membrete, sus imágenes, los estilos, el tema y la configuración de sección. El texto administrativo de ejemplo se sustituye con el borrador de cada OP y las reglas de presentación de E4-A.
+
+El usuario aprobó la revisión funcional y visual de E4-A. Word repaginó los cuatro modelos en dos páginas cada uno, con el artículo 2° y su tabla juntos. El caso NC-ND verificó un bruto de $825.000,00 y 491,95 UC con un valor de $1.677,00 por unidad. Se auditó la plantilla activa y se sanitizó la referencia histórica versionada. Los DOCX de demostración quedaron fuera del repositorio.
+
 ## Consolidación E3 · 08/12/2026
 
 El usuario aprobó la revisión visual autenticada de Resumen, Contrataciones, Documentos, Validación, Disposiciones e Historial. En E3.3-E verificó la tabla de 85 actuaciones reales, el detalle desplegable, el acceso a una disposición y la recuperación del contexto original. Los filtros combinados devolvieron 1 de 85 actuaciones.

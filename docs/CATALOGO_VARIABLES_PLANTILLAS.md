@@ -1,7 +1,7 @@
 # Catálogo de variables - Plantilla FC 2026
 
 La plantilla oficial de Fondo Compensador se encuentra en `storage/templates/disposicion_fc_v2026.md`.
-El archivo Word base corregido se conserva en `storage/templates/DISPOSICION_OFICIAL_FC_2026_BASE.docx`.
+El generador usa `storage/templates/disposicion_fc_presentacion.docx`. La copia `storage/templates/DISPOSICION_OFICIAL_FC_2026_BASE.docx` se conserva como referencia histórica sanitizada y está fuera del circuito de generación.
 
 ## Variables principales
 

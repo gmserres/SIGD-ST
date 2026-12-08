@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from unicodedata import normalize
 
 
 @dataclass
@@ -18,7 +19,14 @@ def _decimal_monetario(valor: object) -> Decimal:
         raise ValueError("El importe monetario no es válido.") from exc
 
 
-def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, facturas: list) -> ResultadoComparacion:
+def importe_comprobante(comprobante) -> Decimal:
+    importe = _decimal_monetario(comprobante.importe)
+    tipo = normalize("NFD", getattr(comprobante, "tipo", "").casefold())
+    tipo = "".join(c for c in tipo if c.isascii())
+    return -abs(importe) if tipo in {"nc", "nota de credito"} else importe
+
+
+def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, facturas: list, tolerancia: Decimal = Decimal("1.00")) -> ResultadoComparacion:
     if total_op is None:
         return ResultadoComparacion(
             estado="SIN_TOTAL_OP",
@@ -39,12 +47,12 @@ def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, fac
 
     total_op_decimal = _decimal_monetario(total_op)
     total_facturas = sum(
-        (_decimal_monetario(getattr(f, "importe", 0)) for f in facturas),
+        (importe_comprobante(f) for f in facturas),
         Decimal("0.00"),
     )
     diferencia = total_facturas - total_op_decimal
 
-    if abs(diferencia) <= Decimal("1.00"):
+    if abs(diferencia) <= tolerancia:
         return ResultadoComparacion(
             estado="CONSISTENTE",
             total_op=total_op_decimal,

@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from app.composition.disposicion import disposicion_repository
@@ -21,6 +23,7 @@ from app.services.formalizacion_disposicion import (
     FechaFormalizacionFuturaError,
 )
 from app.domain.finalizacion_expediente import ExpedienteTerminalError
+from app.domain.disposicion import normalizar_numero_disposicion
 from app.services.historial import historial_service
 
 
@@ -36,8 +39,18 @@ def descargar_disposicion(id_disposicion: str):
     )
     if ruta is None or ruta.suffix.lower() != ".docx":
         raise HTTPException(status_code=404, detail="Archivo de la disposición no encontrado.")
+    nombre = ruta.name
+    if disposicion.fondo_interviniente.upper().replace(" ", "_") == "FONDO_COMPENSADOR":
+        numero = normalizar_numero_disposicion(disposicion.numero_disposicion)
+        coincidencia = re.fullmatch(r"(.+?)[/-]([0-9]{4})", numero)
+        if coincidencia:
+            numero, anio = coincidencia.groups()
+        else:
+            anio = str(disposicion.fecha_emision.year)
+        numero_seguro = re.sub(r"[^0-9A-Za-z_-]+", "_", numero).strip("_")
+        nombre = f"DISPOSICION_FC_{numero_seguro}-{anio}.docx"
     return FileResponse(
-        path=ruta, filename=ruta.name,
+        path=ruta, filename=nombre,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )

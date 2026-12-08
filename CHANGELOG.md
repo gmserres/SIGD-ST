@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## E4-A — Word institucional de Fondo Compensador
+
+- Se aprobó la generación editable de una disposición por OP según el maestro institucional. El documento conserva el membrete, el diseño de página, los cinco artículos y el nombre de descarga `DISPOSICION_FC_{numero}-{anio}.docx`.
+- La tabla de comprobantes incluye una fila TOTAL, incluso con un único comprobante. Las facturas y notas se concilian con el bruto de la OP mediante `Decimal`. Una diferencia impide emitir. La tabla del artículo 2° presenta el detalle económico sin bordes y destaca el neto.
+- Se aprobaron en Word los cuatro modelos de demostración, incluido el caso con notas de crédito y débito. Se verificaron la paginación y la separación entre bloques, párrafos y artículos.
+- Se verificaron las plantillas institucionales y se retiraron los datos de ejemplo identificables de la referencia histórica. Continúan pendientes la persistencia durable de borradores y N-01, sujeta a instrucciones de DGCyE.
+
 ## E3 — Sistema de Diseño SIGD-ST v1.0
 
 - Se consolida la interfaz de Expediente Inteligente en seis apartados con encabezado común, indicadores, bloqueos visibles, menú de usuario y componentes reutilizables.

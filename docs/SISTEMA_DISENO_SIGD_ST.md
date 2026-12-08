@@ -111,7 +111,15 @@ La revisión de navegador usó datos y API simulados, a 1920 × 1080 y 1366 × 7
 - Mostrar el texto con párrafos, saltos, negritas y tablas cuando el original esté estructurado en Markdown. Renderizar los elementos mediante React y presentar el HTML ingresado como texto. Mantener el Markdown original al editar el borrador.
 - Mantener el título, las acciones superiores y las pestañas visibles mientras se desplaza el panel de contenido. Acotar el desplazamiento horizontal de tablas anchas a su propia región. Al regresar de un documento relacionado, recuperar la pestaña de origen y devolver el foco al control que abrió el documento.
 - **Requisito previo a producción.** Persistir los borradores guardados de disposiciones de forma que puedan recuperarse después de reiniciar el backend. Esta etapa ajusta su presentación y conserva el mecanismo de guardado existente.
-- **Pendientes de E4.** Definir un nombre identificable para el archivo Word. Implementar tablas nativas de Word y el encabezado institucional. Revisar márgenes, sangrías, tipografía y distribución de párrafos, así como la identificación formal y la presentación integral del documento.
+- **E4-A aprobada.** El Word institucional de Fondo Compensador se rige por las pautas de presentación del apartado E4-A.
+
+### E4-A · Documento Word institucional de Fondo Compensador
+
+- Aplicar el membrete, las imágenes, los márgenes, la tipografía y el interlineado del maestro aprobado mediante `storage/templates/disposicion_fc_presentacion.docx`. Reservar ese archivo para estilos y recursos de presentación. Los datos del acto, proveedor y pago se incorporan al generar cada documento.
+- Mantener el cuerpo justificado y la identificación de los cinco artículos en negrita, con igual alineación y sin sangría de primera línea. Aplicar 12 pt posteriores a lugar y fecha, 6 pt posteriores a los párrafos del CONSIDERANDO y 8 pt entre artículos. La tabla del artículo 2° forma parte de ese artículo.
+- Aplicar 12 pt exteriores a «CONSIDERANDO:», «EL CUERPO DE CONSEJEROS ESCOLARES / DISPONE» y «DISPOSICIÓN N° / EXPEDIENTE». Mantener juntas las líneas de cada bloque mediante propiedades de párrafo, sin separación interior ni líneas vacías para simular espaciado.
+- Usar tablas nativas. En comprobantes, alinear los importes a la derecha, repetir la cabecera si la tabla continúa y mostrar siempre TOTAL en negrita con línea superior fina. En el artículo 2°, usar una tabla sin bordes visibles con el neto en negrita de 14 pt.
+- Permitir que el contenido determine el número de páginas. La revisión en Word confirmó dos páginas para cada uno de los cuatro modelos aprobados, con el artículo 2° y su tabla en la misma página y la identificación final agrupada.
 
 ## Historial del expediente, etapa E3.3-E
 

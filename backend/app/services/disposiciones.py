@@ -1,9 +1,11 @@
 
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 import re
 
 from app.modules.documentos.extractor_datos import extraer_datos_op_desde_pdf
+from app.modules.inteligencia.comparador import importe_comprobante
 from app.schemas.disposicion import DisposicionRead, DisposicionUpdate
 from app.composition.analisis_op import analisis_op_service
 from app.composition.habilitacion_proveedor_op import (
@@ -327,8 +329,11 @@ class DisposicionService:
         facturas = datos_op.facturas if datos_op else analisis.documentos_comerciales
         retenciones = datos_op.retenciones if datos_op else analisis.retenciones
         texto_op = datos_op.texto_extraido if datos_op else ""
-        forma_pago = self._extraer_por_etiqueta(texto_op, "Forma de Pago") or "Transferencia"
-        cbu = self._extraer_por_etiqueta(texto_op, "Número de cbu") or self._extraer_por_etiqueta(texto_op, "Numero de cbu") or "CBU pendiente de verificación"
+        forma_pago = self._extraer_por_etiqueta(texto_op, "Forma de Pago")
+        cbu = self._extraer_por_etiqueta(texto_op, "Número de cbu") or self._extraer_por_etiqueta(texto_op, "Numero de cbu")
+        establecimientos = expediente.establecimiento or "establecimientos pendientes de completar"
+        varios = len(re.split(r"[;\n]+|\s+[ye]\s+|,\s*(?=\D)", establecimientos.strip(), flags=re.IGNORECASE)) > 1
+        referencia_comprobantes = "el comprobante" if len(facturas) == 1 else "los comprobantes"
         fondo = (datos_op.fondo if datos_op and datos_op.fondo else analisis.fondo) or "FONDO COMPENSADOR"
         fondo = fondo.upper()
         articulo_dr = " ".join(
@@ -365,7 +370,9 @@ class DisposicionService:
             "NORMA_UC": analisis.norma_uc or "norma pendiente de parametrización",
             "TABLA_FACTURAS": self._tabla_facturas(facturas),
             "CONCEPTO_PAGO": (concepto_pago or "").strip() or "concepto pendiente de completar",
-            "ESTABLECIMIENTOS": expediente.establecimiento or "establecimientos pendientes de completar",
+            "ESTABLECIMIENTOS": establecimientos,
+            "REFERENCIA_ESTABLECIMIENTOS": "los establecimientos educativos" if varios else "el establecimiento educativo",
+            "REFERENCIA_COMPROBANTES": referencia_comprobantes,
             "ARTICULO_DR": articulo_dr,
             "PROCEDIMIENTO": analisis.procedimiento or "procedimiento pendiente",
             "TABLA_DETALLE_OP": self._tabla_detalle_op(importe_bruto, retenciones, analisis.importe_neto, forma_pago, cbu),
@@ -375,29 +382,50 @@ class DisposicionService:
 
     def _tabla_facturas(self, facturas) -> str:
         if not facturas:
-            return "| Factura | Fecha | Importe |\n| --- | --- | ---: |\n| Factura pendiente | Fecha pendiente | Importe pendiente |"
-        filas = ["| Factura | Fecha | Importe |", "| --- | --- | ---: |"]
+            return "| Comprobante | Fecha | Importe |\n| --- | --- | ---: |\n| Comprobante pendiente | Fecha pendiente | Importe pendiente |"
+        filas = ["| Comprobante | Fecha | Importe |", "| --- | --- | ---: |"]
+        total = Decimal("0.00")
         for factura in facturas:
             codigo = self._codigo_factura(factura)
-            filas.append(f"| {codigo} | {factura.fecha} | {formatear_moneda(factura.importe)} |")
+            importe = importe_comprobante(factura)
+            total += importe
+            monto = ("-" if importe < 0 else "") + formatear_moneda(abs(importe))
+            filas.append(f"| {codigo} | {factura.fecha} | {monto} |")
+        monto_total = ("-" if total < 0 else "") + formatear_moneda(abs(total))
+        filas.append(f"| **TOTAL** | | **{monto_total}** |")
         return "\n".join(filas)
 
-    def _tabla_detalle_op(self, importe_bruto, retenciones, importe_neto, forma_pago: str, cbu: str) -> str:
+    def _tabla_detalle_op(self, importe_bruto, retenciones, importe_neto, forma_pago: str | None, cbu: str | None) -> str:
         filas = ["| Concepto | Detalle |", "| --- | ---: |"]
-        filas.append(f"| Monto Total de Facturas | {formatear_moneda(importe_bruto)} |")
+        filas.append(f"| Importe bruto | {formatear_moneda(importe_bruto)} |")
         for retencion in retenciones:
             filas.append(f"| {retencion.concepto} | {formatear_moneda(retencion.importe)} |")
         filas.append(f"| **Monto Neto a Pagar** | **{formatear_moneda(importe_neto)}** |")
-        filas.append(f"| Forma de Pago | {forma_pago} |")
-        filas.append(f"| Número de CBU | {cbu} |")
+        if forma_pago:
+            filas.append(f"| Forma de Pago | {forma_pago} |")
+        if cbu and self._cbu_valido(cbu):
+            filas.append(f"| Número de CBU | {re.sub(r'[ -]', '', cbu)} |")
         return "\n".join(filas)
+
+    @staticmethod
+    def _cbu_valido(cbu: str) -> bool:
+        digitos = re.sub(r"[ -]", "", cbu)
+        if not re.fullmatch(r"[0-9]{22}", digitos) or set(digitos) == {"0"}:
+            return False
+        for bloque, pesos in ((digitos[:8], (7, 1, 3, 9, 7, 1, 3)),
+                             (digitos[8:], (3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3))):
+            if -sum(int(n) * peso for n, peso in zip(bloque[:-1], pesos)) % 10 != int(bloque[-1]):
+                return False
+        return True
 
     def _codigo_factura(self, factura) -> str:
         letra = getattr(factura, "letra", "") or ""
         numero = getattr(factura, "numero", "") or ""
-        if numero.startswith("FAC"):
+        if re.match(r"^(?:FAC|NC|ND)\[", numero):
             return numero
-        return f"FAC[{letra}]{numero}" if letra else numero
+        tipo = getattr(factura, "tipo", "").casefold()
+        prefijo = "NC" if tipo in {"nc", "nota de crédito", "nota de credito"} else "ND" if tipo in {"nd", "nota de débito", "nota de debito"} else "FAC"
+        return f"{prefijo}[{letra}]{numero}" if letra else numero
 
     def _fecha_larga(self, fecha: str | None) -> str:
         if not fecha:
@@ -435,7 +463,7 @@ class DisposicionService:
     def _extraer_por_etiqueta(self, texto: str, etiqueta: str) -> str | None:
         if not texto:
             return None
-        patron = rf"{re.escape(etiqueta)}\s*[:.\- ]*(?:\.|\s)*(.+)"
+        patron = rf"{re.escape(etiqueta)}[ \t]*[:.\- \t]*([^\r\n]+)"
         match = re.search(patron, texto, flags=re.IGNORECASE)
         if not match:
             return None

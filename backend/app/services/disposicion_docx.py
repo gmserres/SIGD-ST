@@ -1,7 +1,8 @@
 
+from copy import deepcopy
+from decimal import Decimal
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
@@ -13,15 +14,22 @@ from docx.oxml.ns import qn
 from app.services.disposiciones import disposicion_service
 from app.composition.expediente import expediente_service
 from app.services.historial import historial_service
+from app.services.template_engine import formatear_moneda
+from app.modules.documentos.extractor_datos import normalizar_importe
+
+
+# Derivada de DISPOSICION_OFICIAL_FC_2026_BASE(1).docx. Conserva la
+# configuración de página y el membrete del maestro con campos de presentación.
+PLANTILLA_PRESENTACION = Path(__file__).resolve().parents[3] / "storage/templates/disposicion_fc_presentacion.docx"
+ARTICULO = re.compile(r"^(ART[ÍI]CULO\s+([1-5])\s*[°ºo]?\s*[.:-]?)\s*", re.IGNORECASE)
+
+
+class ComprobantesWordInconsistentesError(ValueError):
+    pass
 
 
 class DisposicionDocxService:
-    """Genera un DOCX institucional a partir del borrador renderizado por el motor de plantillas.
-
-    En esta primera versión el DOCX se construye con estilos institucionales uniformes.
-    La plantilla DOCX oficial queda conservada como base en storage/templates para el sprint de
-    ajuste fino de estilos, encabezados y logos.
-    """
+    """Aplica la presentación institucional al texto aprobado por el circuito FC."""
 
     def __init__(self, export_dir: Path) -> None:
         self._export_dir = export_dir.resolve()
@@ -42,9 +50,7 @@ class DisposicionDocxService:
             expediente_id, documento_op_id
         )
 
-        doc = Document()
-        self._configurar_documento(doc)
-        self._agregar_disposicion(doc, borrador, expediente)
+        doc = self.construir_documento(borrador, expediente)
 
         out_dir = self._export_dir / expediente_id / documento_op_id
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -70,6 +76,8 @@ class DisposicionDocxService:
         id_disposicion: str,
         numero_disposicion: str,
         borrador,
+        *,
+        importe_bruto: Decimal | None = None,
     ) -> Path:
         expediente = expediente_service.obtener(expediente_id)
         definitivo = borrador.model_copy(update={
@@ -82,11 +90,7 @@ class DisposicionDocxService:
                 "____/____", numero_disposicion
             ),
         })
-        doc = Document()
-        self._configurar_documento(doc)
-        self._agregar_disposicion(
-            doc, definitivo, expediente, numero_disposicion
-        )
+        doc = self.construir_documento(definitivo, expediente, numero_disposicion, importe_bruto=importe_bruto)
         out_dir = (
             self._export_dir / expediente_id / documento_op_id / "definitivas"
         )
@@ -95,38 +99,45 @@ class DisposicionDocxService:
         doc.save(salida)
         return salida
 
-    def _configurar_documento(self, doc: Document) -> None:
-        section = doc.sections[0]
-        section.top_margin = Cm(2.0)
-        section.bottom_margin = Cm(2.0)
-        section.left_margin = Cm(2.5)
-        section.right_margin = Cm(2.5)
-
-        styles = doc.styles
-        normal = styles["Normal"]
-        normal.font.name = "Times New Roman"
-        normal._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
-        normal.font.size = Pt(11)
-
-    def _agregar_disposicion(
-        self, doc: Document, borrador, expediente,
+    def construir_documento(
+        self, borrador, expediente,
         numero_disposicion: str | None = None,
-    ) -> None:
-        texto = self.construir_texto_emitido(borrador)
+        *,
+        importe_bruto: Decimal | None = None,
+    ):
+        doc = Document(PLANTILLA_PRESENTACION)
+        formatos = {p.text: deepcopy(p._p.pPr) for p in doc.paragraphs}
+        for p in doc.paragraphs:
+            p._p.getparent().remove(p._p)
 
-        for bloque in texto.split("\n\n"):
-            bloque = bloque.strip()
-            if not bloque:
-                continue
+        total = None
+        numero = numero_disposicion or getattr(borrador, "numero_disposicion", None) or "____/____"
+        for seccion, considerando in ((borrador.visto, False), (borrador.considerando, True), (borrador.dispone, False)):
+            lineas = iter(seccion.splitlines())
+            linea = next(lineas, None)
+            while linea is not None:
+                texto = linea.strip()
+                linea = next(lineas, None)
+                if texto.startswith("|"):
+                    tabla = [texto]
+                    while linea is not None and linea.strip().startswith("|"):
+                        tabla.append(linea.strip())
+                        linea = next(lineas, None)
+                    total_tabla = self._agregar_tabla_markdown(doc, tabla)
+                    if total_tabla is not None:
+                        total = total_tabla
+                elif texto and not re.match(r"^(?:DISPOSICI[ÓO]N\s+N[°º.]|EXPEDIENTE:)", texto.replace("**", ""), re.I):
+                    self._agregar_parrafo(doc, texto, formatos, considerando=considerando)
 
-            if self._es_tabla_markdown(bloque):
-                self._agregar_tabla_markdown(doc, bloque)
-                continue
-
-            for linea in bloque.splitlines():
-                self._agregar_parrafo(doc, linea.strip())
-
-        self._agregar_pie(doc, expediente, numero_disposicion)
+        if importe_bruto is not None and total != importe_bruto:
+            obtenido = formatear_moneda(total) if total is not None else "no disponible"
+            raise ComprobantesWordInconsistentesError(
+                f"El total de comprobantes del borrador ({obtenido}) no coincide con el importe bruto "
+                f"de la OP ({formatear_moneda(importe_bruto)}). Revise los comprobantes antes de emitir."
+            )
+        self._agregar_parrafo(doc, f"DISPOSICIÓN N° {numero}", formatos, identificacion=True)
+        self._agregar_parrafo(doc, f"EXPEDIENTE: {expediente.numero_interno}", formatos, identificacion=True)
+        return doc
 
     def construir_texto_emitido(self, borrador) -> str:
         partes = [
@@ -136,83 +147,113 @@ class DisposicionDocxService:
         ]
         return "\n\n".join(p for p in partes if p)
 
-    def _agregar_parrafo(self, doc: Document, texto: str) -> None:
-        if not texto:
-            return
-
+    def _agregar_parrafo(self, doc: Document, texto: str, formatos, *, identificacion=False, considerando=False) -> None:
         p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-        p.paragraph_format.space_after = Pt(6)
-        p.paragraph_format.line_spacing = 1.05
-
-        upper = texto.upper().strip()
-        if upper in {"CONSIDERANDO:", "DISPONE", "POR ELLO,"} or upper.startswith("EL CUERPO"):
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if upper.startswith("EL CUERPO") or upper == "DISPONE" else WD_ALIGN_PARAGRAPH.LEFT
-
-        self._agregar_runs_markdown(p, texto)
-
-    def _agregar_runs_markdown(self, paragraph, texto: str) -> None:
-        # Interpreta **negrita** desde la plantilla markdown.
-        partes = re.split(r"(\*\*.*?\*\*)", texto)
-        for parte in partes:
+        limpio = texto.replace("**", "")
+        titulo = limpio.upper() in {"CONSIDERANDO:", "DISPONE", "EL CUERPO DE CONSEJEROS ESCOLARES"}
+        articulo = ARTICULO.match(limpio)
+        rol = ("identificacion" if identificacion else "fecha" if limpio.startswith("Miramar,")
+               else "titulo" if titulo else "articulo" if articulo else "cuerpo")
+        p._p.insert(0, deepcopy(formatos[rol]))
+        formato = p.paragraph_format
+        formato.widow_control = True
+        formato.keep_with_next = titulo or limpio == "Por ello," or bool(articulo and articulo[2] == "2")
+        es_inicio_identificacion = identificacion and limpio.startswith("DISPOSICIÓN")
+        if titulo or identificacion:
+            formato.keep_together = True
+            formato.space_before = Pt(0 if limpio.upper() == "DISPONE" or (identificacion and not es_inicio_identificacion) else 12)
+            formato.space_after = Pt(0 if limpio.upper() == "EL CUERPO DE CONSEJEROS ESCOLARES" or es_inicio_identificacion else 12)
+            if es_inicio_identificacion:
+                formato.keep_with_next = True
+        elif considerando:
+            formato.space_after = Pt(6)
+        elif rol == "fecha":
+            formato.space_after = Pt(12)
+        if articulo:
+            # El espacio anterior al artículo 3 queda después de la tabla del artículo 2.
+            if articulo[2] != "1":
+                formato.space_before = Pt(8)
+            formato.left_indent = formato.first_line_indent = Cm(0)
+            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            p.add_run(articulo[1]).bold = True
+            texto = " " + re.sub(r"^\*\*", "", texto).removeprefix(articulo[1]).lstrip("* ")
+        partes = texto.split("**")
+        for i, parte in enumerate(partes):
             if not parte:
                 continue
-            bold = parte.startswith("**") and parte.endswith("**")
-            contenido = parte[2:-2] if bold else parte
-            run = paragraph.add_run(contenido)
-            run.font.name = "Times New Roman"
-            run._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
-            run.font.size = Pt(11)
-            run.bold = bold or self._debe_ir_en_negrita(contenido)
+            prefijo_visto = i == 0 and parte.startswith("VISTO")
+            if prefijo_visto:
+                p.add_run("VISTO").bold = True
+                parte = parte[5:]
+            run = p.add_run(parte)
+            run.font.size = Pt(12)
+            run.bold = bool(i % 2 or titulo or identificacion)
+        for run in p.runs:
+            run.font.size = Pt(12)
 
-    def _debe_ir_en_negrita(self, texto: str) -> bool:
-        limpio = texto.strip().upper()
-        return limpio.startswith("ARTÍCULO") or limpio in {"CONSIDERANDO:", "DISPONE"}
-
-    def _es_tabla_markdown(self, bloque: str) -> bool:
-        lineas = [l for l in bloque.splitlines() if l.strip()]
-        return len(lineas) >= 2 and all(l.strip().startswith("|") and l.strip().endswith("|") for l in lineas[:2])
-
-    def _agregar_tabla_markdown(self, doc: Document, bloque: str) -> None:
-        lineas = [l.strip() for l in bloque.splitlines() if l.strip()]
-        filas = []
-        for idx, linea in enumerate(lineas):
-            if idx == 1 and set(linea.replace("|", "").replace(":", "").replace(" ", "")) <= {"-"}:
-                continue
-            celdas = [c.strip() for c in linea.strip("|").split("|")]
-            filas.append(celdas)
-
-        if not filas:
-            return
-
-        tabla = doc.add_table(rows=1, cols=len(filas[0]))
+    def _agregar_tabla_markdown(self, doc: Document, lineas: list[str]) -> Decimal | None:
+        filas = [[c.strip().replace("**", "") for c in linea.strip("|").split("|")]
+                 for linea in lineas if set(linea) - set("|:- ")]
+        if not filas or len(filas[0]) not in (2, 3):
+            return None
+        cantidad = len(filas[0])
+        comprobantes = cantidad == 3
+        if any(len(fila) != cantidad for fila in filas):
+            raise ComprobantesWordInconsistentesError("Revise las columnas de la tabla de la disposición.")
+        total = None
+        datos = filas[1:]
+        if comprobantes:
+            datos = [fila for fila in datos if fila[0].casefold() != "total"]
+            importes = []
+            for fila in datos:
+                monto = normalizar_importe(fila[-1].replace("-", "").replace("−", ""))
+                if monto is not None:
+                    importes.append(-monto if "-" in fila[-1] or "−" in fila[-1] else monto)
+            if datos and len(importes) == len(datos):
+                total = sum(importes, Decimal("0.00"))
+                monto_total = ("-" if total < 0 else "") + formatear_moneda(abs(total))
+                datos.append(["TOTAL", "", monto_total])
+            datos = [["Comprobante", "Fecha", "Importe"], *datos]
+        tabla = doc.add_table(rows=0, cols=cantidad)
         tabla.alignment = WD_TABLE_ALIGNMENT.CENTER
-        tabla.style = "Table Grid"
-        self._set_table_borders(tabla, visible=True)
+        tabla.autofit = False
+        anchos = (6, 3, 3.4) if comprobantes else (7, 6)
+        for columna, ancho in zip(tabla.columns, anchos):
+            columna.width = Cm(ancho)
+        self._set_table_borders(tabla, visible=False)
+        for i, fila in enumerate(datos):
+            row = tabla.add_row()
+            props = row._tr.get_or_add_trPr()
+            props.append(OxmlElement("w:cantSplit"))
+            encabezado = comprobantes and i == 0
+            if encabezado:
+                props.append(OxmlElement("w:tblHeader"))
+            es_total = comprobantes and fila[0] == "TOTAL"
+            neto = not comprobantes and fila[0].casefold().startswith(("monto neto", "importe neto"))
+            for j, (celda, val) in enumerate(zip(row.cells, fila)):
+                celda.width = Cm(anchos[j])
+                align = WD_ALIGN_PARAGRAPH.RIGHT if j == cantidad - 1 else WD_ALIGN_PARAGRAPH.LEFT
+                self._set_cell_text(celda, val, bold=encabezado or es_total or neto, align=align, size=14 if neto else 11)
+                celda.paragraphs[0].paragraph_format.keep_with_next = (
+                    encabezado or (not comprobantes and i < len(datos) - 1)
+                    or (total is not None and i == len(datos) - 2)
+                )
+                if es_total:
+                    bordes = OxmlElement("w:tcBorders")
+                    borde = OxmlElement("w:top")
+                    borde.set(qn("w:val"), "single")
+                    borde.set(qn("w:sz"), "4")
+                    bordes.append(borde)
+                    celda._tc.get_or_add_tcPr().append(bordes)
+        return total
 
-        hdr = tabla.rows[0].cells
-        for i, val in enumerate(filas[0]):
-            self._set_cell_text(hdr[i], val, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER)
-
-        for fila in filas[1:]:
-            cells = tabla.add_row().cells
-            for i, val in enumerate(fila):
-                align = WD_ALIGN_PARAGRAPH.RIGHT if i == len(fila) - 1 else WD_ALIGN_PARAGRAPH.LEFT
-                bold = "**" in val or "Monto Neto a Pagar" in val
-                val = val.replace("**", "")
-                self._set_cell_text(cells[i], val, bold=bold, align=align)
-
-        doc.add_paragraph()
-
-    def _set_cell_text(self, cell, text: str, bold: bool = False, align=WD_ALIGN_PARAGRAPH.LEFT) -> None:
+    def _set_cell_text(self, cell, text: str, *, bold: bool, align, size: int) -> None:
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
         p = cell.paragraphs[0]
         p.alignment = align
         p.paragraph_format.space_after = Pt(0)
         run = p.add_run(text)
-        run.font.name = "Times New Roman"
-        run._element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
-        run.font.size = Pt(10.5)
+        run.font.size = Pt(size)
         run.bold = bold
 
     def _set_table_borders(self, table, visible: bool = True) -> None:
@@ -232,22 +273,3 @@ class DisposicionDocxService:
             element.set(qn("w:sz"), "4")
             element.set(qn("w:space"), "0")
             element.set(qn("w:color"), "auto")
-
-    def _agregar_pie(
-        self, doc: Document, expediente,
-        numero_disposicion: str | None = None,
-    ) -> None:
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        numero = numero_disposicion or expediente.numero_disposicion or "____/____"
-        run = p.add_run(f"DISPOSICION N° {numero}")
-        run.font.name = "Times New Roman"
-        run.font.size = Pt(11)
-        run.bold = True
-
-        p2 = doc.add_paragraph()
-        p2.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        run2 = p2.add_run(f"EXPEDIENTE: {expediente.numero_interno}")
-        run2.font.name = "Times New Roman"
-        run2.font.size = Pt(11)
-        run2.bold = True

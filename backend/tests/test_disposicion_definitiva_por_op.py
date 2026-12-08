@@ -70,6 +70,7 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             orden_pago="OP-1",
             liquidacion="LIQ-1",
             importe_bruto=1000,
+            documentos_comerciales=[SimpleNamespace(tipo="Factura", importe=Decimal("1000.00"))],
             valor_uc=Decimal("1677"),
             cantidad_uc=Decimal("0.5963"),
             procedimiento="Factura Conformada",
@@ -156,6 +157,16 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
                     dispone=self.borrador.dispone,
                 ),
             )
+        self.docx.generar_docx_definitivo.assert_not_called()
+        self.assertEqual(self.persistence.guardadas, [])
+
+    def test_diferencia_de_un_centavo_bloquea_sin_generar_ni_persistir(self) -> None:
+        self.analisis.documentos_comerciales[0].importe = Decimal("999.99")
+        with patch(
+            "app.services.emision_disposicion.evaluar_habilitacion_proveedor_op_service.evaluar",
+            return_value=self.habilitacion,
+        ), self.assertRaisesRegex(ValueError, "no coincide con el importe bruto"):
+            self.service.emitir("EXP-1", "DOC-000001", "148/2026")
         self.docx.generar_docx_definitivo.assert_not_called()
         self.assertEqual(self.persistence.guardadas, [])
 
