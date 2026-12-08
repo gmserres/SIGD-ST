@@ -5,16 +5,13 @@ import {
   ArrowLeft,
   Building2,
   Bus,
-  Check,
   ChevronDown,
-  ChevronUp,
   CircleCheck,
   CircleDot,
   Circle,
   CircleX,
   ClipboardList,
   Download,
-  ExternalLink,
   FileSignature,
   FileText,
   FolderOpen,
@@ -22,8 +19,6 @@ import {
   Landmark,
   LayoutDashboard,
   PenLine,
-  ReceiptText,
-  ScanSearch,
   Search,
   Settings,
   TriangleAlert,
@@ -34,6 +29,8 @@ import { authenticatedFetch as fetch } from './api/auth';
 import { respuestaDetalleVigente, suscribirRefrescoPorMutacion } from './api/mutationRefresh.mjs';
 import { formatearFechaArgentina, formatearFechaHoraArgentina } from './utils/fechas';
 import { normalizarNumeroOP } from './utils/identidadOP';
+import { HistorialActuaciones } from './components/ui/HistorialActuaciones';
+import type { EventoHistorial, ReferenciaHistorial } from './utils/historial';
 import { formatearCentavosARS, formatearMonedaARS, importeACentavos, sumarImportesCentavos } from './utils/moneda.mjs';
 import { accionesOP, resolverConsultaValidacion, type EstadoConsultaValidacion } from './api/validacionAdministrativa.mjs';
 import { AuthGate } from './components/AuthGate';
@@ -42,13 +39,27 @@ import {
   ControlProveedorOPCard,
 } from './components/proveedores/ControlProveedorOPCard';
 import { DisposicionOPCard } from './components/disposiciones/DisposicionOPCard';
+import { DisposicionesExpediente, idDisposicionLegacy } from './components/disposiciones/DisposicionesExpediente';
+import { DatosDisposicion, ModalDisposicion } from './components/disposiciones/ModalDisposicion';
+import { TextoDisposicion } from './components/disposiciones/TextoDisposicion';
+import { etiquetaFondoInterviniente } from './utils/fondos';
+import { esOPCandidata, estadoDisposicion } from './utils/disposicionesVista';
 import { ProveedorActualCard } from './components/proveedores/ProveedorActualCard';
 import { ProveedoresAdmin } from './components/proveedores/ProveedoresAdmin';
 import { CompletitudExpedienteCard } from './components/expedientes/CompletitudExpedienteCard';
 import { ContratacionesAltaTable } from './components/expedientes/ContratacionesAltaTable';
-import { ControlEconomicoContractual } from './components/expedientes/ControlEconomicoContractual';
+import { ControlEconomicoContractual, EstadoContrato } from './components/expedientes/ControlEconomicoContractual';
+import { ExpedienteEconomia } from './components/expedientes/ExpedienteEconomia';
+import { Button, Checkbox, CompactTable, Field, Modal, Notice, SectionHeader, Stages, Tabs } from './components/ui';
+import { DetalleDocumentoExpediente, TablaDocumentosExpediente } from './components/expedientes/DocumentosExpediente';
+import { destinoDocumento, estadoDocumento, incorporacionOPHabilitada, puedeIncorporarDocumentos, recordarDocumentoVisitado, seleccionarContratoOP } from './utils/documentosExpediente';
+import { formatearCUIT } from './utils/cuit';
+import { nombreResponsableContrato } from './utils/contratacionesVista';
+import { destinoProximaAccion, organizarPestanas, type TabDetalle } from './utils/navegacionExpediente';
 import { ControlEconomicoOPCard } from './components/expedientes/ControlEconomicoOPCard';
-import { obtenerSesion } from './api/auth';
+import { ChecklistFisicoModal, checklistFisicoVacio, ValidacionExpediente, type ChecklistFisico } from './components/expedientes/ValidacionExpediente';
+import { estadoValidacionVista, evidenciaValidacion } from './utils/validacionVista';
+import { UserMenu } from './components/ui/UserMenu';
 import type { UsuarioSesion } from './api/auth';
 import { listarContrataciones } from './api/contrataciones';
 import type { Contratacion, ContratacionInput } from './api/contrataciones';
@@ -72,7 +83,6 @@ const fondosIntervinientesDisponibles = [
 ];
 
 type Pantalla = 'inicio' | 'nuevo' | 'expedientes' | 'detalle' | 'solicitudes' | 'administracion';
-type TabDetalle = 'workflow' | 'documentos' | 'ia' | 'validacion' | 'disposicion' | 'historial';
 type TabGestionSolicitud = 'tramitacion' | 'historial';
 
 type TrabajoMesa = {
@@ -109,12 +119,6 @@ const filtrosAvanzadosSolicitudesIniciales = {
   fechaDesde: '',
   fechaHasta: '',
 };
-
-const CONTROLES_OBLIGATORIOS_VALIDACION = new Set([
-  'Expediente interno',
-  'Establecimiento',
-  'Objeto',
-]);
 
 type Expediente = {
   id: string;
@@ -215,18 +219,6 @@ type Documento = {
   asociada_por?: string | null;
 };
 
-type EventoTimelineExpediente = {
-  tipo: string;
-  fecha_hora: string;
-  titulo: string;
-  descripcion: string | null;
-  usuario: string | null;
-  entidad_origen: string;
-  entidad_origen_id: string;
-  documento_op_id: string | null;
-  metadatos: Record<string, string | number | boolean | null>;
-};
-
 type Validacion = {
   expediente_id: string;
   estado_general: string;
@@ -239,21 +231,13 @@ type ValidacionAdministrativa = {
   expediente_id: string;
   resultado: 'VALIDADA' | 'VALIDADA_CON_OBSERVACIONES';
   fecha_invalidacion: string | null;
+  fecha_validacion?: string | null;
+  usuario?: string | null;
+  motivo_observacion?: string | null;
 };
 
 type DisposicionEmitida = import('./api/disposiciones').DisposicionEmitida;
 
-type ChecklistFisico = {
-  expediente_id?: string;
-  factura: boolean;
-  remito_conformidad: boolean;
-  cae: boolean;
-  arca: boolean;
-  arba: boolean;
-  observaciones?: string | null;
-  usuario?: string;
-  fecha?: string;
-};
 
 type AnalisisOP = {
   expediente_id: string;
@@ -359,15 +343,6 @@ function identidadAdministrativaOP(metadatos: Record<string, string | number | b
   return numero ? `OP ${normalizarNumeroOP(numero)}` : 'OP sin número registrado';
 }
 
-function etiquetaFondoInterviniente(fondo: string | null) {
-  const etiquetas: Record<string, string> = {
-    FONDO_COMPENSADOR: 'Fondo Compensador',
-    CUFP: 'CUFP',
-    OTRO: 'Otro',
-  };
-  return fondo ? etiquetas[fondo] || fondo : 'No determinado';
-}
-
 function claseEstado(estado: string) {
   if (['VALIDADO', 'DISPOSICION_EMITIDA', 'FIRMADO', 'ARCHIVADO', 'CERRADO'].includes(estado)) return 'badge green';
   if (estado === 'DESISTIDO') return 'badge gray';
@@ -403,38 +378,12 @@ const textoValidacionAdministrativa: Record<EstadoConsultaValidacion, string> = 
   ERROR: 'No se pudo verificar la validación administrativa',
 };
 
-function claseValidacion(estado: string) {
-  if (estado === 'OK') return 'badge green';
-  if (estado === 'ADVERTENCIA') return 'badge yellow';
-  return 'badge red';
-}
-
-function iconoValidacion(estado: string) {
-  if (estado === 'OK') return <CircleCheck aria-hidden="true" />;
-  if (estado === 'ADVERTENCIA') return <TriangleAlert aria-hidden="true" />;
-  return <CircleX aria-hidden="true" />;
-}
-
 function IndicadorBinario({ completo }: { completo: boolean }) {
   return completo
     ? <CircleCheck className="inline-status-icon" aria-hidden="true" />
     : <Circle className="inline-status-icon" aria-hidden="true" />;
 }
 
-function IconoEtapaWorkflow({ id, completada }: { id: string; completada: boolean }) {
-  if (completada) return <Check aria-hidden="true" />;
-  if (id === 'validacion') return <CircleCheck aria-hidden="true" />;
-  if (id === 'op') return <ReceiptText aria-hidden="true" />;
-  if (id === 'disposicion') return <FileSignature aria-hidden="true" />;
-  if (id === 'formalizacion') return <PenLine aria-hidden="true" />;
-  return <Archive aria-hidden="true" />;
-}
-
-function etiquetaValidacion(estado: string) {
-  if (estado === 'OK') return 'Cumplido';
-  if (estado === 'ADVERTENCIA') return 'Advertencia';
-  return 'Error bloqueante';
-}
 
 function diagnosticoIA(analisis: AnalisisOP | null) {
   if (!analisis || !analisis.op_detectada) {
@@ -588,7 +537,7 @@ async function obtenerMensajeError(res: Response) {
   }
 }
 
-function App() {
+function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogout: () => Promise<void> }) {
   const solicitudAnalisisActual = useRef(0);
   const solicitudTimelineActual = useRef(0);
   const solicitudDetalleActual = useRef(0);
@@ -597,6 +546,8 @@ function App() {
   const [revisionDetalle, setRevisionDetalle] = useState(0);
   const [pantalla, setPantalla] = useState<Pantalla>('inicio');
   const [tabDetalle, setTabDetalle] = useState<TabDetalle>('workflow');
+  const [contratacionDetalle, setContratacionDetalle] = useState<string | null>(null);
+  const [mostrarAnalisis, setMostrarAnalisis] = useState(false);
   const [expedientes, setExpedientes] = useState<Expediente[]>([]);
   const [proximasAcciones, setProximasAcciones] = useState<
     Record<string, ProximaAccionExpediente>
@@ -607,17 +558,21 @@ function App() {
   const [edicionNumeros, setEdicionNumeros] = useState<{ interno: string; gdeba: string } | null>(null);
   const [guardandoNumeros, setGuardandoNumeros] = useState(false);
   const [errorNumeros, setErrorNumeros] = useState('');
-  const [usuarioSesion, setUsuarioSesion] = useState<UsuarioSesion | null>(null);
   const [contrataciones, setContrataciones] = useState<Contratacion[]>([]);
   const [errorCargaDetalle, setErrorCargaDetalle] = useState('');
   const [contratacionesAlta, setContratacionesAlta] = useState<ContratacionInput[]>([]);
   const [contratacionesDecision, setContratacionesDecision] = useState<ContratacionInput[]>([]);
   const [contratacionOPSeleccionada, setContratacionOPSeleccionada] = useState('');
-  const [opInvalidacionActiva, setOPInvalidacionActiva] = useState<string | null>(null);
-  const [motivoInvalidacionOP, setMotivoInvalidacionOP] = useState('');
-  const [confirmarInvalidacionOP, setConfirmarInvalidacionOP] = useState(false);
+  const [documentoDetalle, setDocumentoDetalle] = useState<string | null>(null);
+  const [documentosVisitados, setDocumentosVisitados] = useState<string[]>([]);
+  const [incorporacion, setIncorporacion] = useState<'op' | 'documento' | null>(null);
+  const inputArchivoOP = useRef<HTMLInputElement>(null);
+  const inputArchivoDoc = useRef<HTMLInputElement>(null);
+  const [invalidacionesOP, setInvalidacionesOP] = useState<Record<string, { motivo: string; confirmado: boolean } | undefined>>({});
+  const invalidandoOP = useRef(new Set<string>());
   const [documentos, setDocumentos] = useState<Documento[]>([]);
-  const [timeline, setTimeline] = useState<EventoTimelineExpediente[]>([]);
+  const [timeline, setTimeline] = useState<EventoHistorial[]>([]);
+  const retornoHistorial = useRef<{ boton: HTMLButtonElement; scrollY: number } | null>(null);
   const [analisis, setAnalisis] = useState<AnalisisOP | null>(null);
   const [cargandoAnalisis, setCargandoAnalisis] = useState(false);
   const [errorAnalisis, setErrorAnalisis] = useState('');
@@ -626,12 +581,14 @@ function App() {
     useState<ValidacionAdministrativa | null>(null);
   const [consultaValidacion, setConsultaValidacion] = useState<EstadoConsultaValidacion>('CONSULTANDO');
   const solicitudValidacionActual = useRef(0);
+  const solicitudControlesActual = useRef(0);
   const expedienteDetalleActual = useRef<string | null>(null);
   const [disposicionEmitidaDetalle, setDisposicionEmitidaDetalle] = useState<DisposicionEmitida | null>(null);
   const [disposicionesEmitidas, setDisposicionesEmitidas] = useState<DisposicionEmitida[]>([]);
   const [cargandoDisposicionEmitida, setCargandoDisposicionEmitida] = useState(false);
   const [errorDisposicionEmitida, setErrorDisposicionEmitida] = useState('');
-  const [mostrarTextoDisposicionEmitida, setMostrarTextoDisposicionEmitida] = useState(false);
+  const [detalleDisposicion, setDetalleDisposicion] = useState<string | null>(null);
+  const [origenRelacionado, setOrigenRelacionado] = useState<{ tipo: 'op' | 'disposicion'; id: string } | null>(null);
   const [fechaFirma, setFechaFirma] = useState('');
   const [registrandoFirma, setRegistrandoFirma] = useState(false);
   const firmaEnCurso = useRef(false);
@@ -641,7 +598,10 @@ function App() {
   } | null>(null);
   const [fechaArchivo, setFechaArchivo] = useState('');
   const [registrandoArchivo, setRegistrandoArchivo] = useState(false);
-  const [checklistFisico, setChecklistFisico] = useState<ChecklistFisico>({ factura: false, remito_conformidad: false, cae: false, arca: false, arba: false, observaciones: '' });
+  const [checklistFisico, setChecklistFisico] = useState<ChecklistFisico>(checklistFisicoVacio);
+  const [consultaControles, setConsultaControles] = useState<'CONSULTANDO' | 'ERROR' | 'LISTA'>('CONSULTANDO');
+  const [guardandoChecklist, setGuardandoChecklist] = useState(false);
+  const checklistTrigger = useRef<HTMLButtonElement>(null);
   const [mostrarChecklistFisico, setMostrarChecklistFisico] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [mensajeTipo, setMensajeTipo] = useState<'ok' | 'error' | 'info'>('info');
@@ -715,19 +675,18 @@ function App() {
   const [establecimiento, setEstablecimiento] = useState('EP N° 2');
   const [objeto, setObjeto] = useState('Recambio total de cañerías de agua fría');
 
-  useEffect(() => { void obtenerSesion().then(setUsuarioSesion); }, []);
 
   const [archivoOP, setArchivoOP] = useState<File | null>(null);
   const [subiendoOP, setSubiendoOP] = useState(false);
   const [archivoDoc, setArchivoDoc] = useState<File | null>(null);
+  const [subiendoDoc, setSubiendoDoc] = useState(false);
   const [tipoDoc, setTipoDoc] = useState('FACTURA');
   const [motivoObservacion, setMotivoObservacion] = useState('');
 
   useEffect(() => {
     const vigentes = contrataciones.filter((item) => item.estado === 'VIGENTE');
-    if (vigentes.length === 1) setContratacionOPSeleccionada(vigentes[0].id);
-    else if (!vigentes.some((item) => item.id === contratacionOPSeleccionada)) setContratacionOPSeleccionada('');
-  }, [contrataciones, contratacionOPSeleccionada]);
+    setContratacionOPSeleccionada((actual) => seleccionarContratoOP(vigentes, actual));
+  }, [contrataciones]);
 
   const datosMesa = useMemo(() => {
     const solicitudesConDecision = new Set(
@@ -1593,9 +1552,17 @@ function App() {
     expedienteDetalleActual.current = expediente.id;
     setPantalla('detalle');
     setTabDetalle('workflow');
+    setDetalleDisposicion(null);
+    setOrigenRelacionado(null);
+    setContratacionDetalle(null);
+    setDocumentoDetalle(null);
+    setDocumentosVisitados([]);
+    setIncorporacion(null);
+    setMostrarAnalisis(false);
     setDocumentos([]);
     setContrataciones([]);
     setTimeline([]);
+    retornoHistorial.current = null;
     setMensajeFirma(null);
     setMensaje('');
     setAnalisis(null);
@@ -1605,14 +1572,16 @@ function App() {
     setDecisionOrigenExpediente(null);
     setDisposicionEmitidaDetalle(null);
     setDisposicionesEmitidas([]);
-    setOPInvalidacionActiva(null);
-    setMotivoInvalidacionOP('');
-    setConfirmarInvalidacionOP(false);
+    setInvalidacionesOP({});
     setArchivoOP(null);
     setArchivoDoc(null);
     setContratacionOPSeleccionada('');
     setEdicionNumeros(null);
     setValidacion(null);
+    setConsultaControles('CONSULTANDO');
+    setMostrarChecklistFisico(false);
+    setChecklistFisico(checklistFisicoVacio);
+    setMotivoObservacion('');
     await actualizarDatosDetalle(expediente);
   }
 
@@ -1831,10 +1800,6 @@ function App() {
     }
   }
 
-  function abrirDocumentos() {
-    setTabDetalle('documentos');
-  }
-
   async function crearExpediente() {
     avisar('', 'info');
     if (contratacionesAlta.length === 0 || contratacionesAlta.some((row) => !row.proveedor_id || !row.objeto.trim() || !row.importe_contratado || !row.fecha)) {
@@ -1859,14 +1824,14 @@ function App() {
   }
 
   async function subirOP() {
-    if (subiendoOP || !validacionAdministrativaCompleta) return;
+    if (subiendoOP || !permiteIncorporacion || !validacionAdministrativaCompleta) return;
     if (!seleccionado || !archivoOP) {
       avisar('Seleccioná un archivo PDF de Orden de Pago.', 'error');
       return;
     }
 
     const contratosVigentes = contrataciones.filter((contratacion) => contratacion.estado === 'VIGENTE');
-    if (contrataciones.length > 0 && !contratacionOPSeleccionada) {
+    if (contrataciones.length > 0 && !contratosVigentes.some(({ id }) => id === contratacionOPSeleccionada)) {
       avisar('Seleccioná la contratación a la que corresponde esta OP.', 'error');
       return;
     }
@@ -1909,11 +1874,14 @@ function App() {
     }
 
     setArchivoOP(null);
-    setContratacionOPSeleccionada('');
+    if (inputArchivoOP.current) inputArchivoOP.current.value = '';
+    setContratacionOPSeleccionada(seleccionarContratoOP(contratosVigentes, ''));
+    cerrarIncorporacion('op');
     avisar('Orden de Pago cargada. Revalidá el expediente antes de emitir una disposición.', 'ok');
   }
 
   async function subirDocumento() {
+    if (subiendoDoc || !permiteIncorporacion) return;
     if (!seleccionado || !archivoDoc) {
       avisar('Seleccioná un documento.', 'error');
       return;
@@ -1923,33 +1891,45 @@ function App() {
     form.append('tipo', tipoDoc);
     form.append('file', archivoDoc);
 
-    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/documentos/upload`, { method: 'POST', body: form });
-    if (expedienteDetalleActual.current !== seleccionado.id) return;
-
-    if (!res.ok) {
-      avisar(await obtenerMensajeError(res), 'error');
-      return;
+    const id = seleccionado.id;
+    setSubiendoDoc(true);
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${id}/documentos/upload`, { method: 'POST', body: form });
+      if (expedienteDetalleActual.current !== id) return;
+      if (!res.ok) {
+        const error = await obtenerMensajeError(res);
+        if (expedienteDetalleActual.current === id) avisar(error, 'error');
+        return;
+      }
+      setArchivoDoc(null);
+      if (inputArchivoDoc.current) inputArchivoDoc.current.value = '';
+      cerrarIncorporacion('documento');
+      avisar('Documento cargado correctamente.', 'ok');
+    } catch {
+      if (expedienteDetalleActual.current === id) avisar('No se pudo confirmar la carga del documento.', 'error');
+    } finally {
+      setSubiendoDoc(false);
     }
-
-    setArchivoDoc(null);
-    avisar('Documento cargado correctamente.', 'ok');
   }
 
   async function invalidarOrdenPago(documentoId: string) {
-    if (!seleccionado || !motivoInvalidacionOP.trim() || !confirmarInvalidacionOP) {
+    const borrador = invalidacionesOP[documentoId];
+    if (invalidandoOP.current.has(documentoId)) return;
+    if (!seleccionado || !borrador?.motivo.trim() || !borrador.confirmado) {
       avisar('Ingresá el motivo y confirmá expresamente la invalidación.', 'error');
       return;
     }
+    invalidandoOP.current.add(documentoId);
     try {
-      await invalidarOP(documentoId, motivoInvalidacionOP.trim());
+      await invalidarOP(documentoId, borrador.motivo.trim());
       if (expedienteDetalleActual.current !== seleccionado.id) return;
-      setOPInvalidacionActiva(null);
-      setMotivoInvalidacionOP('');
-      setConfirmarInvalidacionOP(false);
+      setInvalidacionesOP((actuales) => ({ ...actuales, [documentoId]: undefined }));
       avisar('La OP quedó invalidada y se conserva en el historial.', 'ok');
     } catch (error) {
       if (expedienteDetalleActual.current !== seleccionado.id) return;
       avisar(error instanceof Error ? error.message : 'No fue posible invalidar la OP.', 'error');
+    } finally {
+      invalidandoOP.current.delete(documentoId);
     }
   }
 
@@ -1962,16 +1942,14 @@ function App() {
         avisar('La OP tiene una Disposición emitida o formalizada. Requiere un procedimiento administrativo específico y no admite invalidación ordinaria.', 'error');
         return;
       }
-      setOPInvalidacionActiva(documentoId);
-      setMotivoInvalidacionOP('');
-      setConfirmarInvalidacionOP(false);
+      setInvalidacionesOP((actuales) => actuales[documentoId] ? actuales : { ...actuales, [documentoId]: { motivo: '', confirmado: false } });
     } catch (error) {
       avisar(error instanceof Error ? error.message : 'No fue posible comprobar si la OP tiene Disposición.', 'error');
     }
   }
 
   async function analizarOP() {
-    if (!seleccionado) return;
+    if (!seleccionado || expedienteTerminal || !puedeOperarDocumentos) return;
     setErrorAnalisis('');
     const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/analizar-op`, { method: 'POST' });
 
@@ -1996,59 +1974,86 @@ function App() {
     avisar(data.op_detectada ? 'Orden de Pago analizada correctamente.' : 'No se encontró OP cargada para analizar.', data.op_detectada ? 'ok' : 'error');
   }
 
-  async function consultarValidacion(mostrarPestana = true) {
+  async function consultarValidacion() {
     if (!seleccionado) return;
-    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/validacion`);
-    if (expedienteDetalleActual.current !== seleccionado.id) return;
-    if (!res.ok) {
-      avisar(await obtenerMensajeError(res), 'error');
-      return;
+    const expedienteId = seleccionado.id;
+    const consulta = ++solicitudControlesActual.current;
+    const vigente = () => expedienteDetalleActual.current === expedienteId && solicitudControlesActual.current === consulta;
+    setConsultaControles('CONSULTANDO');
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${expedienteId}/validacion`);
+      if (!vigente()) return;
+      if (!res.ok) {
+        const mensajeError = await obtenerMensajeError(res);
+        if (vigente()) {
+          setValidacion(null);
+          setConsultaControles('ERROR');
+          avisar(mensajeError, 'error');
+        }
+        return;
+      }
+      const controles: Validacion = await res.json();
+      if (controles.expediente_id !== expedienteId) throw new Error('Respuesta de otro expediente.');
+      if (vigente()) {
+        setValidacion(controles);
+        setConsultaControles('LISTA');
+      }
+    } catch {
+      if (vigente()) {
+        setValidacion(null);
+        setConsultaControles('ERROR');
+        avisar('No se pudieron consultar los controles administrativos.', 'error');
+      }
     }
-    const controles = await res.json();
-    if (expedienteDetalleActual.current !== seleccionado.id) return;
-    setValidacion(controles);
-    if (mostrarPestana) setTabDetalle('validacion');
   }
 
   async function cargarChecklistFisico() {
-    if (!seleccionado) return;
-    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/checklist-fisico`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data) setChecklistFisico(data);
+    if (!seleccionado || expedienteTerminal || !puedeOperarDocumentos) return;
+    const id = seleccionado.id;
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${id}/checklist-fisico`);
+      if (!res.ok) throw new Error(await obtenerMensajeError(res));
+      const datos: ChecklistFisico | null = await res.json();
+      if (expedienteDetalleActual.current !== id) return;
+      setChecklistFisico(datos ?? checklistFisicoVacio);
+      setMensaje('');
+      setMostrarChecklistFisico(true);
+    } catch (error) {
+      if (expedienteDetalleActual.current === id) avisar(error instanceof Error ? error.message : 'No se pudo consultar el checklist físico.', 'error');
     }
-    setMostrarChecklistFisico(true);
   }
 
   async function guardarChecklistFisico() {
-    if (!seleccionado) return;
-
-    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/checklist-fisico`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...checklistFisico, usuario: decisionUsuarioRegistrante }),
-    });
-
-    if (!res.ok) {
-      avisar(await obtenerMensajeError(res), 'error');
-      return;
+    if (!seleccionado || expedienteTerminal || !puedeOperarDocumentos || guardandoChecklist) return;
+    const id = seleccionado.id;
+    setGuardandoChecklist(true);
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${id}/checklist-fisico`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...checklistFisico, usuario: decisionUsuarioRegistrante }),
+      });
+      if (!res.ok) throw new Error(await obtenerMensajeError(res));
+      const data = await res.json();
+      if (expedienteDetalleActual.current !== id) return;
+      setChecklistFisico(data);
+      setMostrarChecklistFisico(false);
+      avisar('Checklist físico registrado. Consultá si corresponde revalidar el expediente.', 'ok');
+      await consultarValidacion();
+    } catch (error) {
+      if (expedienteDetalleActual.current === id) avisar(error instanceof Error ? error.message : 'No se pudo guardar el checklist físico.', 'error');
+    } finally {
+      setGuardandoChecklist(false);
     }
-
-    const data = await res.json();
-    if (expedienteDetalleActual.current !== seleccionado.id) return;
-    setChecklistFisico(data);
-    setMostrarChecklistFisico(false);
-    avisar('Checklist físico registrado. Consultá si corresponde revalidar el expediente.', 'ok');
-    await consultarValidacion(false);
   }
 
   async function validarExpediente() {
-    if (!seleccionado) return;
+    if (!seleccionado || expedienteTerminal || !responsableOP) return;
     const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/validar`, { method: 'POST' });
 
     if (!res.ok) {
       avisar(await obtenerMensajeError(res), 'error');
-      await consultarValidacion(false);
+      await consultarValidacion();
       return;
     }
 
@@ -2057,7 +2062,7 @@ function App() {
   }
 
   async function validarConObservaciones() {
-    if (!seleccionado) return;
+    if (!seleccionado || expedienteTerminal || !responsableOP) return;
 
     if (motivoObservacion.trim().length < 10) {
       avisar('Ingresá un motivo administrativo de al menos 10 caracteres.', 'error');
@@ -2072,7 +2077,7 @@ function App() {
 
     if (!res.ok) {
       avisar(await obtenerMensajeError(res), 'error');
-      await consultarValidacion(false);
+      await consultarValidacion();
       return;
     }
 
@@ -2081,17 +2086,16 @@ function App() {
     avisar('Expediente validado con observaciones. La decisión quedó registrada en historial.', 'ok');
   }
 
-  async function descargarDisposicionEmitida() {
-    const dispone = disposicionEmitidaDetalle;
+  async function descargarDisposicionEmitida(dispone = disposicionEmitidaDetalle) {
     if (!dispone?.ruta_docx?.trim()) {
-      setErrorDisposicionEmitida('La Disposición emitida no posee un archivo disponible para descargar.');
+      avisar('La Disposición emitida no posee un archivo disponible para descargar.', 'error');
       return;
     }
     try {
       await descargarArchivoDisposicion(dispone.id_disposicion, dispone.numero_disposicion);
     } catch (error) {
       if (expedienteDetalleActual.current === dispone.expediente_id) {
-        setErrorDisposicionEmitida(error instanceof Error ? error.message : 'No se pudo descargar la disposición.');
+        avisar(error instanceof Error ? error.message : 'No se pudo descargar la disposición.', 'error');
       }
     }
   }
@@ -2198,7 +2202,6 @@ function App() {
   }, [seleccionado?.id]);
 
   useEffect(() => {
-    setMostrarTextoDisposicionEmitida(false);
   }, [seleccionado?.id]);
 
   const diag = diagnosticoIA(analisis);
@@ -2206,7 +2209,6 @@ function App() {
   const confiabilidad = confiabilidadIA(analisis);
   const tieneOP = documentos.some((documento) => documento.tipo === 'OP');
   const documentosOP = documentos.filter((documento) => documento.tipo === 'OP');
-  const documentosComplementarios = documentos.filter((documento) => documento.tipo !== 'OP');
   const opConExtraccionFallida = analisis?.modo === 'EXTRACCION_FALLIDA';
   const opConBloqueoDeterministico = Boolean(analisis?.bloqueos_deterministicos?.length);
   const validacionesAnalisisVisibles = opConBloqueoDeterministico
@@ -2242,15 +2244,44 @@ function App() {
   const expedienteTerminal = ['CERRADO', 'DESISTIDO', 'ARCHIVADO'].includes(
     seleccionado?.estado || '',
   );
+  const permiteIncorporacion = puedeIncorporarDocumentos(expedienteTerminal, circuitoLegacy, usuarioSesion?.rol);
+  const puedeOperarDocumentos = usuarioSesion?.rol === 'ADMINISTRADOR' || usuarioSesion?.rol === 'SECRETARIO_TECNICO'
+    || usuarioSesion?.rol === 'OPERADOR';
+  const contratosElegiblesOP = contrataciones.filter((item) => item.estado === 'VIGENTE');
   const firmaPendiente = disposicionesEmitidas.some(
     (disposicion) => disposicion.estado_formalizacion !== 'FORMALIZADA',
   );
   const validacionAdministrativaCompleta = !subiendoOP && consultaValidacion === 'VIGENTE'
     && Boolean(seleccionado && validacionAdministrativa?.expediente_id === seleccionado.id);
+  const evidenciaAdministrativa = evidenciaValidacion(timeline);
+  const estadoAdministrativoVista = estadoValidacionVista({
+    expediente: seleccionado?.estado || '',
+    consulta: subiendoOP ? 'CONSULTANDO' : consultaValidacion,
+    controles: consultaControles === 'LISTA' ? validacion?.controles : undefined,
+    historicoRegistrado: Boolean(evidenciaAdministrativa.registro),
+    terminal: expedienteTerminal,
+  });
+  const registroAdministrativoVista = validacionAdministrativaCompleta && validacionAdministrativa ? {
+    fecha: validacionAdministrativa.fecha_validacion,
+    usuario: validacionAdministrativa.usuario,
+    motivo: validacionAdministrativa.motivo_observacion,
+  } : evidenciaAdministrativa.registro ? {
+    fecha: evidenciaAdministrativa.registro.fecha_hora,
+    usuario: evidenciaAdministrativa.registro.usuario,
+  } : undefined;
   const opsVigentes = documentosOP.filter((documento) => documento.estado_op !== 'INVALIDADA');
   const disposicionesPorDocumento = new Map(
     disposicionesEmitidas.map((disposicion) => [disposicion.documento_op_id, disposicion]),
   );
+  const responsableOP = ['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '');
+  function contextoOperativoOP(doc: (typeof documentosOP)[number]) {
+    const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
+    const cuitIncompatible = Boolean(doc.cuit_op && contrato
+      && doc.cuit_op.replace(/\D/g, '') !== contrato.proveedor_cuit.replace(/\D/g, ''));
+    const estadoOP = doc.estado_op === 'VIGENTE' && !doc.numero_op
+      ? 'PENDIENTE_IDENTIFICACION' : doc.estado_op;
+    return { cuitIncompatible, estadoOP, acto: disposicionesPorDocumento.get(doc.id) };
+  }
   const etapasOPCompletas = opsVigentes.length > 0 && opsVigentes.every((documento) => (
     documento.estado_op === 'VIGENTE'
     && Boolean(documento.numero_op)
@@ -2326,9 +2357,6 @@ function App() {
       obligatorio: true,
     },
   ];
-  const preparacionAdministrativaCompleta = controlesPreparacionAdministrativa.every(
-    (control) => !control.obligatorio || control.completo,
-  );
   const controlesPreparacionPendientes = controlesPreparacionAdministrativa.filter(
     (control) => control.obligatorio && !control.completo,
   );
@@ -2356,16 +2384,6 @@ function App() {
           : validacionAdministrativaCompleta
             ? 'op'
             : 'validacion');
-
-  const estadoOP = opConExtraccionFallida
-    ? 'Requiere atención'
-    : opConBloqueoDeterministico
-      ? 'Bloqueada por controles determinísticos'
-    : opAnalizadaCorrectamente
-      ? 'Analizada'
-      : tieneOP
-        ? 'Pendiente de análisis'
-        : 'No incorporada';
 
   const workflowSteps = [
     {
@@ -2424,60 +2442,146 @@ function App() {
   ];
 
   function desplazarABloque(id: string) {
+    const expedienteId = expedienteDetalleActual.current;
     window.setTimeout(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (expedienteId !== expedienteDetalleActual.current) return;
+      const destino = document.getElementById(id)
+        || document.querySelector<HTMLElement>('.e32-panels [role="tabpanel"]:not([hidden])');
+      if (!destino) return;
+      if (!destino.hasAttribute('tabindex')) destino.tabIndex = -1;
+      destino.focus({ preventScroll: true });
+      destino.scrollIntoView({ block: 'start' });
     }, 0);
+  }
+
+  function abrirPestanaExpediente(tab: TabDetalle, bloque?: string) {
+    setTabDetalle(tab);
+    if (tab === 'validacion' && !circuitoLegacy) void consultarValidacion();
+    if (bloque) desplazarABloque(bloque);
+  }
+
+  function abrirDetalleDocumento(id: string) {
+    setMensaje('');
+    setOrigenRelacionado(null);
+    setDetalleDisposicion(null);
+    setTabDetalle('documentos');
+    setDocumentosVisitados((actuales) => recordarDocumentoVisitado(actuales, id));
+    setDocumentoDetalle(id);
+  }
+
+  function abrirDetalleDisposicion(id: string) {
+    setMensaje('');
+    setOrigenRelacionado(null);
+    setDocumentoDetalle(null);
+    setTabDetalle('disposicion');
+    setDetalleDisposicion(id);
+  }
+
+  function abrirDetalleRelacionado(tipoActual: 'op' | 'disposicion', idActual: string, idDestino: string) {
+    const tipoDestino = tipoActual === 'op' ? 'disposicion' : 'op';
+    const vuelta = origenRelacionado?.tipo === tipoDestino && origenRelacionado.id === idDestino;
+    if (tipoDestino === 'op') abrirDetalleDocumento(idDestino);
+    else abrirDetalleDisposicion(idDestino);
+    if (!vuelta) setOrigenRelacionado({ tipo: tipoActual, id: idActual });
+    else enfocarVinculoRelacionado();
+  }
+
+  function volverAlDetalleDeOrigen() {
+    if (!origenRelacionado) return false;
+    if (origenRelacionado.tipo === 'op' && documentos.some((doc) => doc.id === origenRelacionado.id)) {
+      abrirDetalleDocumento(origenRelacionado.id);
+    } else if (origenRelacionado.tipo === 'disposicion') {
+      abrirDetalleDisposicion(origenRelacionado.id);
+    } else {
+      setOrigenRelacionado(null);
+      return false;
+    }
+    enfocarVinculoRelacionado();
+    return true;
+  }
+
+  function referenciasHistorial(evento: EventoHistorial): ReferenciaHistorial[] {
+    const referencias: ReferenciaHistorial[] = [];
+    const documento = documentos.find((item) => item.id === (evento.documento_op_id || evento.entidad_origen_id));
+    const numeroOP = textoMetadata(evento.metadatos, 'numero_op') || documento?.numero_op;
+    const numeroDisposicion = textoMetadata(evento.metadatos, 'numero_disposicion');
+    const esDisposicion = evento.tipo.startsWith('DISPOSICION_') || evento.entidad_origen === 'DISPOSICION';
+    const acto = esDisposicion ? disposicionesEmitidas.find((item) => item.id_disposicion === evento.entidad_origen_id)
+      || (numeroDisposicion
+        ? disposicionesEmitidas.find((item) => item.numero_disposicion === numeroDisposicion)
+        : evento.documento_op_id ? disposicionesPorDocumento.get(evento.documento_op_id) : undefined) : undefined;
+    const contrato = contrataciones.find((item) => item.id === (textoMetadata(evento.metadatos, 'contratacion_id')
+      || (evento.entidad_origen === 'CONTRATACION' ? evento.entidad_origen_id : null)));
+    const proveedorRelacionado = contrataciones.find((item) => item.id === documento?.contratacion_id)?.proveedor_razon_social;
+    if (evento.documento_op_id || numeroOP || documento?.tipo === 'OP') referencias.push({
+      tipo: 'documento', id: documento?.id, etiqueta: numeroOP ? `OP ${normalizarNumeroOP(numeroOP)}` : 'OP sin número registrado',
+      busqueda: documento ? [documento.nombre_archivo, documento.cuit_op, proveedorRelacionado].filter(Boolean).join(' ') : undefined,
+    });
+    else if (documento) referencias.push({ tipo: 'documento', id: documento.id, etiqueta: documento.nombre_archivo });
+    if (acto || numeroDisposicion) referencias.push({
+      tipo: 'disposicion', id: acto ? acto.documento_op_id || idDisposicionLegacy : undefined,
+      etiqueta: `Disposición ${numeroDisposicion || acto?.numero_disposicion}`, busqueda: acto?.proveedor,
+    });
+    if (contrato) referencias.push({
+      tipo: 'contratacion', id: contrato.id, etiqueta: `Contratación · ${contrato.objeto}`,
+      busqueda: `${contrato.proveedor_razon_social} ${contrato.proveedor_cuit}`,
+    });
+    return referencias;
+  }
+
+  function consultarDesdeHistorial(referencia: ReferenciaHistorial, boton: HTMLButtonElement) {
+    if (!referencia.id) return;
+    retornoHistorial.current = { boton, scrollY: window.scrollY };
+    if (referencia.tipo === 'documento') abrirDetalleDocumento(referencia.id);
+    else if (referencia.tipo === 'disposicion') abrirDetalleDisposicion(referencia.id);
+    else {
+      setTabDetalle('contrataciones');
+      setContratacionDetalle(referencia.id);
+    }
+  }
+
+  function volverAlHistorial() {
+    const origen = retornoHistorial.current;
+    if (!origen) return false;
+    retornoHistorial.current = null;
+    setTabDetalle('historial');
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: origen.scrollY, behavior: 'instant' });
+      origen.boton.focus({ preventScroll: true });
+    });
+    return true;
+  }
+
+  function enfocarVinculoRelacionado() {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('dialog[open] [data-detalle-relacionado]')?.focus({ preventScroll: true });
+    });
+  }
+
+  function cerrarIncorporacion(tipo: 'op' | 'documento') {
+    setIncorporacion(null);
+    requestAnimationFrame(() => document.getElementById(`incorporar-${tipo}`)?.focus());
   }
 
   function navegarAProximaAccion() {
     if (!proximaAccionSeleccionada) return;
-
-    const codigo = proximaAccionSeleccionada.codigo;
-    if (codigo === 'CONSULTAR_HISTORIAL') {
-      setTabDetalle('historial');
-      desplazarABloque('expediente-contenido-operativo');
-      return;
-    }
-    if (codigo === 'COMPLETAR_PREPARACION') {
-      desplazarABloque('expediente-preparacion');
-      return;
-    }
-    if (['COMPLETAR_VALIDACION', 'REVALIDAR_EXPEDIENTE'].includes(codigo)) {
-      void consultarValidacion().then(() => desplazarABloque('expediente-validacion'));
-      return;
-    }
-    if (codigo === 'SELECCIONAR_PROVEEDOR') {
-      desplazarABloque('expediente-proveedor');
-      return;
-    }
-    if ([
-      'INCORPORAR_OP',
-      'CONTROLAR_PROVEEDOR',
-      'REGULARIZAR_PROVEEDOR',
-      'REVISAR_DOCUMENTACION_OP',
-      'VINCULAR_OP_CONTRATACION',
-      'PREPARAR_DISPOSICION',
-      'REGISTRAR_FORMALIZACION',
-    ].includes(codigo)) {
+    if (proximaAccionSeleccionada.codigo === 'INCORPORAR_OP' && permiteIncorporacion) {
+      setMensaje('');
       setTabDetalle('documentos');
-      desplazarABloque(
-        proximaAccionSeleccionada.documento_op_id
-          ? `documento-${proximaAccionSeleccionada.documento_op_id}`
-          : 'expediente-documentos',
-      );
+      setIncorporacion('op');
       return;
     }
-    if (['CERRAR_EXPEDIENTE', 'ARCHIVAR_EXPEDIENTE'].includes(codigo)) {
-      desplazarABloque('expediente-finalizacion');
-      return;
+    const { tab, bloque } = destinoProximaAccion(
+      proximaAccionSeleccionada.codigo, proximaAccionSeleccionada.documento_op_id, circuitoLegacy,
+    );
+    if (tab === 'documentos' && proximaAccionSeleccionada.documento_op_id
+        && documentos.some((doc) => doc.id === proximaAccionSeleccionada.documento_op_id)) {
+      abrirDetalleDocumento(proximaAccionSeleccionada.documento_op_id);
+    } else if (tab === 'disposicion' && (proximaAccionSeleccionada.documento_op_id || bloque === idDisposicionLegacy)) {
+      abrirDetalleDisposicion(proximaAccionSeleccionada.documento_op_id || idDisposicionLegacy);
+    } else {
+      abrirPestanaExpediente(tab, bloque);
     }
-    if (codigo === 'REGISTRAR_FIRMA_LEGACY') {
-      setTabDetalle('workflow');
-      desplazarABloque('expediente-actuacion-legacy');
-      return;
-    }
-    setTabDetalle('workflow');
-    desplazarABloque('expediente-contenido-operativo');
   }
 
   const accionPrincipal = (() => {
@@ -2493,15 +2597,15 @@ function App() {
       return {
         descripcion: 'El Expediente está finalizado. Sus actuaciones permanecen disponibles para consulta histórica.',
         etiqueta: 'Consultar historial',
-        ejecutar: () => setTabDetalle('historial'),
+        ejecutar: () => abrirPestanaExpediente('historial', 'expediente-historial'),
       };
     }
 
     if (disposicionEmitida) {
       return {
         descripcion: 'La disposición fue emitida y se encuentra disponible para su descarga.',
-        etiqueta: 'Descargar disposición',
-        ejecutar: descargarDisposicionEmitida,
+        etiqueta: 'Ver disposición',
+        ejecutar: () => abrirPestanaExpediente('disposicion', 'expediente-disposiciones'),
       };
     }
 
@@ -2509,7 +2613,7 @@ function App() {
       return {
         descripcion: 'La Orden de Pago fue incorporada, pero requiere revisión antes de continuar.',
         etiqueta: 'Revisar documentación',
-        ejecutar: () => setTabDetalle('documentos'),
+        ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
     }
 
@@ -2517,7 +2621,7 @@ function App() {
       return {
         descripcion: 'Administre el control y la Disposición desde cada Orden de Pago.',
         etiqueta: 'Ver Órdenes de Pago',
-        ejecutar: () => setTabDetalle('documentos'),
+        ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
     }
 
@@ -2525,7 +2629,11 @@ function App() {
       return {
         descripcion: 'La Orden de Pago fue incorporada y está pendiente de análisis.',
         etiqueta: 'Analizar Orden de Pago',
-        ejecutar: analizarOP,
+        ejecutar: () => {
+          setTabDetalle('documentos');
+          setMostrarAnalisis(true);
+          desplazarABloque('expediente-analisis');
+        },
       };
     }
 
@@ -2533,7 +2641,7 @@ function App() {
       return {
         descripcion: 'La validación administrativa está completa. Corresponde incorporar la Orden de Pago.',
         etiqueta: 'Incorporar Orden de Pago',
-        ejecutar: () => setTabDetalle('documentos'),
+        ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
     }
 
@@ -2541,7 +2649,7 @@ function App() {
       return {
         descripcion: 'Los controles están completos. Corresponde validar administrativamente el expediente.',
         etiqueta: 'Validar expediente',
-        ejecutar: validarExpediente,
+        ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
 
@@ -2549,14 +2657,14 @@ function App() {
       return {
         descripcion: 'La validación presenta observaciones que deben resolverse o acreditarse.',
         etiqueta: 'Completar checklist físico',
-        ejecutar: cargarChecklistFisico,
+        ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
 
     return {
       descripcion: 'El expediente requiere completar su validación administrativa.',
       etiqueta: 'Completar validación',
-      ejecutar: cargarChecklistFisico,
+      ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
     };
   })();
 
@@ -2751,9 +2859,12 @@ function App() {
                 : 'Secretaría Técnica'}
             </span>
           </div>
-          <div className="institutional-context">
-            <strong>Secretaría Técnica</strong>
-            <span>Consejo Escolar General Alvarado</span>
+          <div className="topbar-actions">
+            <div className="institutional-context">
+              <strong>Secretaría Técnica</strong>
+              <span>Consejo Escolar General Alvarado</span>
+            </div>
+            <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={onLogout} />
           </div>
         </header>
         )}
@@ -3131,9 +3242,10 @@ function App() {
                     <ArrowLeft aria-hidden="true" /> Volver a Solicitudes
                   </button>
                   <h3>Gestión de la Solicitud</h3>
-                  <button className="secondary" type="button" disabled>
-                    Acciones
-                  </button>
+                  <div className="topbar-actions">
+                    <button className="secondary" type="button" disabled>Acciones</button>
+                    <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={onLogout} />
+                  </div>
                 </div>
 
                 <section className="card solicitud-case-header">
@@ -3654,16 +3766,23 @@ function App() {
         )}
 
         {pantalla === 'detalle' && seleccionado && (
-          <section className="expediente-page">
-            {errorCargaDetalle && <div className="notice error" role="alert">{errorCargaDetalle}</div>}
-            <div className="expediente-header">
-              <div className="expediente-identity">
-                <span className="eyebrow">Expediente</span>
-                <h2>{seleccionado.numero_interno.trim() || 'Sin número interno asignado'}</h2>
-                {puedeEditarNumeros && (
-                  <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Editar datos administrativos</button>
-                )}
-                {edicionNumeros && puedeEditarNumeros && (
+          <section className="expediente-page e32-expediente" key={seleccionado.id}>
+            <div className="e32-header">
+              <SectionHeader title={seleccionado.numero_interno.trim() || 'Sin número interno asignado'}
+                detail={<>
+                  <div>{solicitudOrigenExpediente?.establecimiento || seleccionado.establecimiento || 'Establecimiento pendiente'}</div>
+                  <div>{seleccionado.objeto || 'Objeto pendiente'}</div>
+                </>}
+                actions={<>
+                  {circuitoLegacy && <span className="badge gray">Circuito histórico</span>}
+                  <span className={estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).clase}>
+                    {estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).texto}
+                  </span>
+                  <span>{fondoIntervinienteExpediente ? etiquetaFondoInterviniente(fondoIntervinienteExpediente) : 'Fondo sin informar'}</span>
+                  {puedeEditarNumeros && <Button onClick={abrirEdicionNumeros}>Editar datos administrativos</Button>}
+                </>}
+              />
+              {edicionNumeros && puedeEditarNumeros && (
                   <dialog className="modal-card modal-datos-administrativos" aria-label="Editar datos administrativos"
                     ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
                     onCancel={(e) => { e.preventDefault(); if (!guardandoNumeros) setEdicionNumeros(null); }}>
@@ -3679,140 +3798,109 @@ function App() {
                       </label>
                       {errorNumeros && <p role="alert">{errorNumeros}</p>}
                       <div className="modal-datos-acciones">
-                        <button type="button" className="secondary" disabled={guardandoNumeros} onClick={() => setEdicionNumeros(null)}>Cancelar</button>
-                        <button type="submit" disabled={guardandoNumeros}>{guardandoNumeros ? 'Guardando…' : 'Guardar'}</button>
+                        <Button variant="neutral" disabled={guardandoNumeros} onClick={() => setEdicionNumeros(null)}>Cancelar</Button>
+                        <Button variant="primary" type="submit" disabled={guardandoNumeros}>{guardandoNumeros ? 'Guardando…' : 'Guardar'}</Button>
                       </div>
                     </form>
                   </dialog>
-                )}
-                <div className="expediente-header-facts">
-                  <span><strong>GDEBA</strong> {seleccionado.numero_gdeba || 'No informado'}</span>
-                  <span>
-                    <strong>Establecimiento</strong>{' '}
-                    {solicitudOrigenExpediente?.establecimiento
-                      || seleccionado.establecimiento
-                      || 'No disponible'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="expediente-header-status">
-                {circuitoLegacy && (
-                  <span className="badge gray">Circuito histórico / legacy</span>
-                )}
-                <span className={estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).clase}>
-                  {estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).texto}
-                </span>
-                {!seleccionado.numero_interno.trim() && !expedienteTerminal && (
-                  <div className="notice warning">
-                    Falta el número interno para validar administrativamente el expediente.
-                    {puedeEditarNumeros && (
-                      <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Completar número interno</button>
-                    )}
-                  </div>
-                )}
-                <div>
-                  <span>Fondo Interviniente</span>
-                  <strong>
-                    {fondoIntervinienteExpediente
-                      ? etiquetaFondoInterviniente(fondoIntervinienteExpediente)
-                      : 'No disponible'}
-                  </strong>
-                </div>
-              </div>
-
-              <section className="expediente-primary-action" aria-label="Próxima acción del Expediente">
-                <span className="eyebrow">
-                  {expedienteTerminal && proximaAccionSeleccionada?.codigo === 'CONSULTAR_HISTORIAL'
-                    ? 'Modo consulta'
-                    : 'Próxima acción'}
-                </span>
-                <strong>{accionPrincipal.etiqueta}</strong>
-                {proximaAccionSeleccionada?.documento_op_id && (
-                  <span className="badge blue">OP {proximaAccionSeleccionada.documento_op_id}</span>
-                )}
-                <p>{accionPrincipal.descripcion}</p>
-                <button className="primary" type="button" onClick={accionPrincipal.ejecutar}>
-                  {expedienteArchivado ? 'Consultar historial' : 'Ir al bloque correspondiente'}
-                </button>
-              </section>
+              )}
             </div>
-
-            <section className="card expediente-origin-section">
-              <div className="card-title">
-                <h3>Resumen del Expediente</h3>
-              </div>
-              <div className="expediente-summary-grid">
-                <div className="expediente-summary-group">
-                  <h4>Origen</h4>
-                  <div className="expediente-summary-primary">
-                    <span>Solicitud</span>
-                    <strong>{solicitudOrigenExpediente?.numero_solicitud || (expedienteDeOrigenManual ? 'No aplica · ingreso manual' : 'No disponible')}</strong>
+            <ExpedienteEconomia expedienteId={seleccionado.id} revision={revisionDetalle}
+              aplica={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR'}
+              etapas={<Stages items={workflowSteps.map((etapa) => ({
+                id: etapa.id, label: etapa.texto,
+                status: etapa.estado === 'completed' ? 'Completa'
+                  : circuitoLegacy && etapa.id === 'validacion' ? 'No aplica'
+                    : etapa.estado === 'current' ? 'En curso'
+                    : etapa.estado === 'attention' ? 'Requiere atención'
+                      : etapa.estado === 'blocked' && !circuitoLegacy ? 'Bloqueada' : 'Pendiente',
+              }))} />}>
+              <section className="e32-next" aria-label="Próxima acción del expediente">
+                <div><strong>{expedienteArchivado || (expedienteTerminal && accionPrincipal.etiqueta === 'Consultar historial') ? 'Modo consulta' : 'Próxima acción'}</strong>
+                  <p>{accionPrincipal.descripcion}</p></div>
+                {!expedienteArchivado && accionPrincipal.etiqueta !== 'Consultar historial' &&
+                  <Button variant="primary" onClick={accionPrincipal.ejecutar}>{accionPrincipal.etiqueta}</Button>}
+              </section>
+            </ExpedienteEconomia>
+            {errorCargaDetalle && <Notice tone="danger" title={errorCargaDetalle} />}
+            {!seleccionado.numero_interno.trim() && !expedienteTerminal && <Notice tone="warning" title="Falta el número interno para validar administrativamente el expediente.">
+              {puedeEditarNumeros && <Button onClick={abrirEdicionNumeros}>Completar número interno</Button>}
+            </Notice>}
+            {!circuitoLegacy && !expedienteTerminal && !validacionAdministrativaCompleta && <Notice tone="warning"
+              title={`${textoValidacionAdministrativa[subiendoOP ? 'CONSULTANDO' : consultaValidacion]}. La emisión está bloqueada.`}>
+              <Button onClick={() => abrirPestanaExpediente('validacion', 'expediente-validacion')}>{consultaValidacion === 'PENDIENTE' ? 'Ir a validar o revalidar' : 'Consultar validación'}</Button>
+            </Notice>}
+            {!expedienteTerminal && Boolean(analisis?.bloqueos_deterministicos?.length) && <Notice tone="danger" title="Bloqueos del análisis documental">
+              <ul>{analisis?.bloqueos_deterministicos?.map((bloqueo, index) => <li key={index}>{bloqueo}</li>)}</ul>
+            </Notice>}
+            <div id="expediente-contenido-operativo" className="e32-panels">
+              <Tabs<TabDetalle> label="Detalle del expediente" active={tabDetalle}
+                onChange={(id) => { if (id !== tabDetalle) abrirPestanaExpediente(id); }}
+                defer items={organizarPestanas({
+                workflow: <>
+                  <section className="card expediente-origin-section">
+                    <h3>Datos administrativos</h3>
+                    <div className="expediente-summary-grid e33-admin">
+                      <div className="expediente-summary-group">
+                        <h4>Origen</h4>
+                        <div><span>Ingreso</span><strong>{expedienteDeOrigenManual ? 'Manual' : 'Desde Solicitud'}</strong></div>
+                        {!expedienteDeOrigenManual && <div><span>Solicitud</span>
+                          {solicitudOrigenExpediente ? <button className="link e33-detail-link" type="button" onClick={abrirSolicitudOrigen}>
+                            {solicitudOrigenExpediente.numero_solicitud}
+                          </button> : <strong>{seleccionado.solicitud_intervencion_id || 'Pendiente de consulta'}</strong>}
+                        </div>}
+                        <div><span>ID SUNA</span><strong>{solicitudOrigenExpediente?.id_suna || seleccionado.id_suna || 'Sin informar'}</strong></div>
+                      </div>
+                      <div className="expediente-summary-group">
+                        <h4>Decisión</h4>
+                        {expedienteDeOrigenManual ? <p className="muted">No aplica · ingreso manual</p> : <>
+                          <div><span>Resultado</span><strong>{decisionOrigenExpediente?.resultado || 'No disponible'}</strong></div>
+                          <div><span>Autoridad</span><strong>{decisionOrigenExpediente?.autoridad_decisora || 'No disponible'}</strong></div>
+                          <div><span>Fecha</span><strong>{formatearFechaArgentina(decisionOrigenExpediente?.fecha_decision)}</strong></div>
+                        </>}
+                      </div>
+                      <div className="expediente-summary-group">
+                        <h4>Trámite</h4>
+                        <div><span>Tipo</span><strong>{seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' ? 'Fondo Compensador' : seleccionado.tipo_tramite || 'No disponible'}</strong></div>
+                        <div><span>Número GDEBA</span><strong>{seleccionado.numero_gdeba || 'Opcional · sin informar'}</strong></div>
+                      </div>
+                      {(seleccionado.fecha_cierre || seleccionado.fecha_archivo) && <div className="expediente-summary-group">
+                        <h4>Cierre y archivo</h4>
+                        {seleccionado.fecha_cierre && <div><span>Fecha de cierre</span><strong>{formatearFechaArgentina(seleccionado.fecha_cierre)}</strong></div>}
+                        {seleccionado.fecha_archivo && <div><span>Fecha de archivo</span><strong>{formatearFechaArgentina(seleccionado.fecha_archivo)}</strong></div>}
+                      </div>}
+                    </div>
+                  </section>
+                  <div className="e33-summary-tables">
+                    <section className="card">
+                      <CompactTable caption="Síntesis contractual">
+                        <thead><tr><th scope="col">Objeto y proveedor</th><th scope="col">Estado</th></tr></thead>
+                        <tbody>{contrataciones.length ? contrataciones.map((contrato) => <tr key={contrato.id}>
+                          <td><button className="link e33-detail-link" type="button" onClick={() => {
+                            setContratacionDetalle(contrato.id);
+                            abrirPestanaExpediente('contrataciones');
+                          }}>{contrato.objeto}</button><small>{contrato.proveedor_razon_social}</small></td>
+                          <td><EstadoContrato estado={contrato.estado} /></td>
+                        </tr>) : <tr><td colSpan={2}>{seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' ? 'Sin contrataciones registradas' : 'No aplica al tipo de trámite'}</td></tr>}</tbody>
+                      </CompactTable>
+                    </section>
+                    <section className="card">
+                      <CompactTable caption="Disposiciones emitidas y formalizadas">
+                        <thead><tr><th scope="col">Disposición</th><th scope="col">OP</th><th scope="col">Importe</th><th scope="col">Estado</th></tr></thead>
+                        <tbody>{disposicionesEmitidas.length ? disposicionesEmitidas.map((acto) => <tr key={acto.id_disposicion}>
+                          <td><button className="link e33-detail-link" type="button" onClick={() => abrirDetalleDisposicion(
+                            acto.documento_op_id || idDisposicionLegacy
+                          )}>{acto.numero_disposicion}</button></td>
+                          <td>{normalizarNumeroOP(acto.numero_op)}</td><td className="ds-amount">{moneda(acto.importe)}</td>
+                          <td>{acto.estado_formalizacion === 'FORMALIZADA' || acto.fecha_formalizacion ? 'Formalizada' : 'Emitida'}</td>
+                        </tr>) : disposicionEmitida ? <tr><td colSpan={4}>
+                          <button className="link e33-detail-link" type="button" onClick={() => abrirPestanaExpediente('disposicion', 'expediente-disposiciones')}>
+                            {seleccionado.numero_disposicion || 'Consultar disposición emitida'}
+                          </button>
+                        </td></tr> : <tr><td colSpan={4}>Sin disposiciones emitidas.</td></tr>}</tbody>
+                      </CompactTable>
+                    </section>
                   </div>
-                  <div>
-                    <span>ID SUNA</span>
-                    <strong>{solicitudOrigenExpediente?.id_suna || seleccionado.id_suna || (expedienteDeOrigenManual ? 'No informado' : 'No disponible')}</strong>
-                  </div>
-                </div>
-
-                <div className="expediente-summary-group">
-                  <h4>Intervención</h4>
-                  <div className="expediente-summary-primary">
-                    <span>Escuela o establecimiento</span>
-                    <strong>
-                      {solicitudOrigenExpediente?.establecimiento
-                        || seleccionado.establecimiento
-                        || 'No disponible'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Objeto</span>
-                    <strong>{seleccionado.objeto || 'No disponible'}</strong>
-                  </div>
-                </div>
-
-                <div className="expediente-summary-group">
-                  <h4>Decisión</h4>
-                  <div className="expediente-summary-primary">
-                    <span>Resultado</span>
-                    <strong>{decisionOrigenExpediente?.resultado || (expedienteDeOrigenManual ? 'No aplica · ingreso manual' : 'No disponible')}</strong>
-                  </div>
-                  <div>
-                    <span>Autoridad</span>
-                    <strong>{decisionOrigenExpediente?.autoridad_decisora || (expedienteDeOrigenManual ? 'No aplica · ingreso manual' : 'No disponible')}</strong>
-                  </div>
-                  <div>
-                    <span>Fecha</span>
-                    <strong>{decisionOrigenExpediente?.fecha_decision ? formatearFechaArgentina(decisionOrigenExpediente.fecha_decision) : (expedienteDeOrigenManual ? 'No aplica · ingreso manual' : 'No disponible')}</strong>
-                  </div>
-                </div>
-
-                <div className="expediente-summary-group">
-                  <h4>Administración</h4>
-                  <div>
-                    <span>Fondo Interviniente</span>
-                    <strong>
-                      {fondoIntervinienteExpediente
-                        ? `${etiquetaFondoInterviniente(fondoIntervinienteExpediente)}${!decisionOrigenExpediente && fondoIntervinienteExpediente === 'FONDO_COMPENSADOR' ? ' (derivado del tipo de trámite)' : ''}`
-                        : 'No disponible'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Tipo de trámite</span>
-                    <strong>
-                      {seleccionado.tipo_tramite === 'FONDO_COMPENSADOR'
-                        ? 'Fondo Compensador'
-                        : seleccionado.tipo_tramite || 'No disponible'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Número GDEBA</span>
-                    <strong>{seleccionado.numero_gdeba || 'No disponible'}</strong>
-                  </div>
-                </div>
-              </div>
-            </section>
-
             <div id="expediente-finalizacion" className="expediente-scroll-target">
             {(!circuitoLegacy || seleccionado.estado === 'ARCHIVADO') && (
               <CompletitudExpedienteCard
@@ -3829,329 +3917,89 @@ function App() {
               />
             )}
             </div>
-
+                </>,
+                contrataciones: <>
             {seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && <ControlEconomicoContractual
               key={seleccionado.id}
-              revision={revisionDetalle}
               expedienteId={seleccionado.id}
               estadoExpediente={seleccionado.estado}
+              responsable={responsableOP}
               contratos={contrataciones}
+              ordenes={documentosOP}
+              revision={revisionDetalle}
+              seleccion={contratacionDetalle}
+              onSeleccionar={setContratacionDetalle}
+              onVolverAlOrigen={volverAlHistorial}
+              nombreResponsable={(contrato) => nombreResponsableContrato(contrato, timeline, usuarioSesion)}
             />}
-
+                  {seleccionado.tipo_tramite !== 'FONDO_COMPENSADOR' && <p className="empty">No aplica al tipo de trámite.</p>}
             {!circuitoLegacy && seleccionado.solicitud_intervencion_id && <div id="expediente-proveedor" className="expediente-scroll-target"><ProveedorActualCard
                 expedienteId={seleccionado.id}
                 seleccionadoPor={decisionUsuarioRegistrante}
                 revisionProveedor={revisionDetalle}
                 soloLectura={expedienteTerminal}
+                omitirSinSeleccion={contrataciones.length > 0}
               /></div>}
-
-            {!circuitoLegacy && !expedienteTerminal && <section
-              id="expediente-preparacion"
-              className={`card administrative-preparation ${
-                preparacionAdministrativaCompleta ? 'complete' : ''
-              }`}
-            >
-              <div className="card-title">
-                <h3>Preparación Administrativa</h3>
-                <span className="muted">
-                  {controlesPreparacionPendientes.length === 0
-                    ? 'Completa'
-                    : `${controlesPreparacionPendientes.length} pendiente${
-                      controlesPreparacionPendientes.length === 1 ? '' : 's'
-                    }`}
-                </span>
-              </div>
-              <div className="administrative-preparation-grid">
-                {controlesPreparacionAdministrativa.map((control) => (
-                  <div className="administrative-preparation-item" key={control.texto}>
-                    <span aria-hidden="true">{control.completo ? <CircleCheck /> : <Circle />}</span>
-                    <span>{control.texto.replace(/\.$/, '')}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="administrative-preparation-legend" aria-label="Referencia de estados">
-                <span><Circle aria-hidden="true" /> Pendiente</span>
-                <span><CircleCheck aria-hidden="true" /> Completo</span>
-              </div>
-            </section>}
-
-            {!circuitoLegacy && <div className="workflow-steps" aria-label="Etapas del trámite">
-              {workflowSteps.map((etapa) => (
-                <div className={`workflow-step ${etapa.estado}`} key={etapa.id}>
-                  <span className="workflow-step-number">
-                    <IconoEtapaWorkflow id={etapa.id} completada={etapa.estado === 'completed'} />
-                  </span>
-                  <span>{etapa.texto}</span>
-                </div>
-              ))}
-            </div>}
-
-            {disposicionEmitida && (
-              <nav className="workflow-final-navigation" aria-label="Consultas del expediente">
-                <button className={tabDetalle === 'workflow' ? 'active' : ''} type="button" onClick={() => setTabDetalle('workflow')}>
-                  <CircleDot aria-hidden="true" /> Estado del trámite
-                </button>
-                <button className={tabDetalle === 'documentos' ? 'active' : ''} type="button" onClick={() => { void abrirDocumentos(); }}>
-                  <FileText aria-hidden="true" /> Documentos
-                </button>
-                {!circuitoLegacy && <button className={tabDetalle === 'ia' ? 'active' : ''} type="button" onClick={() => setTabDetalle('ia')}>
-                  <ScanSearch aria-hidden="true" /> Análisis
-                </button>}
-                <button className={tabDetalle === 'historial' ? 'active' : ''} type="button" onClick={() => setTabDetalle('historial')}>
-                  <History aria-hidden="true" /> Historial
-                </button>
-                {!circuitoLegacy && <button className={tabDetalle === 'validacion' ? 'active' : ''} type="button" onClick={() => void consultarValidacion()}>
-                  <CircleCheck aria-hidden="true" /> Validación
-                </button>}
-                {solicitudOrigenExpediente && (
-                  <button type="button" onClick={abrirSolicitudOrigen}>
-                    <ExternalLink aria-hidden="true" /> Abrir Solicitud
-                  </button>
-                )}
-              </nav>
-            )}
-
-            <div id="expediente-contenido-operativo" className={`workflow-layout ${disposicionEmitida ? 'final-state' : ''}`}>
-              <section className="expediente-main">
-                {tabDetalle === 'workflow' && (
-                  <>
-                  <div className="card">
-                    <div className="card-title">
-                      <div>
-                        <span className="eyebrow">Etapa actual</span>
-                        <h3>
-                          {etapaWorkflow === 'validacion'
-                            ? 'Validación administrativa'
-                            : etapaWorkflow === 'op'
-                              ? 'Orden de Pago'
-                              : etapaWorkflow === 'disposicion'
-                                ? 'Disposición'
-                                : etapaWorkflow === 'archivo'
-                                  ? 'Archivo'
-                                  : 'Formalización'}
-                        </h3>
-                      </div>
-                      {opConExtraccionFallida && <span className="badge red">Requiere atención</span>}
-                    </div>
-
-                    <div className="workflow-active-status">
-                      {etapaWorkflow === 'validacion' && (
-                        <article>
-                        <span>Validación administrativa</span>
-                        <strong>
-                          {textoValidacionAdministrativa[consultaValidacion]}
-                        </strong>
-                        </article>
-                      )}
-                      {etapaWorkflow === 'op' && (
-                        <article className={opConExtraccionFallida ? 'attention' : ''}>
-                          <span>Orden de Pago</span>
-                          <strong>{estadoOP}</strong>
-                        </article>
-                      )}
-                      {etapaWorkflow === 'disposicion' && (
-                        <article>
-                          <span>Disposición</span>
-                          <strong>Gestionar por Orden de Pago</strong>
-                        </article>
-                      )}
-                      {etapaWorkflow === 'formalizacion' && (
-                        <article>
-                          <span>Formalización</span>
-                          <strong>{seleccionado.numero_disposicion || 'Disposición emitida'}</strong>
-                        </article>
-                      )}
-                      {etapaWorkflow === 'archivo' && (
-                        <article>
-                          <span>Archivo</span>
-                          <strong>{estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).texto}</strong>
-                        </article>
-                      )}
-                    </div>
-                  </div>
-                  {disposicionEmitida && (
-                    <div id={circuitoLegacy ? 'expediente-actuacion-legacy' : undefined} className="card expediente-scroll-target">
-                      <div className="card-title">
-                        <div>
-                          <span className="eyebrow">Acto administrativo emitido</span>
-                          <h3>Disposición</h3>
+                </>,
+                documentos: <>
+                  <section id="expediente-documentos" className="card b1-documents expediente-scroll-target">
+                    {permiteIncorporacion && <div className="b1-upload-actions ds-actions">
+                      <Button id="incorporar-op" variant="primary" disabled={!validacionAdministrativaCompleta || !contratosElegiblesOP.length}
+                        onClick={() => { setMensaje(''); setIncorporacion('op'); }}>Incorporar OP</Button>
+                      <Button id="incorporar-documento" onClick={() => { setMensaje(''); setIncorporacion('documento'); }}>Incorporar documento</Button>
+                    </div>}
+                    {permiteIncorporacion && !contratosElegiblesOP.length && <p className="muted">Para incorporar una OP, registrá una contratación vigente.</p>}
+                    <TablaDocumentosExpediente filas={documentos.map((doc) => {
+                      const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
+                      const { cuitIncompatible, acto } = contextoOperativoOP(doc);
+                      return {
+                        documento: doc,
+                        contrato: contrato ? `${contrato.objeto} · ${contrato.proveedor_razon_social}` : undefined,
+                        disposicion: acto?.numero_disposicion,
+                        estadoEconomico: doc.tipo !== 'OP' || doc.estado_op === 'INVALIDADA' ? undefined
+                          : cuitIncompatible ? 'CUIT incompatible'
+                            : !contrato ? expedienteTerminal ? 'Vínculo contractual no registrado' : 'Vínculo contractual pendiente'
+                              : doc.importe_bruto_op == null ? expedienteTerminal ? undefined : 'Análisis económico pendiente' : 'Bruto registrado',
+                      };
+                    })} historico={expedienteTerminal} onAbrir={(doc) => abrirDetalleDocumento(doc.id)} onArchivo={(doc, modo) => { void consultarArchivo(doc, modo); }} />
+                  </section>
+                  {permiteIncorporacion && <>
+                    <Modal title="Incorporar Orden de Pago" className="b1-modal" open={incorporacion === 'op'}
+                      onRequestClose={() => { if (!subiendoOP) cerrarIncorporacion('op'); }}>
+                      {incorporacion === 'op' && mensaje && <Notice title={mensaje} tone={mensajeTipo === 'error' ? 'danger' : 'info'} />}
+                      {!validacionAdministrativaCompleta && <Notice tone="warning" title={textoValidacionAdministrativa[consultaValidacion]}>
+                        {consultaValidacion === 'PENDIENTE' ? 'Validá o revalidá el expediente para incorporar otra OP.' : 'Esperá o volvé a consultar antes de continuar.'}
+                      </Notice>}
+                      {!contratosElegiblesOP.length && <Notice tone="warning" title="No hay contrataciones vigentes">
+                        Registrá una contratación vigente antes de incorporar una OP.
+                      </Notice>}
+                      <form className="b1-upload-form" onSubmit={(event) => { event.preventDefault(); void subirOP(); }}>
+                        <Field label="Contratación asociada">{(props) => <select {...props} required value={contratacionOPSeleccionada}
+                          disabled={subiendoOP || !contratosElegiblesOP.length} onChange={(e) => setContratacionOPSeleccionada(e.target.value)}>
+                          <option value="">Seleccionar contratación</option>
+                          {contratosElegiblesOP.map((item) => <option key={item.id} value={item.id}>
+                            {item.objeto} · {item.proveedor_razon_social} · CUIT {formatearCUIT(item.proveedor_cuit)}
+                          </option>)}
+                        </select>}</Field>
+                        {contratosElegiblesOP.filter(({ id }) => id === contratacionOPSeleccionada).map((contrato) =>
+                          <p key={contrato.id}>Saldo contractual actual <strong>{moneda(contrato.saldo_pendiente)}</strong></p>)}
+                        <Field label="Archivo PDF de la OP">{(props) => <input {...props} type="file" accept=".pdf"
+                          ref={inputArchivoOP} disabled={subiendoOP} onChange={(e) => setArchivoOP(e.target.files?.[0] || null)} />}</Field>
+                        <div className="ds-actions">
+                          <Button variant="neutral" disabled={subiendoOP} onClick={() => cerrarIncorporacion('op')}>Cerrar</Button>
+                          <Button type="submit" variant="primary" disabled={!incorporacionOPHabilitada({
+                            permiso: permiteIncorporacion, validacionVigente: validacionAdministrativaCompleta, enviando: subiendoOP,
+                            tieneArchivo: Boolean(archivoOP), vigentes: contratosElegiblesOP, seleccion: contratacionOPSeleccionada,
+                          })}>{subiendoOP ? 'Incorporando…' : 'Incorporar OP'}</Button>
                         </div>
-                        <div className="disposition-issued-actions">
-                          <span className="badge green">Emitida</span>
-                          <button className="secondary" type="button" onClick={descargarDisposicionEmitida}>
-                            <Download aria-hidden="true" /> Descargar Word
-                          </button>
-                        </div>
-                      </div>
-
-                      {cargandoDisposicionEmitida && <p className="muted">Cargando Disposición emitida...</p>}
-                      {errorDisposicionEmitida && <div className="notice error">{errorDisposicionEmitida}</div>}
-
-                      {disposicionesEmitidas.length > 1 && <section className="subcard">
-                        <h4>Disposiciones asociadas a las Órdenes de Pago</h4>
-                        <div className="contract-table-wrap"><table className="contract-table">
-                          <thead><tr><th>Disposición</th><th>OP</th><th>Proveedor</th><th>Importe</th><th>Estado</th><th>Fecha</th></tr></thead>
-                          <tbody>{disposicionesEmitidas.map((item) => <tr key={item.id_disposicion}>
-                            <td>{item.numero_disposicion}</td><td>{normalizarNumeroOP(item.numero_op)}</td><td>{item.proveedor}</td><td>{moneda(item.importe)}</td><td>{item.estado_formalizacion || 'Emitida'}</td><td>{formatearFechaHora(item.fecha_emision)}</td>
-                          </tr>)}</tbody>
-                        </table></div>
-                      </section>}
-
-                      {disposicionesEmitidas.length <= 1 && disposicionEmitidaDetalle && (
-                        <>
-                          <div className="expediente-summary-grid">
-                            <div><span>Número de Disposición</span><strong>{disposicionEmitidaDetalle.numero_disposicion}</strong></div>
-                            <div><span>Estado</span><strong>{estadoAdministrativo(seleccionado, validacionAdministrativa, consultaValidacion).texto}</strong></div>
-                            <div><span>Expediente</span><strong>{seleccionado.numero_interno}</strong></div>
-                            <div><span>OP</span><strong>{normalizarNumeroOP(disposicionEmitidaDetalle.numero_op)}</strong></div>
-                            <div><span>Proveedor</span><strong>{disposicionEmitidaDetalle.proveedor}</strong></div>
-                            <div><span>Objeto general del expediente</span><strong>{seleccionado.objeto || 'No informado'}</strong></div>
-                            {contrataciones.find((contrato) => contrato.id === disposicionEmitidaDetalle.contratacion_id)?.objeto && (
-                              <div><span>Objeto de la contratación vinculada</span><strong>{contrataciones.find((contrato) => contrato.id === disposicionEmitidaDetalle.contratacion_id)?.objeto}</strong></div>
-                            )}
-                            <div><span>Importe</span><strong>{moneda(disposicionEmitidaDetalle.importe)}</strong></div>
-                            <div><span>Procedimiento</span><strong>{disposicionEmitidaDetalle.procedimiento_contratacion}</strong></div>
-                            <div><span>Norma</span><strong>{disposicionEmitidaDetalle.norma_uc}</strong></div>
-                            <div><span>Fecha</span><strong>{formatearFechaHora(disposicionEmitidaDetalle.fecha_emision)}</strong></div>
-                          </div>
-
-                          <button
-                            className="disposition-collapse-toggle"
-                            type="button"
-                            aria-expanded={mostrarTextoDisposicionEmitida}
-                            onClick={() => setMostrarTextoDisposicionEmitida((visible) => !visible)}
-                          >
-                            {mostrarTextoDisposicionEmitida ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-                            {mostrarTextoDisposicionEmitida ? 'Ocultar texto completo de la Disposición' : 'Ver texto completo de la Disposición'}
-                          </button>
-
-                          {mostrarTextoDisposicionEmitida && (
-                            <div className="observation-box disposition-collapsible-content">
-                              <h4>Texto emitido</h4>
-                              {disposicionEmitidaDetalle.texto_emitido.split('\n').map((linea, indice) => (
-                                <p key={`${indice}-${linea}`}>{linea || '\u00a0'}</p>
-                              ))}
-                            </div>
-                          )}
-
-                          {firmaPendiente && !expedienteTerminal && (
-                            <div className="form-grid">
-                              <label>
-                                Fecha de formalización
-                                <input
-                                  type="date"
-                                  value={fechaFirma}
-                                  max={new Date().toISOString().slice(0, 10)}
-                                  disabled={registrandoFirma}
-                                  onChange={(evento) => setFechaFirma(evento.target.value)}
-                                />
-                              </label>
-                              <div className="actions-row">
-                                <button
-                                  className="primary registrar-firma-button"
-                                  type="button"
-                                  onClick={registrarFirma}
-                                  disabled={registrandoFirma || !fechaFirma || !disposicionEmitidaDetalle}
-                                >
-                                  <PenLine aria-hidden="true" />
-                                  {registrandoFirma ? 'Registrando...' : 'Registrar firma'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          {mensajeFirma && (
-                            <div
-                              className={`notice ${mensajeFirma.tipo === 'ok' ? 'success' : 'error'}`}
-                              role={mensajeFirma.tipo === 'ok' ? 'status' : 'alert'}
-                              aria-live={mensajeFirma.tipo === 'ok' ? 'polite' : 'assertive'}
-                            >
-                              {mensajeFirma.texto}
-                            </div>
-                          )}
-
-                          {['FIRMADO', 'ARCHIVADO'].includes(seleccionado?.estado || '') && (
-                            <div className="expediente-summary-grid">
-                              <div><span>Fecha de firma</span><strong>{seleccionado.fecha_firma ? formatearFecha(seleccionado.fecha_firma) : 'No informada'}</strong></div>
-                              <div><span>Usuario de firma</span><strong>{seleccionado.usuario_registro_firma || 'No informado'}</strong></div>
-                              {seleccionado.estado === 'ARCHIVADO' && (
-                                <>
-                                  <div><span>Fecha de archivo</span><strong>{seleccionado.fecha_archivo ? formatearFecha(seleccionado.fecha_archivo) : 'No informada'}</strong></div>
-                                  <div><span>Usuario de archivo</span><strong>{seleccionado.usuario_registro_archivo || 'No informado'}</strong></div>
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          {seleccionado?.estado === 'FIRMADO' && (
-                            <div className="form-grid">
-                              <label>
-                                Fecha de archivo
-                                <input
-                                  type="date"
-                                  value={fechaArchivo}
-                                  min={seleccionado.fecha_firma || undefined}
-                                  max={fechaLocalISO()}
-                                  onChange={(evento) => setFechaArchivo(evento.target.value)}
-                                />
-                              </label>
-                              <label>
-                                Usuario registrante
-                                <input value={usuarioSesion?.nombre || 'Usuario autenticado'} readOnly />
-                              </label>
-                              <div className="actions-row">
-                                <button
-                                  onClick={registrarArchivo}
-                                  disabled={registrandoArchivo || !fechaArchivo}
-                                >
-                                  <Archive aria-hidden="true" />
-                                  {registrandoArchivo ? 'Archivando...' : 'Archivar expediente'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-                  </>
-                )}
-
-                {tabDetalle === 'documentos' && (
-                  <div id="expediente-documentos" className="card expediente-scroll-target">
-                    <h3>Documentación del expediente</h3>
-                    {!circuitoLegacy && !expedienteTerminal && <div className="upload-grid">
-                      <div className="upload-box">
-                        <strong>Orden de Pago</strong>
-                        {validacionAdministrativaCompleta ? (
-                          <>
-                            {contrataciones.filter((item) => item.estado === 'VIGENTE').length > 0 ? (
-                              <>
-                                <label>Contratación asociada
-                                  <select value={contratacionOPSeleccionada} onChange={(e) => setContratacionOPSeleccionada(e.target.value)} required>
-                                    <option value="">Seleccionar contratación</option>
-                                    {contrataciones.filter((item) => item.estado === 'VIGENTE').map((item) => <option key={item.id} value={item.id}>{item.proveedor_razon_social} · CUIT {item.proveedor_cuit} · {item.objeto} · {moneda(item.saldo_pendiente)} disponibles</option>)}
-                                  </select>
-                                </label>
-                                {contrataciones.find((item) => item.id === contratacionOPSeleccionada) && (() => {
-                                  const contrato = contrataciones.find((item) => item.id === contratacionOPSeleccionada)!;
-                                  return <div className="contract-op-selection-summary"><strong>{contrato.proveedor_razon_social}</strong><span>CUIT contratado: {contrato.proveedor_cuit}</span><span>Importe vigente: {moneda(contrato.importe_vigente)}</span><span>OP válidas acumuladas: {moneda(contrato.importe_op_validas)}</span><span>Saldo antes de esta OP: {moneda(contrato.saldo_pendiente)}</span></div>;
-                                })()}
-                              </>
-                            ) : (
-                              <div className="notice warning">{contrataciones.length ? 'No hay contrataciones vigentes. No pueden incorporarse OP nuevas.' : 'Regularizá las contrataciones antes de incorporar una nueva OP. Los datos históricos no se infieren desde las OP.'}</div>
-                            )}
-                            <input type="file" accept=".pdf" disabled={expedienteTerminal} onChange={(e) => setArchivoOP(e.target.files?.[0] || null)} />
-                            <button className="secondary" disabled={expedienteTerminal || !contratacionOPSeleccionada || contrataciones.every((item) => item.estado !== 'VIGENTE')} onClick={subirOP}>Cargar OP</button>
-                          </>
-                        ) : (
-                          <p className="blocked-note">
-                            {textoValidacionAdministrativa[consultaValidacion]}. {consultaValidacion === 'PENDIENTE' ? 'Validá o revalidá el expediente para incorporar otra OP.' : 'Esperá o volvé a consultar antes de continuar.'}
-                          </p>
-                        )}
-                      </div>
-                      <div className="upload-box">
-                        <strong>Documento complementario</strong>
-                        <select value={tipoDoc} onChange={(e) => setTipoDoc(e.target.value)}>
+                      </form>
+                    </Modal>
+                    <Modal title="Incorporar documento complementario" className="b1-modal" open={incorporacion === 'documento'}
+                      onRequestClose={() => { if (!subiendoDoc) cerrarIncorporacion('documento'); }}>
+                      {incorporacion === 'documento' && mensaje && <Notice title={mensaje} tone={mensajeTipo === 'error' ? 'danger' : 'info'} />}
+                      <form className="b1-upload-form" onSubmit={(event) => { event.preventDefault(); void subirDocumento(); }}>
+                        <Field label="Tipo de documento complementario">{(props) => <select {...props} value={tipoDoc} disabled={subiendoDoc}
+                          onChange={(e) => setTipoDoc(e.target.value)}>
                           <option value="FACTURA">Factura</option>
                           <option value="REMITO">Remito</option>
                           <option value="CONFORMIDAD">Conformidad</option>
@@ -4165,162 +4013,111 @@ function App() {
                           <option value="CHECK_ARCA">Checklist ARCA</option>
                           <option value="CHECK_ARBA">Checklist ARBA</option>
                           <option value="OTRO">Otro</option>
-                        </select>
-                        <input type="file" disabled={expedienteTerminal} onChange={(e) => setArchivoDoc(e.target.files?.[0] || null)} />
-                        <button className="secondary" disabled={expedienteTerminal} onClick={subirDocumento}>Cargar documento</button>
-                      </div>
-                    </div>}
-
-                    <section className="op-circuit-section" aria-labelledby="op-circuit-title">
-                      <div className="op-circuit-section-heading">
-                        <div>
-                          <span className="eyebrow">Circuito por documento</span>
-                          <h4 id="op-circuit-title">Órdenes de Pago</h4>
+                        </select>}</Field>
+                        <Field label="Archivo complementario">{(props) => <input {...props} type="file" ref={inputArchivoDoc}
+                          disabled={subiendoDoc} onChange={(e) => setArchivoDoc(e.target.files?.[0] || null)} />}</Field>
+                        <div className="ds-actions">
+                          <Button variant="neutral" disabled={subiendoDoc} onClick={() => cerrarIncorporacion('documento')}>Cerrar</Button>
+                          <Button type="submit" variant="primary" disabled={subiendoDoc || !archivoDoc}>
+                            {subiendoDoc ? 'Incorporando…' : 'Incorporar documento'}
+                          </Button>
                         </div>
-                        <span className="badge blue">
-                          {documentosOP.length} OP
-                        </span>
-                      </div>
-
-                      {documentosOP.length === 0 ? (
-                        <p className="empty">No hay Órdenes de Pago incorporadas.</p>
-                      ) : (
-                        <div className="op-circuit-list">
-                          {documentosOP.map((doc, indice) => {
-                            const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
-                            const cuitIncompatible = Boolean(doc.cuit_op && contrato
-                              && doc.cuit_op.replace(/\D/g, '') !== contrato.proveedor_cuit.replace(/\D/g, ''));
-                            const estadoOP = doc.estado_op === 'VIGENTE' && !doc.numero_op
-                              ? 'PENDIENTE_IDENTIFICACION' : doc.estado_op;
-                            const acto = disposicionesPorDocumento.get(doc.id);
-                            const responsable = ['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '');
-                            const acciones = accionesOP({
-                              terminal: expedienteTerminal, estadoOP, cuitIncompatible,
-                              habilitada: false, validacion: consultaValidacion, emitida: Boolean(acto),
-                              formalizada: acto?.estado_formalizacion === 'FORMALIZADA', responsable,
-                            });
-                            return (
-                            <article
-                              id={`documento-${doc.id}`}
-                              className="op-circuit-card expediente-scroll-target"
-                              key={doc.id}
-                            >
-                              <header className="op-circuit-header">
-                                <div className="op-circuit-identity">
-                                  <span className="eyebrow">Orden de Pago {indice + 1}</span>
-                                  <h4>{doc.nombre_archivo}</h4>
-                                  {doc.estado_op === 'INVALIDADA' ? <span className="badge red">OP invalidada</span> : <span className="badge green">OP vigente</span>}
-                                  <div className="op-circuit-metadata">
-                                    <span><strong>Documento</strong> {doc.id}</span>
-                                    <span><strong>Cargada</strong> {formatearFechaHora(doc.fecha_carga)}</span>
-                                    <span><strong>Tamaño</strong> {bytes(doc.tamano_bytes)}</span>
-                                  </div>
-                                </div>
-                                <div className="op-circuit-document-actions">
-                                  <button className="small-button" type="button" onClick={() => void consultarArchivo(doc, 'vista')}>Vista previa</button>
-                                  <button className="small-button icon-link" type="button" onClick={() => void consultarArchivo(doc, 'descarga')}><Download aria-hidden="true" />Descargar</button>
-                                </div>
-                              </header>
-
-                              {!circuitoLegacy && (
-                                <div className="op-circuit-stages">
-                                  <ControlEconomicoOPCard
-                                    key={`${seleccionado.id}:${doc.id}`}
-                                    expedienteId={seleccionado.id}
-                                    documento={doc}
-                                    contrataciones={contrataciones}
-                                    soloLectura={expedienteTerminal}
-                                    permiteAnalisis={acciones.analizar}
-                                    puedeGestionarContratos={usuarioSesion?.rol === 'ADMINISTRADOR' || usuarioSesion?.rol === 'SECRETARIO_TECNICO'}
-                                    usuarioAsociacion={timeline.find((evento) => evento.tipo === 'ACTUACION_ADMINISTRATIVA' && evento.documento_op_id === doc.id)?.usuario}
-                                    onDocumentoRegistrado={(actualizado) => {
-                                      if (expedienteDetalleActual.current !== seleccionado.id || actualizado.id !== doc.id) return;
-                                      setDocumentos((actuales) => actuales.map((item) => item.id === doc.id ? { ...item, ...actualizado } : item));
-                                    }}
-                                  />
-                                  {doc.estado_op === 'INVALIDADA' && <div className="notice warning op-invalidation-history"><strong>Motivo:</strong> {doc.motivo_invalidacion_op || 'No informado'} · {doc.invalidada_en ? formatearFechaHoraArgentina(doc.invalidada_en, true) : 'Fecha no informada'} · Usuario {timeline.find((evento) => evento.tipo === 'OP_INVALIDADA' && evento.documento_op_id === doc.id)?.usuario || doc.invalidada_por || 'no informado'}</div>}
-                                  {acciones.invalidar && (
-                                    <div className="op-invalidation-area">
-                                      {opInvalidacionActiva !== doc.id ? <button className="small-button danger-text" type="button" onClick={() => void prepararInvalidacionOP(doc.id)}><CircleX size={15} />Invalidar OP</button> : <div className="contract-inline-editor"><label>Motivo obligatorio<textarea value={motivoInvalidacionOP} onChange={(e) => setMotivoInvalidacionOP(e.target.value)} required maxLength={4000} /></label><label className="checkbox-row"><input type="checkbox" checked={confirmarInvalidacionOP} onChange={(e) => setConfirmarInvalidacionOP(e.target.checked)} /><span>Confirmo que esta OP debe invalidarse y que quedará registrada en el historial.</span></label><div className="actions"><button className="secondary" type="button" onClick={() => setOPInvalidacionActiva(null)}>Cancelar</button><button className="primary" type="button" disabled={!motivoInvalidacionOP.trim() || !confirmarInvalidacionOP} onClick={() => void invalidarOrdenPago(doc.id)}>Confirmar invalidación</button></div></div>}
-                                    </div>
-                                  )}
-                                  <section className="op-circuit-stage">
-                                    <div className="op-circuit-stage-label">
-                                      <span>1</span>
-                                      <strong>Proveedor, control y habilitación</strong>
-                                    </div>
-                                    <ControlProveedorOPCard
-                                      key={`${seleccionado.id}:${doc.id}`}
-                                      expedienteId={seleccionado.id}
-                                      documentoOpId={doc.id}
-                                      nombreArchivo={doc.nombre_archivo}
-                                      seleccionadoPor={decisionUsuarioRegistrante}
-                                      revisionProveedor={revisionDetalle}
-                                      soloLectura={expedienteTerminal}
-                                      permiteControl={acciones.controlar}
-                                      integradaEnOP
-                                    />
-                                  </section>
-                                  <section className="op-circuit-stage">
-                                    <div className="op-circuit-stage-label">
-                                      <span>2</span>
-                                      <strong>Disposición y formalización</strong>
-                                    </div>
-                                    <DisposicionOPCard
-                                      key={`${seleccionado.id}:${doc.id}`}
-                                      expedienteId={seleccionado.id}
-                                      documentoOpId={doc.id}
-                                      nombreArchivo={doc.nombre_archivo}
-                                      revisionProveedor={revisionDetalle}
-                                      disposicionActual={acto}
-                                      soloLectura={expedienteTerminal}
-                                      estadoOP={estadoOP}
-                                      cuitIncompatible={cuitIncompatible}
-                                      responsable={responsable}
-                                      consultaValidacion={subiendoOP ? 'CONSULTANDO' : consultaValidacion}
-                                      onConsultarValidacion={() => { void refrescarDetalleActual(); }}
-                                      integradaEnOP
-                                    />
-                                  </section>
-                                </div>
-                              )}
-                            </article>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-
-                    {documentosComplementarios.length > 0 && (
-                      <section className="complementary-documents">
-                        <h4>Documentación complementaria</h4>
-                      <table>
-                        <thead><tr><th>Tipo</th><th>Archivo</th><th>Tamaño</th><th>Fecha</th><th>Acción</th></tr></thead>
-                        <tbody>
-                          {documentosComplementarios.map(doc => (
-                              <tr key={doc.id}>
-                                <td><span className="badge blue">{doc.tipo}</span></td>
-                                <td>{doc.nombre_archivo}</td>
-                                <td>{bytes(doc.tamano_bytes)}</td>
-                                <td>{formatearFechaHora(doc.fecha_carga)}</td>
-                                <td>
-                                  <button className="small-button" type="button" onClick={() => void consultarArchivo(doc, 'vista')}>Vista previa</button>
-                                  <button className="small-button icon-link" type="button" onClick={() => void consultarArchivo(doc, 'descarga')}><Download aria-hidden="true" />Descargar</button>
-                                </td>
-                              </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      </section>
-                    )}
-                  </div>
-                )}
-
-                {tabDetalle === 'ia' && (
+                      </form>
+                    </Modal>
+                  </>}
+                  {documentos.filter((doc) => documentosVisitados.includes(doc.id)).map((doc) => {
+                    const { cuitIncompatible, estadoOP, acto } = contextoOperativoOP(doc);
+                    const esOP = doc.tipo === 'OP';
+                    const invalida = estadoDocumento(doc) === 'INVALIDADA';
+                    const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
+                    const soloConsulta = expedienteTerminal || !puedeOperarDocumentos || invalida;
+                    const acciones = accionesOP({
+                      terminal: soloConsulta, estadoOP, cuitIncompatible,
+                      habilitada: false, validacion: consultaValidacion, emitida: Boolean(acto),
+                      formalizada: acto?.estado_formalizacion === 'FORMALIZADA', responsable: responsableOP,
+                    });
+                    const open = documentoDetalle === doc.id && tabDetalle === 'documentos';
+                    const borradorInvalidacion = invalidacionesOP[doc.id];
+                    const bloqueos = !esOP || invalida ? [] : [
+                      ...(cuitIncompatible ? ['El CUIT de la OP difiere del proveedor contratado.'] : []),
+                      ...(estadoDocumento(doc) === 'PENDIENTE_IDENTIFICACION' && !expedienteTerminal ? ['El número de OP está pendiente de identificación.'] : []),
+                      ...(!doc.contratacion_id ? ['La OP no tiene una contratación vinculada.'] : []),
+                      ...(!expedienteTerminal && !circuitoLegacy && !validacionAdministrativaCompleta
+                        ? [`${textoValidacionAdministrativa[consultaValidacion]}. La emisión está bloqueada.`] : []),
+                    ];
+                    return <DetalleDocumentoExpediente key={doc.id} documento={doc} expedienteId={seleccionado.id} revision={revisionDetalle}
+                      open={open} tamanio={bytes(doc.tamano_bytes)} historico={expedienteTerminal}
+                      contrato={contrato ? { objeto: contrato.objeto, proveedor: contrato.proveedor_razon_social, cuit: formatearCUIT(contrato.proveedor_cuit) } : undefined}
+                      responsableInvalidacion={timeline.find((evento) => evento.tipo === 'OP_INVALIDADA' && evento.documento_op_id === doc.id)?.usuario || doc.invalidada_por}
+                      onCerrar={() => {
+                        if (volverAlDetalleDeOrigen()) return;
+                        setDocumentoDetalle(null);
+                        if (volverAlHistorial()) return;
+                        requestAnimationFrame(() => {
+                          const retorno = document.getElementById(destinoDocumento(doc.id)) || document.getElementById('expediente-documentos');
+                          if (retorno) {
+                            if (retorno.tagName !== 'BUTTON') retorno.tabIndex = -1;
+                            retorno.focus({ preventScroll: true });
+                          }
+                        });
+                      }}
+                      onArchivo={(modo) => { void consultarArchivo(doc, modo); }}
+                      mensaje={open && mensaje ? <Notice title={mensaje} tone={mensajeTipo === 'error' ? 'danger' : mensajeTipo === 'ok' ? 'success' : 'info'} /> : undefined}
+                      bloqueos={bloqueos}
+                      disposicion={esOP && (acto || (!circuitoLegacy && esOPCandidata(doc) && !expedienteTerminal)) ? <Button
+                        data-detalle-relacionado onClick={() => abrirDetalleRelacionado('op', doc.id, doc.id)}>
+                        {acto ? 'Ver disposición' : 'Ir a Disposiciones'}
+                      </Button> : undefined}
+                      control={esOP && !circuitoLegacy && !invalida ? <>
+                        <ControlEconomicoOPCard
+                          expedienteId={seleccionado.id}
+                          documento={doc}
+                          contrataciones={contrataciones}
+                          soloLectura={soloConsulta}
+                          historico={expedienteTerminal}
+                          permiteAnalisis={acciones.analizar}
+                          puedeGestionarContratos={responsableOP}
+                          usuarioAsociacion={timeline.find((evento) => evento.tipo === 'ACTUACION_ADMINISTRATIVA' && evento.documento_op_id === doc.id)?.usuario}
+                          onDocumentoRegistrado={(actualizado) => {
+                            if (expedienteDetalleActual.current !== seleccionado.id || actualizado.id !== doc.id) return;
+                            setDocumentos((actuales) => actuales.map((item) => item.id === doc.id ? { ...item, ...actualizado } : item));
+                          }}
+                        />
+                        <ControlProveedorOPCard
+                          expedienteId={seleccionado.id} documentoOpId={doc.id} nombreArchivo={doc.nombre_archivo}
+                          seleccionadoPor={decisionUsuarioRegistrante} revisionProveedor={revisionDetalle}
+                          soloLectura={soloConsulta} permiteControl={acciones.controlar} integradaEnOP
+                        />
+                        {acciones.invalidar && <div className="op-invalidation-area">
+                          {!borradorInvalidacion ? <Button variant="critical" onClick={() => void prepararInvalidacionOP(doc.id)}>Invalidar OP</Button>
+                            : <div className="contract-inline-editor">
+                              <Field label="Motivo obligatorio">{(props) => <textarea {...props} value={borradorInvalidacion.motivo}
+                                onChange={(event) => {
+                                  const motivo = event.target.value;
+                                  setInvalidacionesOP((actuales) => ({ ...actuales, [doc.id]: { ...borradorInvalidacion, motivo } }));
+                                }} required maxLength={4000} />}</Field>
+                              <Checkbox checked={borradorInvalidacion.confirmado} onChange={(event) => {
+                                const confirmado = event.target.checked;
+                                setInvalidacionesOP((actuales) => ({ ...actuales, [doc.id]: { ...borradorInvalidacion, confirmado } }));
+                              }}>
+                                Confirmo que esta OP debe invalidarse y que quedará registrada en el historial.
+                              </Checkbox>
+                              <div className="ds-actions">
+                                <Button variant="neutral" onClick={() => setInvalidacionesOP((actuales) => ({ ...actuales, [doc.id]: undefined }))}>Cancelar</Button>
+                                <Button variant="critical" disabled={!borradorInvalidacion.motivo.trim() || !borradorInvalidacion.confirmado}
+                                  onClick={() => void invalidarOrdenPago(doc.id)}>Confirmar invalidación</Button>
+                              </div>
+                            </div>}
+                        </div>}
+                      </> : undefined}
+                    />;
+                  })}
+                  {!circuitoLegacy && <details id="expediente-analisis" className="card e32-analysis" open={mostrarAnalisis || undefined} onToggle={(event) => setMostrarAnalisis(event.currentTarget.open)}>
+                    <summary>Análisis inteligente</summary>
                   <div className="card">
                     <div className="card-title">
                       <h3>IA documental</h3>
-                      <button className="primary" onClick={analizarOP}>Ejecutar análisis</button>
+                      {!expedienteTerminal && puedeOperarDocumentos && <Button variant="primary" onClick={analizarOP}>Ejecutar análisis</Button>}
                     </div>
                     {cargandoAnalisis ? (
                       <p className="empty">Recuperando análisis de la Orden de Pago...</p>
@@ -4499,235 +4296,173 @@ function App() {
                       </>
                     )}
                   </div>
-                )}
-
-                {tabDetalle === 'validacion' && (
-                  <div id="expediente-validacion" className="card expediente-scroll-target">
-                    <div className="card-title">
-                      <h3>Validación administrativa</h3>
-                      <span className={validacionAdministrativaCompleta ? 'badge green' : 'badge yellow'}>
-                        {textoValidacionAdministrativa[consultaValidacion]}
-                      </span>
-                    </div>
-                    {validacion && <p>Resultado de los controles: {validacion.estado_general}</p>}
-                    {!validacion ? (
-                      <p className="empty">Presioná “Ver validación” para ejecutar los controles.</p>
-                    ) : (
-                      <>
-                        <div className="administrative-controls">
-                          <section>
-                            <h4>Controles obligatorios</h4>
-                            <div className="administrative-controls-list">
-                              {validacion.controles
-                                .filter((control) => CONTROLES_OBLIGATORIOS_VALIDACION.has(control.control))
-                                .map((control) => (
-                                  <div
-                                    className="administrative-control"
-                                    key={control.control}
-                                    title={control.observacion || undefined}
-                                  >
-                                    <span
-                                      className={`validation-control-icon ${claseValidacion(control.estado)}`}
-                                      aria-label={etiquetaValidacion(control.estado)}
-                                    >
-                                      {iconoValidacion(control.estado)}
-                                    </span>
-                                    <span>{control.control}</span>
-                                  </div>
-                                ))}
-                            </div>
-                          </section>
-
-                          <section>
-                            <h4>Documentación y controles complementarios</h4>
-                            <div className="administrative-controls-list">
-                              {validacion.controles
-                                .filter((control) => !CONTROLES_OBLIGATORIOS_VALIDACION.has(control.control))
-                                .map((control) => (
-                                  <div
-                                    className="administrative-control"
-                                    key={control.control}
-                                    title={control.observacion || undefined}
-                                  >
-                                    <span
-                                      className={`validation-control-icon ${claseValidacion(control.estado)}`}
-                                      aria-label={etiquetaValidacion(control.estado)}
-                                    >
-                                      {iconoValidacion(control.estado)}
-                                    </span>
-                                    <span>{control.control}</span>
-                                  </div>
-                                ))}
-                            </div>
-                          </section>
-
-                          <div className="administrative-controls-legend" aria-label="Referencia de estados">
-                            <span><CircleCheck aria-hidden="true" /> Cumplido</span>
-                            <span><TriangleAlert aria-hidden="true" /> Advertencia</span>
-                            <span><CircleX aria-hidden="true" /> Error bloqueante</span>
-                          </div>
-                        </div>
-
-                        {validacion.estado_general === 'VERDE' && seleccionado.estado !== 'VALIDADO' && !expedienteTerminal && (
-                          <div className="validation-action-panel green-panel">
-                            <h4>Validación documental completa</h4>
-                            <p>Todas las evidencias requeridas fueron acreditadas. El expediente puede ser validado para continuar con la generación de la Disposición.</p>
-                            <button className="primary" disabled={expedienteTerminal} onClick={validarExpediente}>Validar expediente</button>
-                          </div>
+                  </details>}
+                </>,
+                validacion: circuitoLegacy && !evidenciaAdministrativa.registro
+                  ? <p className="empty">La validación digital no aplica al circuito histórico.</p>
+                  : <>
+                    <ValidacionExpediente
+                      estado={circuitoLegacy ? 'HISTORICA' : estadoAdministrativoVista}
+                      controles={validacion?.controles}
+                      consultaControles={circuitoLegacy ? 'LISTA' : consultaControles}
+                      terminal={expedienteTerminal || circuitoLegacy}
+                      registro={registroAdministrativoVista}
+                      motivoInvalidacion={evidenciaAdministrativa.invalidacion?.descripcion}
+                      fechaInvalidacion={evidenciaAdministrativa.invalidacion?.fecha_hora}
+                      onConsultar={() => void consultarValidacion()}
+                      onReintentarVigencia={() => void refrescarDetalleActual()}
+                      acciones={consultaControles === 'LISTA' && validacion ? <>
+                        {validacion.estado_general === 'VERDE' && seleccionado.estado !== 'VALIDADO' && responsableOP && (
+                          <Button variant="primary" onClick={() => void validarExpediente()}>
+                            {estadoAdministrativoVista === 'REVALIDAR' ? 'Revalidar expediente' : 'Validar expediente'}
+                          </Button>
                         )}
-
-                        {validacion.estado_general === 'AMARILLO' && (
-                          <div className="validation-action-panel yellow-panel">
-                            <h4>Validación con observaciones</h4>
-                            <p>Existen evidencias pendientes.</p>
-                            {!expedienteTerminal && (
-                              <>
-                                <p>Si la documentación existe en el expediente físico, podés acreditarla mediante checklist y volver a consultar la validación.</p>
-                                <button className="secondary" onClick={cargarChecklistFisico}>Acreditar documentación física</button>
-
-                                <div className="observation-box">
-                                  <p>Si aun así corresponde avanzar con observaciones, ingresá el motivo administrativo.</p>
-                                  <textarea
-                                    value={motivoObservacion}
-                                    onChange={(e) => setMotivoObservacion(e.target.value)}
-                                    placeholder="Ejemplo: Se continúa con observaciones porque la documentación será incorporada posteriormente."
-                                  />
-                                  <button className="primary" onClick={validarConObservaciones}>Validar con observaciones</button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        )}
-
-                        {validacion.estado_general === 'ROJO' && (
-                          <div className="validation-action-panel red-panel">
-                            <h4>Validación bloqueada</h4>
-                            {!seleccionado.numero_interno.trim() ? (
-                              <>
-                                <p>Falta el número interno del expediente.</p>
-                                {puedeEditarNumeros && (
-                                  <button type="button" className="secondary" onClick={abrirEdicionNumeros}>Completar número interno</button>
-                                )}
-                              </>
-                            ) : <p>Existen errores críticos que deben corregirse antes de continuar.</p>}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {tabDetalle === 'historial' && (
-                  <div className="card expediente-timeline-card">
-                    <div className="expediente-timeline-heading">
-                      <div>
-                        <span className="eyebrow">Cronología administrativa</span>
-                        <h3>Historial durable del Expediente</h3>
-                      </div>
-                      <span className="badge blue">{timeline.length} actuaciones</span>
-                    </div>
-                    {timeline.length === 0 ? <p className="empty">Sin actuaciones persistidas.</p> : (
-                      <ol className="expediente-timeline-list">
-                        {timeline.map((evento) => (
-                          <li
-                            className="expediente-timeline-item"
-                            key={textoMetadata(evento.metadatos, 'historial_id') || `${evento.tipo}-${evento.entidad_origen}-${evento.entidad_origen_id}-${evento.fecha_hora}`}
-                          >
-                            <span className="expediente-timeline-marker" aria-hidden="true" />
-                            <div className="expediente-timeline-content">
-                              <div className="expediente-timeline-title">
-                                <div>
-                                  <time dateTime={evento.fecha_hora}>
-                                    {evento.metadatos.precision_fecha === 'DIA'
-                                      ? formatearFechaArgentina(evento.fecha_hora)
-                                      : formatearFechaHora(evento.fecha_hora)}
-                                  </time>
-                                  <strong>{evento.titulo}</strong>
-                                </div>
-                                {evento.documento_op_id && (
-                                  <span className="badge blue">
-                                    {identidadAdministrativaOP(evento.metadatos)}
-                                  </span>
-                                )}
-                              </div>
-                              {evento.descripcion && <p>{evento.descripcion}</p>}
-                              <div className="expediente-timeline-metadata">
-                                <span>Usuario: {evento.usuario || 'No registrado'}</span>
-                                {typeof evento.metadatos.fecha_administrativa === 'string' && (
-                                  <span>Fecha administrativa: {formatearFecha(evento.metadatos.fecha_administrativa)}</span>
-                                )}
-                                {typeof evento.metadatos.registrado_en === 'string' && (
-                                  <span>Registrado: {formatearFechaHora(evento.metadatos.registrado_en)}</span>
-                                )}
-                                {typeof evento.metadatos.motivo === 'string' && evento.metadatos.motivo && (
-                                  <span>Motivo: {evento.metadatos.motivo}</span>
-                                )}
-                                {typeof evento.metadatos.resultado === 'string' && (
-                                  <span>Resultado: {etiquetaEstado(evento.metadatos.resultado)}</span>
-                                )}
-                              </div>
-                              <details className="timeline-technical-details">
-                                <summary>Datos técnicos</summary>
-                                <span>{evento.entidad_origen} · {evento.entidad_origen_id}</span>
-                                {evento.metadatos.origen_historial && <span>Origen: {evento.metadatos.origen_historial}</span>}
-                                {evento.documento_op_id && <span>Documento: {evento.documento_op_id}</span>}
-                              </details>
-                            </div>
+                        {validacion.estado_general === 'AMARILLO' && (puedeOperarDocumentos || responsableOP) && <>
+                          {puedeOperarDocumentos && <Button ref={checklistTrigger} onClick={() => void cargarChecklistFisico()}>
+                            Acreditar documentación física
+                          </Button>}
+                          {responsableOP && <div className="c-validacion-observacion">
+                            <Field label="Motivo administrativo para validar con observaciones">{(props) => (
+                              <textarea {...props} rows={2} value={motivoObservacion} onChange={(e) => setMotivoObservacion(e.target.value)} />
+                            )}</Field>
+                            <Button variant="primary" onClick={() => void validarConObservaciones()}>
+                              {estadoAdministrativoVista === 'REVALIDAR' ? 'Revalidar con observaciones' : 'Validar con observaciones'}
+                            </Button>
+                          </div>}
+                        </>}
+                        {validacion.estado_general === 'ROJO' && !seleccionado.numero_interno.trim() && puedeEditarNumeros
+                          && <Button onClick={abrirEdicionNumeros}>Completar número interno</Button>}
+                      </> : undefined}
+                    />
+                    {!circuitoLegacy && !expedienteTerminal && <details id="expediente-preparacion"
+                      className="card c-validacion-preparacion expediente-scroll-target"
+                      open={controlesPreparacionPendientes.length > 0 || undefined}>
+                      <summary>Preparación administrativa{controlesPreparacionPendientes.length > 0
+                        ? ` · ${controlesPreparacionPendientes.length} pendiente(s)` : ' · Completa'}</summary>
+                      <ul className="c-validacion-columns">
+                        {controlesPreparacionAdministrativa.map((control) => (
+                          <li key={control.texto}>
+                            {control.completo ? <CircleCheck size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+                            <span>{control.texto} <small>{control.completo ? 'Completo' : control.obligatorio ? 'Pendiente' : 'Opcional'}</small></span>
                           </li>
                         ))}
-                      </ol>
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {!disposicionEmitida && <aside className="next-action-panel">
-                <section>
-                  <span className="eyebrow">Consultas disponibles</span>
-                  <nav className="workflow-consultations">
-                    <button
-                      className={tabDetalle === 'workflow' ? 'active' : ''}
-                      type="button"
-                      onClick={() => setTabDetalle('workflow')}
-                    >
-                      Estado del trámite
-                    </button>
-                    <button
-                      className={tabDetalle === 'documentos' ? 'active' : ''}
-                      type="button"
-                      onClick={() => { void abrirDocumentos(); }}
-                    >
-                      Documentos
-                    </button>
-                    <button
-                      className={tabDetalle === 'ia' ? 'active' : ''}
-                      type="button"
-                      onClick={() => setTabDetalle('ia')}
-                    >
-                      Análisis
-                    </button>
-                    <button
-                      className={tabDetalle === 'historial' ? 'active' : ''}
-                      type="button"
-                      onClick={() => setTabDetalle('historial')}
-                    >
-                      Historial
-                    </button>
-                    <button
-                      className={tabDetalle === 'validacion' ? 'active' : ''}
-                      type="button"
-                      onClick={() => void consultarValidacion()}
-                    >
-                      Validación
-                    </button>
-                    {solicitudOrigenExpediente && (
-                      <button type="button" onClick={abrirSolicitudOrigen}>
-                        Abrir Solicitud
-                      </button>
-                    )}
-                  </nav>
-                </section>
-              </aside>}
+                      </ul>
+                    </details>}
+                  </>,
+                disposicion: <DisposicionesExpediente
+                  expedienteId={seleccionado.id}
+                  revision={revisionDetalle}
+                  ordenes={circuitoLegacy ? [] : documentosOP.filter(esOPCandidata).map((doc) => {
+                    const { cuitIncompatible } = contextoOperativoOP(doc);
+                    return { ...doc, proveedor: contrataciones.find((contrato) => contrato.id === doc.contratacion_id)?.proveedor_razon_social,
+                      bloqueo: cuitIncompatible ? 'CUIT incompatible'
+                        : consultaValidacion === 'PENDIENTE' ? seleccionado.estado === 'PENDIENTE_REVALIDACION'
+                          ? 'Emisión bloqueada · requiere revalidación' : 'Emisión bloqueada · requiere validación'
+                          : consultaValidacion === 'ERROR' ? 'Vigencia administrativa no verificada' : undefined };
+                  })}
+                  emitidas={disposicionesEmitidas}
+                  terminal={expedienteTerminal || circuitoLegacy}
+                  cargando={cargandoDisposicionEmitida}
+                  error={errorDisposicionEmitida}
+                  referencia={seleccionado.numero_disposicion}
+                  fechaFirmaLegacy={circuitoLegacy ? seleccionado.fecha_firma : undefined}
+                  selected={detalleDisposicion}
+                  onSelect={(id) => { setOrigenRelacionado(null); setDetalleDisposicion(id); }}
+                  onDescargar={(id) => {
+                    const acto = disposicionesPorDocumento.get(id === idDisposicionLegacy ? null : id)
+                      || (id === idDisposicionLegacy ? disposicionesEmitidas.find((item) => !item.documento_op_id) : undefined);
+                    if (acto) void descargarDisposicionEmitida(acto);
+                  }}
+                  renderDetalle={(fila, abierto, onCerrar, onBorrador) => {
+                    const doc = documentosOP.find((item) => item.id === fila.id);
+                    const acto = disposicionesPorDocumento.get(fila.id)
+                      || (fila.id === idDisposicionLegacy ? disposicionesEmitidas.find((item) => !item.documento_op_id) : undefined);
+                    const onAbrirOP = doc ? () => abrirDetalleRelacionado('disposicion', fila.id, doc.id) : undefined;
+                    const cerrarDetalle = () => {
+                      if (volverAlDetalleDeOrigen()) return;
+                      if (volverAlHistorial()) setDetalleDisposicion(null);
+                      else onCerrar();
+                    };
+                    if (doc && !circuitoLegacy) {
+                      const { cuitIncompatible, estadoOP } = contextoOperativoOP(doc);
+                      const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
+                      return <DisposicionOPCard
+                        expedienteId={seleccionado.id}
+                        documentoOpId={doc.id}
+                        nombreArchivo={doc.nombre_archivo}
+                        revisionProveedor={revisionDetalle}
+                        disposicionActual={acto}
+                        soloLectura={expedienteTerminal}
+                        estadoOP={estadoOP}
+                        cuitIncompatible={cuitIncompatible}
+                        responsable={responsableOP}
+                        consultaValidacion={subiendoOP ? 'CONSULTANDO' : consultaValidacion}
+                        onConsultarValidacion={() => { void refrescarDetalleActual(); }}
+                        abierto={abierto} onCerrar={cerrarDetalle} onAbrirOP={onAbrirOP}
+                        onBorrador={onBorrador}
+                        onActoActualizado={(actualizada) => {
+                          if (expedienteDetalleActual.current !== actualizada.expediente_id) return;
+                          setDisposicionesEmitidas((actuales) => [
+                            ...actuales.filter((item) => item.id_disposicion !== actualizada.id_disposicion), actualizada,
+                          ]);
+                        }}
+                        datosOP={{ numero: doc.numero_op, proveedor: contrato?.proveedor_razon_social, cuit: doc.cuit_op,
+                          importe: doc.importe_bruto_op, establecimiento: seleccionado.establecimiento,
+                          fondo: fondoIntervinienteExpediente ? etiquetaFondoInterviniente(fondoIntervinienteExpediente) : undefined }}
+                      />;
+                    }
+                    return <ModalDisposicion titulo={`Disposición${fila.numero ? ` ${fila.numero}` : ''}`} open={abierto} onCerrar={cerrarDetalle}
+                      procesando={registrandoFirma || registrandoArchivo}
+                      acciones={<>{onAbrirOP && <Button data-detalle-relacionado onClick={onAbrirOP}>Ver Orden de Pago</Button>}
+                        {acto?.ruta_docx?.trim() && <Button onClick={() => void descargarDisposicionEmitida(acto)}>Descargar Word</Button>}</>}
+                      avisos={<>
+                        {!acto && <Notice tone="warning" title={errorDisposicionEmitida || 'Datos de la disposición no disponibles.'} />}
+                        {mensajeFirma && <Notice tone={mensajeFirma.tipo === 'ok' ? 'success' : 'danger'} title={mensajeFirma.texto} />}
+                        {mensaje && mensajeTipo === 'error' && <Notice tone="danger" title={mensaje} />}
+                      </>}
+                      general={<DatosDisposicion datos={[
+                        ['Número', fila.numero], ['OP vinculada', acto?.numero_op ? normalizarNumeroOP(acto.numero_op) : null], ['Proveedor', acto?.proveedor],
+                        ['CUIT', acto?.cuit ? formatearCUIT(acto.cuit) : null], ['Establecimiento', acto?.establecimiento],
+                        ['Fondo', acto?.fondo_interviniente ? etiquetaFondoInterviniente(acto.fondo_interviniente) : null], ['Importe bruto', acto?.importe == null ? null : moneda(acto.importe)], ['Objeto', acto?.objeto],
+                        ['Fecha de emisión', acto?.fecha_emision ? formatearFechaHora(acto.fecha_emision) : null],
+                      ]} />}
+                      texto={acto?.texto_emitido ? <TextoDisposicion texto={acto.texto_emitido} /> : <p>Texto no registrado.</p>}
+                      formalizacion={<>
+                        <DatosDisposicion datos={[
+                          ['Estado', acto ? estadoDisposicion(acto) === 'FORMALIZADA' || seleccionado.fecha_firma ? 'Formalizada' : 'Pendiente de formalización' : null],
+                          ['Fecha de formalización', acto?.fecha_formalizacion || seleccionado.fecha_firma ? formatearFechaArgentina(acto?.fecha_formalizacion || seleccionado.fecha_firma) : null],
+                          ['Fecha y hora de registro', acto?.registrado_formalizacion_en ? formatearFechaHoraArgentina(acto.registrado_formalizacion_en) : null],
+                          ['Responsable', acto?.usuario_registro_formalizacion || seleccionado.usuario_registro_firma],
+                        ]} />
+                        {circuitoLegacy && !expedienteTerminal && responsableOP && acto && firmaPendiente
+                          && disposicionEmitidaDetalle?.id_disposicion === acto.id_disposicion && (
+                          <div className="d-editor">
+                            <Field label="Fecha de formalización">{(props) => <input {...props} type="date"
+                              value={fechaFirma} max={fechaLocalISO()} disabled={registrandoFirma} onChange={(event) => setFechaFirma(event.target.value)} />}</Field>
+                            <Button variant="primary" onClick={() => void registrarFirma()} disabled={registrandoFirma || !fechaFirma}>
+                              {registrandoFirma ? 'Registrando…' : 'Registrar firma'}
+                            </Button>
+                          </div>
+                        )}
+                        {circuitoLegacy && responsableOP && seleccionado.estado === 'FIRMADO' && <div className="d-editor">
+                          <Field label="Fecha de archivo">{(props) => <input {...props} type="date" value={fechaArchivo}
+                            min={seleccionado.fecha_firma || undefined} max={fechaLocalISO()} onChange={(event) => setFechaArchivo(event.target.value)} />}</Field>
+                          <Button variant="primary" onClick={() => void registrarArchivo()} disabled={registrandoArchivo || !fechaArchivo}>
+                            {registrandoArchivo ? 'Archivando…' : 'Archivar expediente'}
+                          </Button>
+                        </div>}
+                      </>}
+                    />;
+                  }}
+                />,
+                historial: <HistorialActuaciones key={seleccionado.id} eventos={timeline} titulo="Historial del expediente" ancla="expediente-historial"
+                  referenciasDe={referenciasHistorial} onConsultar={consultarDesdeHistorial} />,
+              }, {
+                contrataciones: contrataciones.length,
+                documentos: documentos.length,
+                disposicion: disposicionesEmitidas.length || Number(disposicionEmitida),
+                historial: timeline.length,
+              })} />
             </div>
           </section>
         )}
@@ -4769,46 +4504,19 @@ function App() {
           </div>
         )}
       </section>
-      {mostrarChecklistFisico && (
-        <div className="modal-backdrop">
-          <div className="modal-card">
-            <div className="card-title">
-              <h3>Checklist de existencia física</h3>
-              <button className="small-button" onClick={() => setMostrarChecklistFisico(false)}>Cerrar</button>
-            </div>
-            <p className="muted">Marcá los documentos que obran físicamente en el expediente papel. Esto acredita la evidencia sin cargar el PDF.</p>
-
-            <label className="check-row">
-              <input type="checkbox" checked={checklistFisico.factura} onChange={(e) => setChecklistFisico({ ...checklistFisico, factura: e.target.checked })} />
-              Facturas verificadas en expediente físico
-            </label>
-            <label className="check-row">
-              <input type="checkbox" checked={checklistFisico.remito_conformidad} onChange={(e) => setChecklistFisico({ ...checklistFisico, remito_conformidad: e.target.checked })} />
-              Remito / conformidad / acta de recepción obrante
-            </label>
-            <label className="check-row">
-              <input type="checkbox" checked={checklistFisico.cae} onChange={(e) => setChecklistFisico({ ...checklistFisico, cae: e.target.checked })} />
-              CAE verificado
-            </label>
-            <label className="check-row">
-              <input type="checkbox" checked={checklistFisico.arca} onChange={(e) => setChecklistFisico({ ...checklistFisico, arca: e.target.checked })} />
-              Constancia ARCA obrante
-            </label>
-            <label className="check-row">
-              <input type="checkbox" checked={checklistFisico.arba} onChange={(e) => setChecklistFisico({ ...checklistFisico, arba: e.target.checked })} />
-              Certificado Fiscal ARBA obrante
-            </label>
-
-            <label>Observaciones del operador</label>
-            <textarea value={checklistFisico.observaciones || ''} onChange={(e) => setChecklistFisico({ ...checklistFisico, observaciones: e.target.value })} placeholder="Detalle cómo fue verificada la documentación física." />
-
-            <div className="actions">
-              <button className="secondary" onClick={() => setMostrarChecklistFisico(false)}>Cancelar</button>
-              <button className="primary" disabled={expedienteTerminal} onClick={guardarChecklistFisico}>Guardar checklist</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ChecklistFisicoModal
+        open={mostrarChecklistFisico && !expedienteTerminal && puedeOperarDocumentos && tabDetalle === 'validacion'}
+        datos={checklistFisico}
+        guardando={guardandoChecklist}
+        error={mostrarChecklistFisico && mensajeTipo === 'error' ? mensaje : undefined}
+        onChange={setChecklistFisico}
+        onCerrar={() => {
+          if (guardandoChecklist) return;
+          setMostrarChecklistFisico(false);
+          requestAnimationFrame(() => checklistTrigger.current?.focus({ preventScroll: true }));
+        }}
+        onGuardar={() => void guardarChecklistFisico()}
+      />
     </main>
   );
 }
@@ -4848,4 +4556,6 @@ function ExpedientesTabla({
   );
 }
 
-createRoot(document.getElementById('root')!).render(<AuthGate><App /></AuthGate>);
+createRoot(document.getElementById('root')!).render(
+  <AuthGate>{(usuario, salir) => <App usuarioSesion={usuario} onLogout={salir} />}</AuthGate>,
+);

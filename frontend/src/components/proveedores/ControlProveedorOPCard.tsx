@@ -1,3 +1,4 @@
+import { Button } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -273,7 +274,7 @@ export function ControlProveedorOPCard({
               <p className="control-proveedor-op-evidence">
                 {habilitacion?.control_proveedor_op_id
                   ? 'Evidencia administrativa vigente.'
-                  : (
+                  : soloLectura ? 'Comparación reconstruida sin control administrativo registrado.' : (
                     'Comparación reconstruida. Todavía debe ejecutarse '
                     + 'el control administrativo.'
                   )}
@@ -309,7 +310,7 @@ export function ControlProveedorOPCard({
             </>
           )}
 
-          {habilitacion && (
+          {habilitacion && !soloLectura && (
             <div className="control-proveedor-op-message">
               <p>{habilitacion.mensaje}</p>
               {habilitacion.proxima_accion && (
@@ -330,7 +331,7 @@ export function ControlProveedorOPCard({
             </p>
           ))}
 
-          {impedimentoRegularizacion && (
+          {impedimentoRegularizacion && !soloLectura && (
             <p className="control-proveedor-op-warning">
               {impedimentoRegularizacion}
             </p>
@@ -348,33 +349,33 @@ export function ControlProveedorOPCard({
 
           <div className="control-proveedor-op-actions">
             {(errorControl || errorHabilitacion) && (
-              <button
-                className="small-button"
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={() => void cargar()}
                 disabled={ejecutando}
               >
                 Reintentar consulta
-              </button>
+              </Button>
             )}
             {!soloLectura && permiteControl && accionControl && (
-              <button
-                className="secondary"
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={() => void ejecutarControl()}
                 disabled={ejecutando}
               >
                 {ejecutando ? 'Controlando...' : accionControl}
-              </button>
+              </Button>
             )}
             {!soloLectura && permiteControl && puedeRegularizar && (
-              <button
-                className="secondary"
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={() => setRegularizando(true)}
               >
                 Regularizar proveedor
-              </button>
+              </Button>
             )}
           </div>
         </>

@@ -1,4 +1,4 @@
-import { ApiError, apiRequest } from './apiError';
+import { ApiError, apiRequest, apiRequestCompartida } from './apiError';
 
 export type DisposicionBorrador = {
   expediente_id: string;
@@ -72,9 +72,11 @@ export async function obtenerDisposicionOP(
 export async function obtenerBorradorDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
+  revision?: number,
 ): Promise<DisposicionBorrador | null> {
   try {
-    return await apiRequest(`${ruta(expedienteId, documentoOpId)}/borrador`);
+    const url = `${ruta(expedienteId, documentoOpId)}/borrador`;
+    return await (revision === undefined ? apiRequest<DisposicionBorrador>(url) : apiRequestCompartida<DisposicionBorrador>(url, revision));
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;

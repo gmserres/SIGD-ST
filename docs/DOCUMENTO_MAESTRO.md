@@ -132,14 +132,28 @@ procedimientos institucionales, el procedimiento anual definitivo de UC y las
 integraciones futuras con sistemas externos. Estos límites no constituyen
 defectos de la versión demostrable.
 
-## 7. Caminos posteriores posibles
+### Hito E3 — Sistema de Diseño SIGD-ST v1.0
 
-El roadmap registra **VERSIÓN DEMOSTRABLE → ALCANZADA** y mantiene separados,
-sin establecer todavía un próximo objetivo, estos caminos posibles:
+**Estado visual: APROBADO.** La revisión autenticada cubrió los seis apartados de Expediente Inteligente. El [Sistema de Diseño SIGD-ST v1.0](SISTEMA_DISENO_SIGD_ST.md) establece los estándares de presentación y accesibilidad. El [registro de avance de FC03](CONSOLIDACION_INTERMEDIA_FC03.md) documenta el alcance y la evidencia de aceptación.
 
-1. presentación institucional;
-2. preparación para uso institucional o productivo;
-3. evolución funcional post-V1 o V1.1.
+## 7. Hoja de ruta
+
+1. **E4 — Disposiciones Word con formato institucional.** Definir un nombre de archivo identificable, encabezado institucional y tablas nativas. Revisar márgenes, sangrías, tipografía, párrafos e identificación formal del documento.
+2. **Persistencia durable de borradores de disposiciones.** Requisito previo a producción. Verificar que los borradores guardados puedan recuperarse tras reiniciar el backend.
+3. **Seguridad, respaldo y verificaciones finales.** Validar acceso y permisos, respaldo y restauración, y completar la comprobación funcional del entorno institucional.
+4. **Puesta en funcionamiento institucional de Fondo Compensador.** Habilitar el circuito una vez satisfechos los requisitos previos a producción.
+5. **SI-01 — Importación desde SUNA y preservación documental.** Prioridad inmediata después de la puesta en funcionamiento de Fondo Compensador.
+6. **Mesa de Control general.** También prioritaria después de Fondo Compensador.
+7. **Ampliación posterior a CUFP, otros fondos y SAE.**
+
+Registrar como mejora pendiente los mensajes de error de conexión en castellano, incluido el equivalente de «Failed to fetch».
+
+### Alcance de SI-01
+
+- Extraer los datos disponibles en SUNA e identificar el registro de origen mediante el ID SUNA obtenido desde la URL.
+- Capturar la documentación completa en PDF. Calcular y conservar su SHA-256 para verificar la integridad del archivo, detectar duplicados y conservar versiones cuando cambie la documentación de un mismo origen.
+- Vincular automáticamente la documentación importada al expediente correspondiente y mantener la relación con el ID SUNA y sus versiones.
+- Evaluar una extensión de Chrome como alternativa técnica. La herramienta de captura permanece por definir.
 
 ## 8. Decisiones pendientes
 

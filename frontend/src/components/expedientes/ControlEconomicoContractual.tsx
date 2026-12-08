@@ -1,176 +1,242 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { History, Pencil, Plus, Ban } from 'lucide-react';
-import { obtenerSesion } from '../../api/auth';
-import type { UsuarioSesion } from '../../api/auth';
+import { useEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
-  anularContratacion,
-  crearContratacion,
-  modificarContratacion,
-  obtenerEconomiaExpediente,
-  obtenerHistorialContractual,
+  anularContratacion, crearContratacion, modificarContratacion, obtenerHistorialContractual,
+  type Contratacion, type ContratacionInput, type ModificacionContractual,
 } from '../../api/contrataciones';
-import type { Contratacion, ContratacionInput, EconomiaExpediente, ModificacionContractual } from '../../api/contrataciones';
+import { filtrarContrataciones, permiteGestionContractual } from '../../utils/contratacionesVista';
+import { formatearCUIT } from '../../utils/cuit';
+import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
+import { normalizarNumeroOP } from '../../utils/identidadOP';
+import { formatearCentavosARS, formatearMonedaARS as dinero, importeACentavos } from '../../utils/moneda.mjs';
+import { Button, Checkbox, CompactTable, Field, Modal, Notice, Tabs } from '../ui';
 import { ContratacionesAltaTable } from './ContratacionesAltaTable';
-import { formatearFechaHoraArgentina } from '../../utils/fechas';
-import { formatearCentavosARS, formatearMonedaARS, importeACentavos } from '../../utils/moneda.mjs';
 
+type OrdenVinculada = {
+  id: string; contratacion_id?: string | null; nombre_archivo: string;
+  numero_op?: string | null; importe_bruto_op?: string | number | null; estado_op?: string | null;
+};
 type Props = {
   expedienteId: string;
   estadoExpediente: string;
+  responsable: boolean;
   contratos: Contratacion[];
+  ordenes: OrdenVinculada[];
   revision: number;
+  seleccion: string | null;
+  onSeleccionar: (id: string | null) => void;
+  onVolverAlOrigen?: () => boolean;
+  nombreResponsable: (contrato: Contratacion) => string | null;
 };
 
-const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
-const puedeEditarEstado = (estado: string) => !['CERRADO', 'ARCHIVADO', 'DESISTIDO'].includes(estado);
-const terminales = new Set(['CERRADO', 'ARCHIVADO', 'DESISTIDO']);
 const fechaHoy = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+const porcentaje = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, style: 'percent' });
+const mensaje = (error: unknown, alternativa: string) => error instanceof Error ? error.message : alternativa;
 
-export function ControlEconomicoContractual({ expedienteId, estadoExpediente, contratos, revision }: Props) {
-  const consulta = useRef(0);
-  const [economia, setEconomia] = useState<EconomiaExpediente | null>(null);
-  const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
+export function ControlEconomicoContractual({
+  expedienteId, estadoExpediente, responsable, contratos, ordenes, revision, seleccion, onSeleccionar, nombreResponsable, onVolverAlOrigen,
+}: Props) {
+  const [busqueda, setBusqueda] = useState('');
+  const [estado, setEstado] = useState('');
   const [draft, setDraft] = useState<ContratacionInput[]>([]);
   const [agregando, setAgregando] = useState(false);
-  const [edicionId, setEdicionId] = useState<string | null>(null);
-  const [importeNuevo, setImporteNuevo] = useState('');
-  const [motivo, setMotivo] = useState('');
-  const [anulacionId, setAnulacionId] = useState<string | null>(null);
-  const [confirmarAnulacion, setConfirmarAnulacion] = useState(false);
-  const [historialId, setHistorialId] = useState<string | null>(null);
-  const [historiales, setHistoriales] = useState<Record<string, ModificacionContractual[]>>({});
-  const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
-
-  const editable = puedeEditarEstado(estadoExpediente);
-  const responsable = usuario?.rol === 'ADMINISTRADOR' || usuario?.rol === 'SECRETARIO_TECNICO';
-
-  const cargar = useCallback(async () => {
-    const actual = ++consulta.current;
-    setCargando(true);
-    try {
-      const resumen = await obtenerEconomiaExpediente(expedienteId, revision);
-      if (actual === consulta.current) setEconomia(resumen);
-    } catch (err) {
-      if (actual === consulta.current) setError(err instanceof Error ? err.message : 'No fue posible recuperar el control económico.');
-    } finally {
-      if (actual === consulta.current) setCargando(false);
-    }
-  }, [expedienteId, revision]);
-
-  useEffect(() => {
-    void cargar();
-    return () => { ++consulta.current; };
-  }, [cargar]);
-  useEffect(() => { void obtenerSesion().then(setUsuario); }, []);
+  const buscar = useRef<HTMLInputElement>(null);
+  const botonesDetalle = useRef(new Map<string, HTMLButtonElement>());
+  const editable = permiteGestionContractual(estadoExpediente, responsable);
+  const actual = contratos.find((contrato) => contrato.id === seleccion);
+  const visibles = filtrarContrataciones(contratos, busqueda, estado);
 
   async function guardarNueva() {
+    if (!editable || procesando) return;
     if (draft.length !== 1 || !draft[0].proveedor_id || !draft[0].objeto.trim() || !draft[0].importe_contratado || !draft[0].fecha) {
-      setError('Completá proveedor, objeto, importe y fecha de la contratación.'); return;
+      setError('Completá proveedor, objeto, importe y fecha de la contratación.');
+      return;
     }
-    setProcesando(true); setError('');
+    setProcesando(true);
+    setError('');
     try {
       await crearContratacion(expedienteId, draft[0]);
-      setDraft([]); setAgregando(false);
-    } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible agregar la contratación.'); }
-    finally { setProcesando(false); }
-  }
-
-  async function guardarModificacion(id: string) {
-    if (!motivo.trim() || !importeNuevo) { setError('Ingresá un nuevo importe y el motivo de la modificación.'); return; }
-    setProcesando(true); setError('');
-    try {
-      await modificarContratacion(id, importeNuevo, motivo.trim());
-      setEdicionId(null); setMotivo(''); setImporteNuevo('');
-    } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible modificar el importe.'); }
-    finally { setProcesando(false); }
-  }
-
-  async function confirmarAnulacionAhora(id: string) {
-    if (!motivo.trim() || !confirmarAnulacion) { setError('Ingresá el motivo y confirmá expresamente la anulación.'); return; }
-    setProcesando(true); setError('');
-    try {
-      await anularContratacion(id, motivo.trim());
-      setAnulacionId(null); setConfirmarAnulacion(false); setMotivo('');
-    } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible anular la contratación.'); }
-    finally { setProcesando(false); }
-  }
-
-  async function verHistorial(id: string) {
-    if (historialId === id) { setHistorialId(null); return; }
-    setHistorialId(id); setError('');
-    try {
-      const items = await obtenerHistorialContractual(id);
-      setHistoriales((prev) => ({ ...prev, [id]: items }));
+      setDraft([]);
+      setAgregando(false);
+    } catch (err) {
+      setError(mensaje(err, 'No fue posible agregar la contratación.'));
+    } finally {
+      setProcesando(false);
     }
-    catch (err) { setError(err instanceof Error ? err.message : 'No fue posible consultar el historial contractual.'); }
   }
 
-  const porcentaje = Number(economia?.importe_contratado)
-    ? Number(economia?.importe_op_validas) * 100 / Number(economia?.importe_contratado)
-    : 0;
-  const saldoNuevoCentavos = edicionId
-    ? (() => {
-      const contrato = contratos.find((item) => item.id === edicionId);
-      const nuevo = importeACentavos(importeNuevo || '0');
-      const acumulado = importeACentavos(contrato?.importe_op_validas);
-      return nuevo === null || acumulado === null ? null : nuevo - acumulado;
-    })()
-    : null;
-
-  return <section className="card economic-contractual-card" aria-labelledby="control-economico-heading">
-    <div className="card-title"><div><span className="eyebrow">Fondo Compensador</span><h3 id="control-economico-heading">Control económico y contractual</h3></div>
-      {economia?.tiene_contrataciones_registradas && <span className="badge blue">Control contractual activo</span>}
+  return <section className="card e33-contracts" aria-label="Contrataciones">
+    <div className="e33-contract-toolbar">
+      <Field label="Buscar contratación">{(props) => <input {...props} ref={buscar} type="search" value={busqueda}
+        placeholder="Proveedor, CUIT u objeto" onChange={(event) => setBusqueda(event.target.value)} />}</Field>
+      <Field label="Estado contractual">{(props) => <select {...props} value={estado} onChange={(event) => setEstado(event.target.value)}>
+        <option value="">Todos</option><option value="VIGENTE">Vigente</option><option value="ANULADA">Anulada</option>
+      </select>}</Field>
+      {editable && !agregando && <Button variant="primary" onClick={() => {
+        setDraft([{ proveedor_id: '', objeto: '', importe_contratado: '', fecha: fechaHoy() }]);
+        setError('');
+        setAgregando(true);
+      }}><Plus size={16} aria-hidden="true" />Agregar contratación</Button>}
     </div>
-    {error && <div className="notice error" role="alert">{error}</div>}
-    {cargando && !economia ? <p className="empty">Cargando resumen económico…</p> : economia && <>
-      {!economia.tiene_contrataciones_registradas && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> No hay contratos registrados; los importes de las OP no se toman como importe contratado. {editable && responsable ? 'Podés registrar las contrataciones que correspondan.' : 'El expediente histórico permanece consultable.'}</div>}
-      <div className="economic-summary-grid">
-        <div><span>Total contratado vigente</span><strong>{dinero(economia.importe_contratado)}</strong></div>
-        <div><span>Bruto OP válidas incorporadas</span><strong>{dinero(economia.importe_op_validas)}</strong></div>
-        <div><span>Bruto OP formalizadas</span><strong>{dinero(economia.importe_op_formalizadas)}</strong></div>
-        <div><span>Saldo pendiente</span><strong>{dinero(economia.saldo_pendiente)}</strong></div>
-        <div><span>Ejecución económica</span><strong>{porcentaje.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%</strong></div>
-      </div>
-      <div className="progress-track" aria-label={`Ejecución económica ${porcentaje.toFixed(1)} por ciento`}><div style={{ width: `${Math.min(100, Math.max(0, porcentaje))}%` }} /></div>
-      <div className="contract-table-wrap">
-        <table className="contract-table economic-contract-table">
-          <thead><tr><th>Proveedor</th><th>CUIT</th><th>Objeto</th><th>Original</th><th>Vigente</th><th>OP acumuladas</th><th>Formalizado</th><th>Saldo</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody>
-            {contratos.length === 0 ? <tr><td colSpan={10} className="empty-cell">Sin contrataciones registradas.</td></tr> : contratos.map((contrato) => <Fragment key={contrato.id}>
-              <tr className={contrato.estado === 'ANULADA' ? 'contract-row-cancelled' : ''}>
-                <td>{contrato.proveedor_razon_social}</td><td>{contrato.proveedor_cuit}</td><td>{contrato.objeto}</td>
-                <td>{dinero(contrato.importe_original)}</td><td>{dinero(contrato.importe_vigente)}</td>
-                <td>{dinero(contrato.importe_op_validas)}</td><td>{dinero(contrato.importe_op_formalizadas)}</td><td>{dinero(contrato.saldo_pendiente)}</td>
-                <td><span className={`badge ${contrato.estado === 'VIGENTE' ? 'green' : 'gray'}`}>{contrato.estado === 'VIGENTE' ? 'Vigente' : 'Anulada'}</span></td>
-                <td><div className="contract-row-actions">
-                  <button className="small-button" type="button" onClick={() => void verHistorial(contrato.id)} title="Consultar historial"><History size={15} />Historial</button>
-                  {responsable && editable && contrato.estado === 'VIGENTE' && <>
-                    <button className="small-button" type="button" onClick={() => { setEdicionId(contrato.id); setImporteNuevo(String(contrato.importe_vigente)); setMotivo(''); setError(''); }} title="Modificar importe"><Pencil size={15} />Modificar</button>
-                    <button className="small-button danger-text" type="button" onClick={() => { setAnulacionId(contrato.id); setMotivo(''); setConfirmarAnulacion(false); setError(''); }} title="Anular contratación"><Ban size={15} />Anular</button>
-                  </>}
-                </div></td>
-              </tr>
-              {edicionId === contrato.id && <tr key={`${contrato.id}-edit`}><td colSpan={10}><div className="contract-inline-editor">
-                <div className="contract-edit-metrics"><span>Importe original: <strong>{dinero(contrato.importe_original)}</strong></span><span>Importe vigente: <strong>{dinero(contrato.importe_vigente)}</strong></span><span>OP válidas acumuladas: <strong>{dinero(contrato.importe_op_validas)}</strong></span><span>Nuevo saldo: <strong>{saldoNuevoCentavos === null ? '—' : formatearCentavosARS(saldoNuevoCentavos)}</strong></span></div>
-                <label>Nuevo importe contratado<input type="number" min={Number(contrato.importe_op_validas)} step="0.01" value={importeNuevo} onChange={(event) => setImporteNuevo(event.target.value)} /></label>
-                <label>Motivo obligatorio<textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} maxLength={4000} /></label>
-                <div className="actions"><button className="secondary" type="button" onClick={() => setEdicionId(null)}>Cancelar</button><button className="primary" type="button" disabled={procesando} onClick={() => void guardarModificacion(contrato.id)}>{procesando ? 'Guardando…' : 'Guardar modificación'}</button></div>
-              </div></td></tr>}
-              {anulacionId === contrato.id && <tr key={`${contrato.id}-cancel`}><td colSpan={10}><div className="contract-inline-editor"><strong>Anular contratación</strong><p>Solo puede anularse si no tiene OP válidas asociadas. La operación se conserva en el historial.</p><label>Motivo obligatorio<textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} maxLength={4000} /></label><label className="checkbox-row"><input type="checkbox" checked={confirmarAnulacion} onChange={(event) => setConfirmarAnulacion(event.target.checked)} /><span>Confirmo la anulación de esta contratación.</span></label><div className="actions"><button className="secondary" type="button" onClick={() => setAnulacionId(null)}>Cancelar</button><button className="primary" type="button" disabled={procesando || !confirmarAnulacion} onClick={() => void confirmarAnulacionAhora(contrato.id)}>{procesando ? 'Anulando…' : 'Confirmar anulación'}</button></div></div></td></tr>}
-              {historialId === contrato.id && <tr key={`${contrato.id}-history`}><td colSpan={10}><div className="contract-history"><strong>Historial de modificaciones</strong>{(historiales[contrato.id] || []).length === 0 ? <p className="muted">No hay modificaciones contractuales registradas.</p> : <ol>{historiales[contrato.id].map((evento) => <li key={evento.id}><time>{formatearFechaHoraArgentina(evento.fecha_hora, true)}</time><span>{dinero(evento.importe_anterior)} → {dinero(evento.importe_nuevo)}</span><span>{evento.motivo}</span><small>Usuario {evento.usuario || evento.usuario_id}</small></li>)}</ol>}</div></td></tr>}
-            </Fragment>) }
-          </tbody>
-        </table>
-      </div>
-      {responsable && editable && <div className="contract-add-area">
-        {!agregando ? <button className="secondary" type="button" onClick={() => { setDraft([{ proveedor_id: '', objeto: '', importe_contratado: '', fecha: fechaHoy() }]); setAgregando(true); }}><Plus size={16} />Agregar contratación</button> : <>
-          <ContratacionesAltaTable value={draft} compact onChange={setDraft} disabled={procesando} />
-          <div className="actions"><button className="secondary" type="button" onClick={() => setAgregando(false)}>Cancelar</button><button className="primary" type="button" disabled={procesando} onClick={() => void guardarNueva()}>{procesando ? 'Guardando…' : 'Guardar contratación'}</button></div>
-        </>}
-      </div>}
-      {terminales.has(estadoExpediente) && <p className="muted">Expediente {estadoExpediente.toLocaleLowerCase('es')}: consulta de solo lectura.</p>}
-    </>}
+    {error && <Notice tone="danger" title={error} />}
+    {editable && agregando && <div className="contract-add-area">
+      <ContratacionesAltaTable value={draft} compact onChange={setDraft} disabled={procesando} />
+      <div className="actions"><Button variant="neutral" disabled={procesando} onClick={() => { setAgregando(false); setError(''); }}>Cancelar</Button>
+        <Button variant="primary" disabled={procesando} onClick={() => void guardarNueva()}>{procesando ? 'Guardando…' : 'Guardar contratación'}</Button></div>
+    </div>}
+    <CompactTable caption="Contrataciones del expediente">
+      <thead><tr>
+        {['Proveedor', 'CUIT', 'Objeto', 'Vigente', 'OP acumuladas', 'Formalizado', 'Saldo', 'Ejecución', 'Estado', 'Acciones'].map((campo) =>
+          <th key={campo} scope="col">{campo}</th>)}
+      </tr></thead>
+      <tbody>
+        {visibles.map((contrato) => <tr key={contrato.id} className={contrato.estado === 'ANULADA' ? 'contract-row-cancelled' : undefined}>
+          <td>{contrato.proveedor_razon_social}</td>
+          <td className="e33-cuit">{formatearCUIT(contrato.proveedor_cuit)}</td>
+          <td>{contrato.objeto}</td>
+          <td className="ds-amount">{dinero(contrato.importe_vigente)}</td>
+          <td className="ds-amount">{dinero(contrato.importe_op_validas)}</td>
+          <td className="ds-amount">{dinero(contrato.importe_op_formalizadas)}</td>
+          <td className="ds-amount">{dinero(contrato.saldo_pendiente)}</td>
+          <td className="ds-amount">{porcentaje.format(Number(contrato.porcentaje_ejecucion) / 100)}</td>
+          <td><EstadoContrato estado={contrato.estado} /></td>
+          <td><Button aria-label={`Ver detalle de ${contrato.objeto} · ${contrato.proveedor_razon_social}`}
+            ref={(boton) => { if (boton) botonesDetalle.current.set(contrato.id, boton); else botonesDetalle.current.delete(contrato.id); }}
+            onClick={() => onSeleccionar(contrato.id)}>Ver detalle</Button></td>
+        </tr>)}
+        {!visibles.length && <tr><td colSpan={10}>{contratos.length ? 'Sin coincidencias para los filtros seleccionados.' : 'Sin contrataciones registradas.'}</td></tr>}
+      </tbody>
+    </CompactTable>
+    <DetalleContratacion key={actual?.id ?? 'cerrado'} contrato={actual} revision={revision}
+      nombreResponsable={actual ? nombreResponsable(actual) : null}
+      ordenes={actual ? ordenes.filter((orden) => orden.contratacion_id === actual.id) : []}
+      editable={Boolean(actual && permiteGestionContractual(estadoExpediente, responsable, actual.estado))}
+      onCerrar={() => {
+        onSeleccionar(null);
+        if (onVolverAlOrigen?.()) return;
+        requestAnimationFrame(() => {
+          const origen = actual ? botonesDetalle.current.get(actual.id) : undefined;
+          (origen ?? buscar.current)?.focus();
+        });
+      }} />
   </section>;
+}
+
+export function EstadoContrato({ estado }: { estado: Contratacion['estado'] }) {
+  return <span className={`badge ${estado === 'VIGENTE' ? 'green' : 'gray'}`}>{estado === 'VIGENTE' ? 'Vigente' : 'Anulada'}</span>;
+}
+
+function DetalleContratacion({ contrato, revision, ordenes, editable, onCerrar, nombreResponsable }: {
+  contrato?: Contratacion; revision: number; ordenes: OrdenVinculada[]; editable: boolean; onCerrar: () => void;
+  nombreResponsable: string | null;
+}) {
+  const [tab, setTab] = useState<'general' | 'op' | 'historial'>('general');
+  const [modo, setModo] = useState<'modificar' | 'anular' | null>(null);
+  const [importe, setImporte] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [confirmado, setConfirmado] = useState(false);
+  const [procesando, setProcesando] = useState(false);
+  const [error, setError] = useState('');
+  const [historial, setHistorial] = useState<{ revision: number; items?: ModificacionContractual[]; error?: string }>();
+  const id = contrato?.id;
+
+  useEffect(() => {
+    if (!editable) setModo(null);
+  }, [editable]);
+
+  useEffect(() => {
+    if (!id || tab !== 'historial' || historial?.revision === revision) return;
+    let vigente = true;
+    void obtenerHistorialContractual(id).then(
+      (items) => { if (vigente) setHistorial({ revision, items }); },
+      (err: unknown) => { if (vigente) setHistorial({ revision, error: mensaje(err, 'No fue posible consultar las modificaciones.') }); },
+    );
+    return () => { vigente = false; };
+  }, [id, tab, revision, historial?.revision]);
+
+  async function confirmarCambio() {
+    if (!id || !editable || procesando || !modo) return;
+    if (!motivo.trim() || (modo === 'modificar' ? !importe : !confirmado)) {
+      setError(modo === 'modificar' ? 'Ingresá el nuevo importe y el motivo.' : 'Ingresá el motivo y confirmá la anulación.');
+      return;
+    }
+    setProcesando(true);
+    setError('');
+    try {
+      if (modo === 'modificar') await modificarContratacion(id, importe, motivo.trim());
+      else await anularContratacion(id, motivo.trim());
+      setModo(null);
+      setHistorial(undefined);
+    } catch (err) {
+      setError(mensaje(err, 'No fue posible completar la operación.'));
+    } finally {
+      setProcesando(false);
+    }
+  }
+
+  if (!contrato) return null;
+  const nuevoImporte = importeACentavos(importe);
+  const acumulado = importeACentavos(contrato.importe_op_validas);
+  const saldoPropuesto = nuevoImporte === null || acumulado === null ? '—' : formatearCentavosARS(nuevoImporte - acumulado);
+  const historialActual = historial?.revision === revision ? historial : undefined;
+  const datos = [
+    ['Proveedor', contrato.proveedor_razon_social], ['CUIT', formatearCUIT(contrato.proveedor_cuit)],
+    ['Fecha contractual', formatearFechaArgentina(contrato.fecha)], ['Importe original', dinero(contrato.importe_original)],
+    ['Importe vigente', dinero(contrato.importe_vigente)], ['OP acumuladas', dinero(contrato.importe_op_validas)],
+    ['Importe formalizado', dinero(contrato.importe_op_formalizadas)], ['Saldo', dinero(contrato.saldo_pendiente)],
+    [nombreResponsable ? 'Responsable del registro' : 'Responsable del registro (identificador)', nombreResponsable || contrato.usuario_responsable || 'No registrado'],
+  ];
+  return <Modal title="Detalle de la contratación" wide open onRequestClose={() => { if (!procesando) onCerrar(); }}>
+    <div className="e33-modal-context">
+      <p><strong>{contrato.objeto}</strong> <EstadoContrato estado={contrato.estado} /></p>
+      <Button variant="neutral" data-modal-initial-focus disabled={procesando} onClick={onCerrar}>Cerrar</Button>
+    </div>
+    {!editable && <p className="muted">Consulta de solo lectura.</p>}
+    {error && <Notice tone="danger" title={error} />}
+    <Tabs label="Detalle contractual" active={tab} onChange={setTab} items={[
+      { id: 'general', label: 'General', content: <>
+        <dl className="e33-contract-data">{datos.map(([etiqueta, valor]) => <div key={etiqueta}><dt>{etiqueta}</dt><dd>{valor}</dd></div>)}</dl>
+        {editable && !modo && <div className="ds-actions">
+          <Button onClick={() => { setImporte(String(contrato.importe_vigente)); setMotivo(''); setError(''); setModo('modificar'); }}>Modificar importe</Button>
+          <Button variant="critical" onClick={() => { setMotivo(''); setConfirmado(false); setError(''); setModo('anular'); }}>Anular contratación</Button>
+        </div>}
+        {editable && modo && <form className="contract-inline-editor" onSubmit={(event) => { event.preventDefault(); void confirmarCambio(); }}>
+          <h3>{modo === 'modificar' ? 'Modificar importe' : 'Anular contratación'}</h3>
+          {modo === 'modificar' ? <>
+            <Field label="Nuevo importe contratado">{(props) => <input {...props} required type="number"
+              min={Number(contrato.importe_op_validas)} step="0.01" disabled={procesando} value={importe} onChange={(event) => setImporte(event.target.value)} />}</Field>
+            <p>Saldo propuesto <strong>{saldoPropuesto}</strong></p>
+          </> : <p>Solo puede anularse si no tiene OP válidas asociadas. La operación se conserva en el historial.</p>}
+          <Field label="Motivo obligatorio">{(props) => <textarea {...props} required maxLength={4000} disabled={procesando}
+            value={motivo} onChange={(event) => setMotivo(event.target.value)} />}</Field>
+          {modo === 'anular' && <Checkbox checked={confirmado} disabled={procesando} onChange={(event) => setConfirmado(event.target.checked)}>Confirmo la anulación de esta contratación.</Checkbox>}
+          <div className="ds-actions"><Button variant="neutral" disabled={procesando} onClick={() => { setModo(null); setError(''); }}>Cancelar</Button>
+            <Button type="submit" variant={modo === 'anular' ? 'critical' : 'primary'} disabled={procesando || (modo === 'anular' && !confirmado)}>
+              {procesando ? 'Guardando…' : modo === 'modificar' ? 'Guardar modificación' : 'Confirmar anulación'}
+            </Button></div>
+        </form>}
+      </> },
+      { id: 'op', label: 'Órdenes de Pago', content: <CompactTable caption="OP vinculadas a la contratación">
+        <thead><tr>{['OP', 'Documento', 'Importe bruto', 'Estado'].map((campo) => <th key={campo} scope="col">{campo}</th>)}</tr></thead>
+        <tbody>{ordenes.length ? ordenes.map((op) => <tr key={op.id}>
+          <td>{normalizarNumeroOP(op.numero_op)}</td><td>{op.nombre_archivo}</td>
+          <td className="ds-amount">{op.importe_bruto_op == null ? '—' : dinero(op.importe_bruto_op)}</td>
+          <td>{op.estado_op === 'INVALIDADA' ? 'Invalidada' : op.estado_op === 'VIGENTE' && op.numero_op ? 'Vigente' : 'Pendiente de identificación'}</td>
+        </tr>) : <tr><td colSpan={4}>Sin órdenes de pago vinculadas.</td></tr>}</tbody>
+      </CompactTable> },
+      { id: 'historial', label: 'Modificaciones', content: historialActual?.error
+        ? <><Notice tone="danger" title={historialActual.error} /><Button onClick={() => setHistorial(undefined)}>Reintentar</Button></>
+        : !historialActual ? <p role="status">Consultando modificaciones…</p>
+        : <CompactTable caption="Historial de modificaciones contractuales">
+          <thead><tr>{['Fecha y hora', 'Importe anterior', 'Importe nuevo', 'Motivo', 'Responsable'].map((campo) => <th key={campo} scope="col">{campo}</th>)}</tr></thead>
+          <tbody>{historialActual.items?.length ? historialActual.items.map((evento) => <tr key={evento.id}>
+            <td>{formatearFechaHoraArgentina(evento.fecha_hora, true)}</td>
+            <td className="ds-amount">{dinero(evento.importe_anterior)}</td><td className="ds-amount">{dinero(evento.importe_nuevo)}</td>
+            <td>{evento.motivo}</td><td>{evento.usuario || evento.usuario_id || 'Sin informar'}</td>
+          </tr>) : <tr><td colSpan={5}>No hay modificaciones contractuales registradas.</td></tr>}</tbody>
+        </CompactTable> },
+    ]} />
+  </Modal>;
 }

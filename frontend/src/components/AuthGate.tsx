@@ -7,7 +7,7 @@ import {
 } from '../api/auth';
 
 
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({ children }: { children: (usuario: UsuarioSesion, salir: () => Promise<void>) => ReactNode }) {
   const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
   const [cargando, setCargando] = useState(true);
   const [email, setEmail] = useState('');
@@ -54,13 +54,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  return (
-    <div className="authenticated-shell">
-      <div className="session-indicator">
-        <span><strong>{usuario.nombre}</strong> · {usuario.rol.replaceAll('_', ' ')}</span>
-        <button onClick={async () => { await cerrarSesion(); setUsuario(null); }}>Cerrar sesión</button>
-      </div>
-      {children}
-    </div>
-  );
+  return children(usuario, async () => { await cerrarSesion(); setUsuario(null); });
 }

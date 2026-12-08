@@ -1,3 +1,4 @@
+import { Button } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -23,6 +24,7 @@ type ProveedorActualCardProps = {
   seleccionadoPor: string;
   revisionProveedor: number;
   soloLectura?: boolean;
+  omitirSinSeleccion?: boolean;
 };
 
 type SelectorModo = 'inicial' | 'reemplazo';
@@ -54,6 +56,7 @@ export function ProveedorActualCard({
   seleccionadoPor,
   revisionProveedor,
   soloLectura = false,
+  omitirSinSeleccion = false,
 }: ProveedorActualCardProps) {
   const consultaActual = useRef(0);
   const [seleccion, setSeleccion] =
@@ -127,6 +130,8 @@ export function ProveedorActualCard({
     }
   }
 
+  if (omitirSinSeleccion && !cargando && !error && !seleccion && !selectorModo) return null;
+
   return (
     <>
       <section className="subcard proveedor-actual-card">
@@ -172,13 +177,13 @@ export function ProveedorActualCard({
 
             <div className="proveedor-actual-actions">
               {!soloLectura && (
-              <button
-                className="small-button"
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={() => setSelectorModo('reemplazo')}
               >
                 Reemplazar proveedor
-              </button>
+              </Button>
               )}
               <button
                 className="link"
@@ -195,13 +200,13 @@ export function ProveedorActualCard({
               <strong>Sin proveedor seleccionado.</strong>
               <p>Seleccione el proveedor previsto para este expediente.</p>
             </div>
-            {!soloLectura && <button
-              className="primary"
+            {!soloLectura && <Button
+              variant="primary"
               type="button"
               onClick={() => setSelectorModo('inicial')}
             >
               Seleccionar proveedor
-            </button>}
+            </Button>}
           </div>
         )}
       </section>

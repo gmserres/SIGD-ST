@@ -1,5 +1,13 @@
 # Consolidación intermedia FC03
 
+## Consolidación E3 · 08/12/2026
+
+El usuario aprobó la revisión visual autenticada de Resumen, Contrataciones, Documentos, Validación, Disposiciones e Historial. En E3.3-E verificó la tabla de 85 actuaciones reales, el detalle desplegable, el acceso a una disposición y la recuperación del contexto original. Los filtros combinados devolvieron 1 de 85 actuaciones.
+
+La consolidación incorpora el [Sistema de Diseño SIGD-ST v1.0](SISTEMA_DISENO_SIGD_ST.md), el encabezado común, los componentes reutilizables y los seis apartados rediseñados. La [hoja de ruta del Documento Maestro](DOCUMENTO_MAESTRO.md#7-hoja-de-ruta) registra los requisitos previos a producción, la puesta en funcionamiento institucional de Fondo Compensador y las prioridades posteriores. E4 sigue pendiente.
+
+La regresión aprobó 685 pruebas de backend, incluida la integración PostgreSQL mediante el ejecutor seguro sobre `sigdst_fc03_upgrade_test`, y 70 pruebas de frontend. Pasaron el typecheck y el build de producción, que conserva los avisos de `lucide-react`. Se verificaron el rol de pruebas y la revisión `20261201_0026` antes de ejecutar la suite en el puerto local 5433. Los expedientes A–D permanecieron fuera de la ejecución.
+
 ## Consolidación técnica FC03-D · 07/12/2026
 
 El usuario aprobó la prueba funcional manual de `EXP-000004` (`033-PRUEBA-FC03-004/2026`), realizada parcialmente con simulación Slow 4G. La auditoría de solo lectura en `sigdst_fc03_fresh_test` confirmó una contratación vigente de $2.000.000 por reparación de instalación sanitaria, las OP `990013/2026` ($800.000) y `990014/2026` ($1.200.000), dos disposiciones emitidas y formalizadas con el concepto contractual correspondiente y saldo cero. Se verificaron un checklist físico, dos controles de proveedor coincidentes y una validación administrativa vigente con dos anteriores invalidadas.

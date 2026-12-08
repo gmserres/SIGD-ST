@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## E3 — Sistema de Diseño SIGD-ST v1.0
+
+- Se consolida la interfaz de Expediente Inteligente en seis apartados con encabezado común, indicadores, bloqueos visibles, menú de usuario y componentes reutilizables.
+- Se incorporan tablas compactas, modales de consulta y edición según permisos, validación con estado informado por el backend, presentación segura del texto de disposiciones e Historial con búsqueda, filtros y detalle desplegable.
+- La revisión visual autenticada aprobó los seis apartados. En Historial se verificaron 85 actuaciones reales, navegación a la disposición con retorno al contexto y un resultado de 1 de 85 al combinar filtros.
+- La hoja de ruta registra E4, persistencia durable de borradores, seguridad y respaldo, puesta en funcionamiento de Fondo Compensador y las prioridades posteriores SI-01 y Mesa de Control. También queda pendiente traducir al castellano los mensajes de conexión.
+
 ## FIX FC 03 — Integridad económica y contractual
 
 - Se incorpora al núcleo común del SIGD-ST el modelo de contrataciones por expediente, con proveedor del maestro, CUIT, objeto, importes decimales, estado y responsable.

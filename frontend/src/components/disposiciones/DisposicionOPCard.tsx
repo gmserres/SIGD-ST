@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, FileSignature, RefreshCw, Save } from 'lucide-react';
+import { Download, FileSignature, RefreshCw, Save } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { descargarArchivoDisposicion } from '../../api/documentos';
 import { consultarHabilitacionProveedorOP } from '../../api/controlProveedorOP';
@@ -18,6 +18,13 @@ import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../util
 import { normalizarNumeroOP } from '../../utils/identidadOP';
 import { accionesOP, type EstadoConsultaValidacion } from '../../api/validacionAdministrativa.mjs';
 import { conciliarBorrador, mismoTextoBorrador } from '../../api/borradorDisposicion.mjs';
+import { formatearCUIT } from '../../utils/cuit';
+import { formatearMonedaARS } from '../../utils/moneda.mjs';
+import { estadoDisposicion } from '../../utils/disposicionesVista';
+import { Button, Field, Notice } from '../ui';
+import { DatosDisposicion, ModalDisposicion } from './ModalDisposicion';
+import { TextoDisposicion } from './TextoDisposicion';
+import { etiquetaFondoInterviniente } from '../../utils/fondos';
 
 type Props = {
   expedienteId: string;
@@ -31,7 +38,12 @@ type Props = {
   responsable: boolean;
   consultaValidacion: EstadoConsultaValidacion;
   onConsultarValidacion: () => void;
-  integradaEnOP?: boolean;
+  abierto: boolean;
+  onCerrar: () => void;
+  onAbrirOP?: () => void;
+  onBorrador: (borrador: DisposicionBorrador | null) => void;
+  onActoActualizado: (emitida: DisposicionEmitida) => void;
+  datosOP: { numero?: string | null; proveedor?: string | null; cuit?: string | null; importe?: string | number | null; establecimiento?: string | null; fondo?: string | null };
 };
 
 const errorMensaje = (error: unknown) => (
@@ -56,7 +68,7 @@ export function DisposicionOPCard({
   responsable,
   consultaValidacion,
   onConsultarValidacion,
-  integradaEnOP = false,
+  abierto, onCerrar, onAbrirOP, onBorrador, onActoActualizado, datosOP,
 }: Props) {
   const consulta = useRef(0);
   const operacionEnCurso = useRef(false);
@@ -66,7 +78,9 @@ export function DisposicionOPCard({
   const [emitidaLocal, setEmitida] = useState<DisposicionEmitida | null>(null);
   const emitida = emitidaLocal?.estado_formalizacion === 'FORMALIZADA'
     ? emitidaLocal : disposicionActual ?? emitidaLocal;
+  const formalizada = Boolean(emitida && estadoDisposicion(emitida) === 'FORMALIZADA');
   const [numero, setNumero] = useState('');
+  const [editandoTexto, setEditandoTexto] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
@@ -79,12 +93,12 @@ export function DisposicionOPCard({
     cuitIncompatible: cuitIncompatible || habilitacion?.estado === 'REQUIERE_REGULARIZACION_OP',
     habilitada: !cargando && habilitacion?.estado === 'HABILITADO',
     validacion: consultaValidacion, emitida: Boolean(emitida),
-    formalizada: emitida?.estado_formalizacion === 'FORMALIZADA', responsable,
+    formalizada, responsable,
   });
-  const borradorEditable = !soloLectura && estadoOP === 'VIGENTE' && !cuitIncompatible
-    && habilitacion?.estado === 'HABILITADO';
+  const borradorEditable = !soloLectura && responsable && estadoOP === 'VIGENTE' && !cuitIncompatible
+    && habilitacion?.estado === 'HABILITADO' && !errorConsulta;
   const cambiosPendientes = borrador !== null && !mismoTextoBorrador(borrador, borradorGuardado.current);
-  const puedeEmitirTexto = acciones.emitir && !cambiosPendientes
+  const puedeEmitirTexto = borradorEditable && acciones.emitir && !cambiosPendientes
     && borradorGuardado.current !== null && !borradorGuardado.current.obsoleto;
 
   function empezarOperacion() {
@@ -105,6 +119,7 @@ export function DisposicionOPCard({
     ++consulta.current;
     borradorGuardado.current = guardado;
     setBorrador(guardado);
+    onBorrador(guardado);
     setCargando(false);
   }
 
@@ -113,17 +128,21 @@ export function DisposicionOPCard({
     setCargando(true);
     setErrorConsulta('');
     try {
-      const [estado, borradorExistente] = await Promise.all([
-        consultarHabilitacionProveedorOP(expedienteId, documentoOpId, compartir ? revisionProveedor : undefined),
-        obtenerBorradorDisposicionOP(expedienteId, documentoOpId),
+      const [estado, consultaBorrador] = await Promise.allSettled([
+        soloLectura ? Promise.resolve(null) : consultarHabilitacionProveedorOP(expedienteId, documentoOpId, compartir ? revisionProveedor : undefined),
+        obtenerBorradorDisposicionOP(expedienteId, documentoOpId, compartir ? revisionProveedor : undefined),
       ]);
       if (actual !== consulta.current) return;
-      setHabilitacion(estado);
-      if (!operacionEnCurso.current) {
+      setHabilitacion(estado.status === 'fulfilled' ? estado.value : null);
+      if (!operacionEnCurso.current && consultaBorrador.status === 'fulfilled') {
+        const borradorExistente = consultaBorrador.value;
         const anterior = borradorGuardado.current;
         borradorGuardado.current = borradorExistente;
         setBorrador((visible) => conciliarBorrador(visible, anterior, borradorExistente));
       }
+      const errores = [estado, consultaBorrador].flatMap((resultado) =>
+        resultado.status === 'rejected' ? [errorMensaje(resultado.reason)] : []);
+      if (errores.length) setErrorConsulta(errores.join(' '));
     } catch (errorDesconocido) {
       if (actual === consulta.current) {
         setHabilitacion(null);
@@ -132,12 +151,13 @@ export function DisposicionOPCard({
     } finally {
       if (actual === consulta.current) setCargando(false);
     }
-  }, [documentoOpId, expedienteId, revisionProveedor]);
+  }, [documentoOpId, expedienteId, revisionProveedor, soloLectura]);
 
   useEffect(() => {
+    if (!abierto || emitida) return;
     void cargar(true);
     return () => { ++consulta.current; };
-  }, [cargar]);
+  }, [abierto, cargar, emitida]);
 
   async function generar(regenerar = false) {
     if (!borradorEditable || cargando || operacionEnCurso.current) return;
@@ -189,6 +209,7 @@ export function DisposicionOPCard({
         throw new Error('El backend no devolvió una confirmación de emisión para esta OP.');
       }
       setEmitida(confirmada);
+      onActoActualizado(confirmada);
       aplicarBorradorGuardado(null);
       setConfirmacion(`Disposición ${confirmada.numero_disposicion} emitida correctamente.`);
     } catch (errorDesconocido) {
@@ -203,10 +224,12 @@ export function DisposicionOPCard({
   async function formalizar() {
     if (!acciones.formalizar || !emitida || !fechaFormalizacion || !empezarOperacion()) return;
     try {
-      setEmitida(await formalizarDisposicion(
+      const actualizada = await formalizarDisposicion(
         emitida.id_disposicion,
         fechaFormalizacion,
-      ));
+      );
+      setEmitida(actualizada);
+      onActoActualizado(actualizada);
       setConfirmacion('Formalización registrada. El estado, los indicadores y el historial se están actualizando.');
       setConfirmandoFormalizacion(false);
     } catch (errorDesconocido) {
@@ -225,95 +248,102 @@ export function DisposicionOPCard({
     }
   };
 
-  return (
-    <section className="disposicion-op-card">
-      <div className="disposicion-op-heading">
-        <div>
-          <span className="eyebrow">Disposición de esta OP</span>
-          <strong>{integradaEnOP ? 'Disposición y formalización' : nombreArchivo}</strong>
+  const campos = ['visto', 'considerando', 'dispone'] as const;
+  const bruto = emitida ? emitida.importe : datosOP.importe;
+  const bloquesVigencia = !soloLectura && !emitida && responsable && consultaValidacion !== 'VIGENTE';
+  const mostrarBloqueoOP = !soloLectura && !emitida && !cargando && (!borradorEditable && responsable);
+  const estadoVisible = emitida ? formalizada ? 'Formalizada' : 'Emitida' : borrador ? 'Borrador'
+    : cargando ? 'Consultando…' : errorConsulta ? 'Consulta no disponible' : 'OP sin disposición';
+  const cuit = emitida ? emitida.cuit : borrador?.proveedor_definitivo_cuit || datosOP.cuit;
+  const numeroOP = emitida ? emitida.numero_op : datosOP.numero;
+  return <ModalDisposicion titulo={emitida ? `Disposición ${emitida.numero_disposicion}` : 'Disposición por Orden de Pago'}
+    open={abierto} procesando={procesando} onCerrar={onCerrar}
+    acciones={<>
+      {onAbrirOP && <Button disabled={procesando} data-detalle-relacionado onClick={onAbrirOP}>Ver Orden de Pago</Button>}
+      {emitida?.ruta_docx?.trim() && <Button onClick={() => void descargar()}><Download aria-hidden="true" />Descargar Word</Button>}
+    </>}
+    avisos={<>
+      {bloquesVigencia && <Notice tone="warning" title={consultaValidacion === 'CONSULTANDO'
+        ? 'Emisión bloqueada mientras se consulta la validación administrativa.'
+        : consultaValidacion === 'PENDIENTE'
+          ? 'Emisión bloqueada. Validá o revalidá el expediente desde Validación.'
+          : 'Emisión bloqueada. No se pudo verificar la validación administrativa.'}>
+        {consultaValidacion === 'ERROR' && <Button onClick={onConsultarValidacion}>Volver a consultar</Button>}
+      </Notice>}
+      {mostrarBloqueoOP && <Notice tone="warning" title={cuitIncompatible ? 'El CUIT de la OP no coincide con el proveedor contratado.'
+        : habilitacion?.mensaje || 'No se pudo confirmar la habilitación de esta OP.'}>
+        {habilitacion?.proxima_accion}
+      </Notice>}
+      {confirmacion && <Notice tone="success" title={confirmacion} />}
+      {error && <Notice tone="danger" title={error} />}
+      {errorConsulta && <Notice tone="danger" title={errorConsulta}><Button onClick={() => void cargar()}>Reintentar consulta</Button></Notice>}
+    </>}
+    general={<DatosDisposicion datos={[
+      ['Número de disposición', emitida ? emitida.numero_disposicion : borrador?.numero_disposicion],
+      ['OP vinculada', numeroOP ? normalizarNumeroOP(numeroOP) : null],
+      ['Archivo de la OP', nombreArchivo],
+      ['Proveedor', emitida ? emitida.proveedor : borrador?.proveedor_definitivo_razon_social || datosOP.proveedor],
+      ['CUIT', cuit ? formatearCUIT(cuit) : null],
+      ['Establecimiento', emitida ? emitida.establecimiento : datosOP.establecimiento],
+      ['Fondo', (emitida ? emitida.fondo_interviniente : datosOP.fondo)
+        ? etiquetaFondoInterviniente(emitida ? emitida.fondo_interviniente : datosOP.fondo) : null],
+      ['Importe bruto', bruto == null ? null : formatearMonedaARS(bruto)],
+      ['Estado', estadoVisible],
+      ['Fecha de emisión', emitida?.fecha_emision ? formatearFechaHoraArgentina(emitida.fecha_emision) : null],
+      ...(emitida ? [['Objeto', emitida.objeto], ['Procedimiento', emitida.procedimiento_contratacion], ['Norma', emitida.norma_uc]] as [string, string][] : []),
+    ]} />}
+    texto={emitida ? (emitida.texto_emitido ? <TextoDisposicion texto={emitida.texto_emitido} /> : <p>Texto no registrado.</p>)
+      : borrador ? <>
+        <div className="d-editor-tools">
+          {(cambiosPendientes || borradorGuardado.current?.obsoleto) && <Notice tone="warning" title={cambiosPendientes
+            ? borradorGuardado.current ? 'Hay cambios pendientes. Guardá el borrador antes de emitir.'
+              : 'El borrador ya no está disponible en el servidor. Regeneralo antes de volver a editar.'
+            : 'El contexto del borrador cambió. Regeneralo antes de emitir.'} />}
+          {borradorEditable && <div className="ds-actions">
+            <Button disabled={procesando} aria-pressed={editandoTexto} onClick={() => setEditandoTexto((editar) => !editar)}>
+              {editandoTexto ? 'Vista previa' : 'Editar texto'}
+            </Button>
+            <Button disabled={procesando || cargando} onClick={() => void generar(true)}><RefreshCw aria-hidden="true" />Regenerar</Button>
+            <Button disabled={procesando || cargando || !borradorGuardado.current || !cambiosPendientes || borradorGuardado.current.obsoleto}
+              onClick={() => void guardar()}><Save aria-hidden="true" />Guardar borrador</Button>
+            <Button variant="primary" disabled={procesando || !numero.trim() || !puedeEmitirTexto}
+              onClick={() => void emitir()}><FileSignature aria-hidden="true" />Emitir Disposición</Button>
+          </div>}
         </div>
-        {emitida && <span className="badge green">
-          {emitida.estado_formalizacion === 'FORMALIZADA' ? 'Formalizada' : 'Emitida'}
-        </span>}
-      </div>
-      {cargando && !emitida && !borrador ? <p className="empty">Consultando Disposición...</p> : emitida ? (
-        <>
-          <div className="disposicion-op-summary">
-            <div><span>Número</span><strong>{emitida.numero_disposicion}</strong></div>
-            <div><span>Fecha</span><strong>{formatearFechaHoraArgentina(emitida.fecha_emision)}</strong></div>
-            <div><span>OP</span><strong>{normalizarNumeroOP(emitida.numero_op)}</strong></div>
-            <div><span>Proveedor</span><strong>{emitida.proveedor}</strong></div>
-            <div><span>CUIT</span><strong>{emitida.cuit}</strong></div>
-          </div>
-          <div className="disposicion-op-formalizacion">
-            {emitida.estado_formalizacion === 'FORMALIZADA' ? (
-              <div className="notice success">
-                <strong><CheckCircle2 />Disposición formalizada</strong>
-                <span>Fecha: {formatearFechaArgentina(emitida.fecha_formalizacion)}</span>
-                <span>Registrado por: {emitida.usuario_registro_formalizacion}</span>
-                <span>Registrado en SIGD-ST: {formatearFechaHoraArgentina(emitida.registrado_formalizacion_en || null)}</span>
-              </div>
-            ) : (
-              <>
-                <p className="muted"><strong>Disposición emitida</strong> · Pendiente de formalización</p>
-                {!acciones.formalizar ? null : !confirmandoFormalizacion ? (
-                  <button className="primary" type="button" onClick={() => {
-                    setFechaFormalizacion(fechaLocalISO());
-                    setConfirmandoFormalizacion(true);
-                  }}><FileSignature />Registrar formalización</button>
-                ) : (
-                  <div className="disposicion-op-confirmacion">
-                    <p>Confirme que la Disposición N.º {emitida.numero_disposicion} fue incorporada al expediente papel y firmada. SIGD-ST registrará esta constancia administrativa; no realiza ni valida la firma.</p>
-                    <label>Fecha de formalización<input type="date" disabled={procesando} min={emitida.fecha_emision.slice(0, 10)} max={fechaLocalISO()} value={fechaFormalizacion} onChange={(e) => setFechaFormalizacion(e.target.value)} /></label>
-                    <div className="disposicion-op-actions">
-                      <button className="secondary" type="button" disabled={procesando} onClick={() => setConfirmandoFormalizacion(false)}>Cancelar</button>
-                      <button className="primary" type="button" disabled={procesando || !fechaFormalizacion} onClick={() => void formalizar()}>{procesando ? 'Registrando...' : 'Confirmar formalización'}</button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          <button className="secondary" type="button" onClick={descargar}><Download />Descargar DOCX definitivo</button>
-        </>
-      ) : soloLectura ? (
-        <p className="muted">El Expediente está finalizado. No admite nuevas actuaciones.</p>
-      ) : !borradorEditable ? (
-        <div className="control-proveedor-op-message"><p>{habilitacion?.mensaje || 'La OP no está habilitada.'}</p><small>{habilitacion?.proxima_accion}</small></div>
-      ) : !borrador ? (
-        <button className="secondary" type="button" disabled={procesando} onClick={() => void generar()}>
-          <FileSignature />{procesando ? 'Generando...' : 'Generar borrador de Disposición'}
-        </button>
+        <div className="d-editor">
+          {borradorEditable && <Field label="Número de disposición">{(props) => <input {...props}
+            disabled={procesando} value={numero} onChange={(event) => setNumero(event.target.value)} placeholder="Ejemplo: 148/2026" />}</Field>}
+          {campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5}
+            disabled={procesando} value={borrador[campo]} onChange={(event) => setBorrador({ ...borrador, [campo]: event.target.value })} />}</Field>
+            : <section key={campo}><h4>{campo.toUpperCase()}</h4><TextoDisposicion texto={borrador[campo]} /></section>)}
+        </div>
+      </> : cargando ? <p role="status">Consultando borrador…</p>
+        : borradorEditable ? <Button variant="primary" disabled={procesando} onClick={() => void generar()}>
+          <FileSignature aria-hidden="true" />{procesando ? 'Generando…' : 'Generar borrador de Disposición'}
+        </Button> : <p>{errorConsulta ? 'Borrador no disponible para consulta.' : 'Sin borrador registrado.'}</p>}
+    formalizacion={!emitida ? <p>La formalización corresponde a una disposición emitida.</p> : <>
+      <DatosDisposicion datos={[
+        ['Estado', formalizada ? 'Formalizada' : 'Pendiente de formalización'],
+        ['Fecha de formalización', emitida.fecha_formalizacion ? formatearFechaArgentina(emitida.fecha_formalizacion) : null],
+        ['Fecha y hora de registro', emitida.registrado_formalizacion_en ? formatearFechaHoraArgentina(emitida.registrado_formalizacion_en) : null],
+        ['Responsable', emitida.usuario_registro_formalizacion],
+      ]} />
+      {acciones.formalizar && (!confirmandoFormalizacion ? (
+        <Button variant="primary" onClick={() => { setFechaFormalizacion(fechaLocalISO()); setConfirmandoFormalizacion(true); }}>
+          <FileSignature aria-hidden="true" />Registrar formalización
+        </Button>
       ) : (
-        <>
-          <label>Número de Disposición<input disabled={procesando} value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Ejemplo: 148/2026" /></label>
-          <label>VISTO<textarea disabled={procesando} value={borrador.visto} onChange={(e) => setBorrador({ ...borrador, visto: e.target.value })} /></label>
-          <label>CONSIDERANDO<textarea disabled={procesando} value={borrador.considerando} onChange={(e) => setBorrador({ ...borrador, considerando: e.target.value })} /></label>
-          <label>DISPONE<textarea disabled={procesando} value={borrador.dispone} onChange={(e) => setBorrador({ ...borrador, dispone: e.target.value })} /></label>
-          {cambiosPendientes && <p role="status">{borradorGuardado.current
-            ? 'Hay cambios pendientes. Guardá el borrador antes de emitir.'
-            : 'El borrador ya no está disponible en el servidor. Regeneralo antes de volver a editar.'}</p>}
-          {borradorGuardado.current?.obsoleto && <p role="status">El contexto del borrador cambió. Regeneralo antes de emitir.</p>}
-          <div className="disposicion-op-actions">
-            <button className="secondary" type="button" disabled={procesando || cargando} onClick={() => void generar(true)}><RefreshCw />Regenerar</button>
-            <button className="secondary" type="button" disabled={procesando || cargando || !borradorGuardado.current || !cambiosPendientes || borradorGuardado.current.obsoleto} onClick={() => void guardar()}><Save />Guardar borrador</button>
-            {responsable && <button className="primary" type="button" disabled={procesando || !numero.trim() || !puedeEmitirTexto} onClick={() => void emitir()}><FileSignature />Emitir Disposición</button>}
+        <div className="d-editor">
+          <p>Confirme que la Disposición N.º {emitida.numero_disposicion} fue incorporada al expediente papel y firmada. SIGD-ST registrará esta constancia administrativa; no realiza ni valida la firma.</p>
+          <Field label="Fecha de formalización">{(props) => <input {...props} type="date" disabled={procesando}
+            min={emitida.fecha_emision.slice(0, 10)} max={fechaLocalISO()} value={fechaFormalizacion} onChange={(event) => setFechaFormalizacion(event.target.value)} />}</Field>
+          <div className="ds-actions">
+            <Button variant="neutral" disabled={procesando} onClick={() => setConfirmandoFormalizacion(false)}>Cancelar</Button>
+            <Button variant="primary" disabled={procesando || !fechaFormalizacion} onClick={() => void formalizar()}>
+              {procesando ? 'Registrando…' : 'Confirmar formalización'}
+            </Button>
           </div>
-        </>
-      )}
-      {!soloLectura && !emitida && responsable && consultaValidacion !== 'VIGENTE' && (
-        <div className="notice warning" role="status">
-          {consultaValidacion === 'CONSULTANDO'
-            ? 'Emisión bloqueada mientras se consulta la validación administrativa.'
-            : consultaValidacion === 'PENDIENTE'
-              ? 'Emisión bloqueada. Validá o revalidá el expediente desde Validación administrativa.'
-              : 'Emisión bloqueada. No se pudo verificar la validación administrativa.'}
-          {consultaValidacion === 'ERROR' && <button className="small-button" type="button" onClick={onConsultarValidacion}>Volver a consultar</button>}
         </div>
-      )}
-      {confirmacion && <div className="notice success" role="status" aria-live="polite">{confirmacion}</div>}
-      {error && <div className="notice error" role="alert">{error}</div>}
-      {errorConsulta && <div className="notice error" role="alert">{errorConsulta}</div>}
-    </section>
-  );
+      ))}
+    </>} />;
 }
