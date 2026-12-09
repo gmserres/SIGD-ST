@@ -91,6 +91,7 @@ from app.services.disposiciones import (
     DisposicionOPNoEncontradaError,
     disposicion_service,
 )
+from app.repositories.borrador_disposicion_repository import ConflictoBorradorDisposicionError
 from app.repositories.disposicion_repository import (
     DisposicionExpedienteAmbiguoError,
     DisposicionYaRegistradaError,
@@ -1124,6 +1125,8 @@ def validar_expediente_con_observaciones(expediente_id: str, data: ValidacionObs
 
 
 def _traducir_error_borrador(exc: Exception) -> HTTPException:
+    if isinstance(exc, (ConflictoBorradorDisposicionError, ExpedienteTerminalError)):
+        return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, BorradorDisposicionLegacyDeshabilitadoError):
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, BorradorDisposicionNoHabilitadoError):
@@ -1256,13 +1259,17 @@ def exportar_borrador_disposicion_texto(expediente_id: str):
     response_model=DisposicionRead,
 )
 def generar_borrador_disposicion_documento(
-    expediente_id: str, documento_id: str, regenerar: bool = False
+    expediente_id: str, documento_id: str, regenerar: bool = False,
+    version: int | None = None, confirmar_reemplazo: bool = False,
 ):
     obtener_expediente(expediente_id)
     try:
-        return disposicion_service.generar_borrador(
-            expediente_id, documento_id, regenerar=regenerar
-        )
+        opciones = {}
+        if version is not None:
+            opciones["version"] = version
+        if confirmar_reemplazo:
+            opciones["confirmar_reemplazo"] = True
+        return disposicion_service.generar_borrador(expediente_id, documento_id, regenerar=regenerar, **opciones)
     except Exception as exc:
         raise _traducir_error_borrador(exc) from exc
 
@@ -1356,10 +1363,13 @@ def vista_previa_disposicion_documento(expediente_id: str, documento_id: str, nu
         borrador = disposicion_service.consultar_borrador(expediente_id, documento_id)
         if borrador is None:
             raise HTTPException(status_code=404, detail="Todavía no se generó un borrador para esta OP.")
+        if borrador.estado == "EMITIDO":
+            raise ConflictoBorradorDisposicionError("La OP ya tiene una disposición emitida.")
         if borrador.obsoleto:
             raise BorradorDisposicionObsoletoError(documento_id)
         texto = disposicion_docx_service.vista_previa_definitiva(
-            borrador, expediente, normalizar_numero_disposicion(numero) or "____/____",
+            borrador, expediente,
+            normalizar_numero_disposicion(numero) or borrador.numero_disposicion or "____/____",
         )
     except HTTPException:
         raise
@@ -1369,6 +1379,7 @@ def vista_previa_disposicion_documento(expediente_id: str, documento_id: str, nu
         raise _traducir_error_borrador(exc) from exc
     return {
         "texto": texto,
+        "version": borrador.version,
         "visto": borrador.visto,
         "considerando": borrador.considerando,
         "dispone": borrador.dispone,
@@ -1437,6 +1448,8 @@ def emitir_disposicion_documento(
         opciones = (
             {"texto_confirmado": data.texto_confirmado} if data.texto_confirmado is not None else {}
         )
+        if data.version_borrador is not None:
+            opciones["version_borrador"] = data.version_borrador
         resultado = emision_disposicion_service.emitir(
             expediente_id,
             documento_id,
@@ -1455,6 +1468,8 @@ def emitir_disposicion_documento(
         EstadoExpedienteIncompatibleError,
         ContextoEmisionObsoletoError,
         BorradorDisposicionObsoletoError,
+        DisposicionOPNoEncontradaError,
+        ConflictoBorradorDisposicionError,
         EmisionDisposicionError,
         EmisionProveedorOPNoHabilitadoError,
     ) as exc:

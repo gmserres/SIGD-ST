@@ -113,7 +113,9 @@ La revisión de navegador usó datos y API simulados, a 1920 × 1080 y 1366 × 7
 - **Requisito previo a producción.** Persistir los borradores guardados de disposiciones de forma que puedan recuperarse después de reiniciar el backend. Esta etapa ajusta su presentación y conserva el mecanismo de guardado existente.
 - **E4-A aprobada.** El Word institucional de Fondo Compensador se rige por las pautas de presentación del apartado E4-A.
 - **E4-B validada.** La vista previa presenta la proyección del Word institucional, incluidas las tablas y el detalle económico sin encabezados inventados. La consulta de una disposición emitida permite descargar su Word con el nombre administrativo, también desde expedientes archivados. Si la descarga falla, el mensaje se muestra junto a la acción y el texto de la disposición sigue disponible.
-- **E5 pendiente.** Revisar la acción «Guardar borrador» y su confirmación al incorporar la persistencia durable.
+- **E5-A y E5-B.** El borrador de la OP se recupera al abrir la disposición. «Guardar borrador» se habilita al cambiar el texto o el número propuesto. Tras la confirmación del servidor se informa el guardado y se muestra la última modificación con fecha, hora y responsable.
+- **Edición y concurrencia.** La salida del editor ofrece guardar, descartar o cancelar. Regenerar requiere confirmación si sustituye ediciones manuales. Ante un conflicto se conservan los cambios locales y se permite consultar la versión remota. Un borrador desactualizado bloquea la emisión hasta revisarlo.
+- **E5-C y E5-D.** La validación autenticada aprobó el flujo, incluida la recuperación después de reiniciar el backend. La confirmación de formalización se muestra en el momento de la operación y desaparece al cerrar el modal o entrar en consulta de solo lectura. El estado «Formalizada» continúa visible en la consulta posterior.
 
 ### E4-A · Documento Word institucional de Fondo Compensador
 

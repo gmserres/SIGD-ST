@@ -9,6 +9,13 @@ from app.domain.habilitacion_proveedor_op import (
 
 
 class DisposicionRead(BaseModel):
+    id_borrador: str | None = None
+    version: int | None = None
+    creado_por: str | None = None
+    actualizado_por: str | None = None
+    actualizado_por_nombre: str | None = None
+    modificado_manualmente: bool = False
+    huella_origen: str | None = Field(default=None, exclude=True)
     expediente_id: str
     documento_op_id: str | None = None
     control_proveedor_op_id: str | None = None
@@ -30,6 +37,8 @@ class DisposicionRead(BaseModel):
 
 
 class DisposicionUpdate(BaseModel):
+    version: int | None = Field(default=None, ge=1)
+    numero_disposicion: str | None = Field(default=None, max_length=255)
     visto: str | None = None
     considerando: str | None = None
     dispone: str | None = None
@@ -44,6 +53,7 @@ class TextoBorradorConfirmado(BaseModel):
 class DisposicionEmitirCreate(BaseModel):
     numero_disposicion: str = Field(min_length=1, max_length=255)
     texto_confirmado: TextoBorradorConfirmado | None = None
+    version_borrador: int | None = Field(default=None, ge=1)
 
 
 class DisposicionEmitidaRead(BaseModel):

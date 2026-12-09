@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## E5 — Persistencia durable de borradores de Disposiciones FC
+
+- **E5-A.** La migración `20261209_0027` incorpora borradores persistidos por OP con atribución, versión y comprobación de datos de origen. La emisión confirma el texto y la versión y conserva la trazabilidad del borrador emitido.
+- **E5-B.** El editor recupera el último borrador guardado, muestra la última modificación, protege los cambios pendientes y permite revisar conflictos sin sobrescribir las ediciones locales.
+- **E5-C.** El 09/12/2026 se aprobaron las 12 pruebas funcionales autenticadas con la Disposición `990022/2026`, incluida la recuperación después de un reinicio real del backend. Los Word descargados antes y después del archivo resultaron idénticos.
+- **E5-D.** Se auditó la coherencia de borrador, disposición e historial en solo lectura. El aviso de formalización se limpia al volver a consultar o entrar en solo lectura. La evidencia y el SHA-256 constan en la [consolidación FC03](docs/CONSOLIDACION_INTERMEDIA_FC03.md#e5--persistencia-durable-de-borradores-de-disposiciones-fc).
+
 ## E4-B — Emisión y descarga documental de Fondo Compensador
 
 - Se alineó el borrador con la redacción aprobada en E4-A. Se quitaron la referencia al Art. 22 del P.B.C.P. y las inconsistencias gramaticales. El artículo 2 conserva las retenciones de la OP y muestra la forma de pago y el CBU válido cuando se informan.

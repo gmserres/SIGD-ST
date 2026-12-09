@@ -1,9 +1,14 @@
+from collections.abc import Callable
+from datetime import datetime, timezone
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.disposicion import Disposicion
 from app.domain.estados import EstadoExpediente
+from app.core.actor_context import obtener_actor_actual
+from app.infrastructure.database.repositories.borrador_disposicion_postgres import seleccionar_borrador
 from app.infrastructure.database.mappers.control_proveedor_op_mapper import (
     documento_id_a_secuencia,
 )
@@ -41,6 +46,9 @@ class PostgresEmitirDisposicionPersistence:
         self,
         disposicion: Disposicion,
         expediente_id: str,
+        *,
+        version_borrador: int | None = None,
+        verificar_origen: Callable[[], object] | None = None,
     ) -> Disposicion:
         with self._session_factory() as session:
             try:
@@ -198,6 +206,21 @@ class PostgresEmitirDisposicionPersistence:
                         )
 
                 verificar_disposicion_duplicada(session, disposicion)
+                if version_borrador is not None:
+                    borrador = session.scalar(
+                        seleccionar_borrador(expediente_id, documento_secuencia).with_for_update()
+                    )
+                    if borrador is None or borrador.version != version_borrador or borrador.estado != "BORRADOR_PLANTILLA":
+                        raise ContextoEmisionObsoletoError("El borrador cambió antes de emitir. Volvé a revisarlo.")
+                    if verificar_origen is not None:
+                        verificar_origen()
+                    actor_id = getattr(obtener_actor_actual(), "id", None)
+                    if not actor_id:
+                        raise ContextoEmisionObsoletoError("La emisión requiere un usuario autenticado.")
+                    borrador.estado = "EMITIDO"
+                    borrador.version += 1
+                    borrador.actualizado = datetime.now(timezone.utc)
+                    borrador.actualizado_por = actor_id
                 modelo = a_modelo(disposicion)
                 session.add(modelo)
                 session.flush()

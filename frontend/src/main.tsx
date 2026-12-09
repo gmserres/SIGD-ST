@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Archive,
@@ -547,6 +547,17 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const solicitudExpedientesActual = useRef(0);
   const [revisionDetalle, setRevisionDetalle] = useState(0);
   const [pantalla, setPantalla] = useState<Pantalla>('inicio');
+  const guardiaBorrador = useRef<((continuar: () => void) => void) | null>(null);
+  const registrarGuardiaBorrador = useCallback((guardia: typeof guardiaBorrador.current) => {
+    guardiaBorrador.current = guardia;
+  }, []);
+  function protegerNavegacion(continuar: () => void) {
+    if (guardiaBorrador.current) guardiaBorrador.current(continuar);
+    else continuar();
+  }
+  async function salirConGuardia() {
+    protegerNavegacion(() => { void onLogout(); });
+  }
   const [tabDetalle, setTabDetalle] = useState<TabDetalle>('workflow');
   const [contratacionDetalle, setContratacionDetalle] = useState<string | null>(null);
   const [mostrarAnalisis, setMostrarAnalisis] = useState(false);
@@ -1521,6 +1532,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   }
 
   async function cargarDetalle(expediente: Expediente) {
+    let carga: Promise<void> | undefined;
+    protegerNavegacion(() => { carga = abrirExpedienteDetalle(expediente); });
+    await carga;
+  }
+
+  async function abrirExpedienteDetalle(expediente: Expediente) {
     setErrorDescargaDisposicion('');
     expedienteDetalleActual.current = expediente.id;
     setPantalla('detalle');
@@ -2429,9 +2446,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   }
 
   function abrirPestanaExpediente(tab: TabDetalle, bloque?: string) {
-    setTabDetalle(tab);
-    if (tab === 'validacion' && !circuitoLegacy) void consultarValidacion();
-    if (bloque) desplazarABloque(bloque);
+    protegerNavegacion(() => {
+      setTabDetalle(tab);
+      if (tab !== 'disposicion') setDetalleDisposicion(null);
+      if (tab === 'validacion' && !circuitoLegacy) void consultarValidacion();
+      if (bloque) desplazarABloque(bloque);
+    });
   }
 
   function abrirDetalleDocumento(id: string) {
@@ -2801,14 +2821,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         </div>
 
         <nav className="sidebar-nav" aria-label="Navegación principal">
-          <button className={pantalla === 'inicio' ? 'active' : ''} onClick={() => setPantalla('inicio')}><LayoutDashboard aria-hidden="true" />Mesa de Control</button>
-          <button className={pantalla === 'expedientes' ? 'active' : ''} onClick={() => setPantalla('expedientes')}><FolderOpen aria-hidden="true" />Expedientes</button>
-          <button className={pantalla === 'solicitudes' ? 'active' : ''} onClick={abrirSolicitudes}><ClipboardList aria-hidden="true" />Solicitudes de Intervención</button>
+          <button className={pantalla === 'inicio' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('inicio'))}><LayoutDashboard aria-hidden="true" />Mesa de Control</button>
+          <button className={pantalla === 'expedientes' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('expedientes'))}><FolderOpen aria-hidden="true" />Expedientes</button>
+          <button className={pantalla === 'solicitudes' ? 'active' : ''} onClick={() => protegerNavegacion(() => { void abrirSolicitudes(); })}><ClipboardList aria-hidden="true" />Solicitudes de Intervención</button>
           <button><Landmark aria-hidden="true" />Fondo Compensador</button>
           <button><Building2 aria-hidden="true" />SAE</button>
           <button><Building2 aria-hidden="true" />Infraestructura</button>
           <button><Bus aria-hidden="true" />Transporte</button>
-          <button className={pantalla === 'administracion' ? 'active' : ''} onClick={() => setPantalla('administracion')}><Settings aria-hidden="true" />Administración</button>
+          <button className={pantalla === 'administracion' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('administracion'))}><Settings aria-hidden="true" />Administración</button>
         </nav>
 
         <div className="version">v1.0.0</div>
@@ -2838,7 +2858,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
               <strong>Secretaría Técnica</strong>
               <span>Consejo Escolar General Alvarado</span>
             </div>
-            <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={onLogout} />
+            <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={salirConGuardia} />
           </div>
         </header>
         )}
@@ -3218,7 +3238,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   <h3>Gestión de la Solicitud</h3>
                   <div className="topbar-actions">
                     <button className="secondary" type="button" disabled>Acciones</button>
-                    <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={onLogout} />
+                    <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={salirConGuardia} />
                   </div>
                 </div>
 
@@ -4342,7 +4362,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   referencia={seleccionado.numero_disposicion}
                   fechaFirmaLegacy={circuitoLegacy ? seleccionado.fecha_firma : undefined}
                   selected={detalleDisposicion}
-                  onSelect={(id) => { setOrigenRelacionado(null); setDetalleDisposicion(id); }}
+                  onSelect={(id) => protegerNavegacion(() => { setOrigenRelacionado(null); setDetalleDisposicion(id); })}
                   onDescargar={(id) => {
                     const acto = disposicionesPorDocumento.get(id === idDisposicionLegacy ? null : id)
                       || (id === idDisposicionLegacy ? disposicionesEmitidas.find((item) => !item.documento_op_id) : undefined);
@@ -4374,6 +4394,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         consultaValidacion={subiendoOP ? 'CONSULTANDO' : consultaValidacion}
                         onConsultarValidacion={() => { void refrescarDetalleActual(); }}
                         abierto={abierto} onCerrar={cerrarDetalle} onAbrirOP={onAbrirOP}
+                        registrarGuardia={registrarGuardiaBorrador}
                         onBorrador={onBorrador}
                         onActoActualizado={(actualizada) => {
                           if (expedienteDetalleActual.current !== actualizada.expediente_id) return;

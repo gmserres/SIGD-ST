@@ -1,5 +1,25 @@
 # Consolidación intermedia FC03
 
+## E5 — Persistencia durable de borradores de Disposiciones FC
+
+**E5-A y E5-B.** La migración aditiva `20261209_0027` incorpora `borradores_disposicion` con un registro por OP, contenido completo, número propuesto, autores, fechas, versión, edición manual y estado. Generar escribe automáticamente. Guardar y regenerar controlan la versión y la regeneración requiere confirmación si reemplaza ediciones. La emisión comprueba el texto confirmado y la versión, revalida el origen y marca el borrador como `EMITIDO` en la transacción del acto. El editor conserva cambios locales ante conflictos, presenta los datos de último guardado y bloquea la emisión si el borrador está desactualizado.
+
+**E5-C · Validación autenticada aprobada el 09/12/2026.** Expediente `033-PRUEBA-E5C-001/2026` (`EXP-000006`), SUNA ficticio `999006`, OP `990016/2026`, Disposición `990022/2026` e importe bruto de **$1.200.000,00**. Se aprobaron **12 de 12 pruebas funcionales**. Se verificaron generación, edición, guardado, recuperación tras recargar el navegador y reiniciar el backend, advertencia de regeneración, protección y descarte de cambios pendientes, emisión, formalización, cierre, archivo y consulta posterior. El expediente quedó archivado con **21 actuaciones**.
+
+| Hora local | Actuación verificada |
+| --- | --- |
+| 18:10 | Generación del borrador, versión 1 |
+| 18:16 | Guardado de modificaciones, versión 2 |
+| 18:28 | Emisión y transición del borrador a `EMITIDO`, versión 3 |
+| 18:32 | Formalización |
+| 18:33 | Cierre y archivo |
+
+**Integridad del Word.** Según la comparación externa informada por el usuario, los dos DOCX descargados antes y después del archivo son idénticos byte por byte. Ambos tienen **60.782 bytes** y SHA-256 `e1d92ad0b6c4fdf4864b03959055007f5495c3c1ecb17c450f5926b27948a5be`. En E5-D se comprobó que el Word definitivo existente tiene el mismo tamaño y hash, y que su proyección coincide con el texto del acto persistido. Los archivos aportados quedan fuera del repositorio.
+
+**E5-D · Verificación final.** La auditoría de solo lectura en `sigdst_fc03_fresh_test`, revisión `20261209_0027`, verificó un único borrador y una única disposición vinculados a la misma OP. El borrador quedó `EMITIDO` en versión 3, con edición manual conservada y `990022/2026` como número propuesto y definitivo. Los autores de creación y última modificación corresponden a Secretaría Técnica de Prueba FC03. El historial contiene una generación, un guardado, una emisión, una formalización, un cierre y un archivo. Las consultas y la regeneración cancelada no añadieron eventos de borrador. La corrección de interfaz limita el aviso de formalización a la interacción en curso, con una regresión de navegador que vuelve a abrir el acto y consulta su estado archivado.
+
+**N-01** sigue pendiente de instrucciones operativas de DGCyE.
+
 ## E4-B — Generación, emisión, descarga e integridad documental
 
 La pestaña Disposiciones consulta los actos persistidos por expediente. La vista previa del borrador guardado utiliza una proyección del mismo generador Word, sin crear archivos ni emitir. El acto nuevo almacena la proyección del documento definitivo que se guarda al emitir. El circuito compara el texto enviado por la interfaz con el borrador guardado antes de emitir.
@@ -12,7 +32,7 @@ La plantilla de contenido del flujo real se alineó con los modelos aprobados en
 
 **Integridad documental.** Según la comparación externa informada por el usuario, los DOCX descargados antes y después del archivo tienen **60.756 bytes** cada uno y son idénticos byte por byte. SHA-256 común: `6a66b9be828ab3b1c49f852bccdbe0bad48b8b363f94620580205f8af733e1c6`. Los archivos descargados quedan fuera del repositorio.
 
-**E5 pendiente.** La persistencia durable de borradores y la revisión del comportamiento del botón «Guardar borrador» corresponden a E5. **N-01** sigue pendiente de instrucciones operativas de DGCyE.
+**Alcance de E4-B.** La persistencia durable de borradores y la revisión del botón «Guardar borrador» se trasladaron a E5. **N-01** sigue pendiente de instrucciones operativas de DGCyE.
 
 **Verificación de consolidación.** Pasaron las 699 pruebas de backend con el ejecutor seguro y las integraciones PostgreSQL activadas en `sigdst_fc03_upgrade_test`, y las 72 pruebas de frontend. También pasaron el typecheck, el build y `git diff --check`.
 

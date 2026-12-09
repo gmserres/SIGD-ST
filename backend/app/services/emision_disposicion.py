@@ -83,6 +83,7 @@ class EmisionDisposicionService:
         numero_disposicion: str | None = None,
         *,
         texto_confirmado: TextoBorradorConfirmado | None = None,
+        version_borrador: int | None = None,
     ) -> DisposicionEmitidaRead | ExpedienteRead:
         if documento_op_id is None and numero_disposicion is None:
             raise EmisionDisposicionLegacyDeshabilitadaError()
@@ -113,6 +114,11 @@ class EmisionDisposicionService:
         borrador = self._borradores.obtener_exportable(
             expediente_id, documento_op_id
         )
+        version_persistida = getattr(borrador, "version", None)
+        if isinstance(version_persistida, int) and (
+            version_borrador != version_persistida or texto_confirmado is None
+        ):
+            raise EmisionDisposicionError("Confirmá el texto y la versión vigente del borrador antes de emitir.")
         if not self._mismo_contexto(borrador, habilitacion):
             raise BorradorDisposicionObsoletoError(documento_op_id)
         if texto_confirmado is not None and any(
@@ -216,7 +222,13 @@ class EmisionDisposicionService:
             ),
         )
         try:
-            guardada = self._persistence.emitir(disposicion, expediente_id)
+            opciones = {}
+            if isinstance(version_persistida, int):
+                opciones = {
+                    "version_borrador": version_persistida,
+                    "verificar_origen": lambda: self._borradores.obtener_exportable(expediente_id, documento_op_id),
+                }
+            guardada = self._persistence.emitir(disposicion, expediente_id, **opciones)
         except Exception:
             _eliminar_docx_generado(ruta_generada)
             raise

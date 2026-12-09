@@ -1,6 +1,10 @@
 import { ApiError, apiRequest, apiRequestCompartida } from './apiError';
 
 export type DisposicionBorrador = {
+  id_borrador: string;
+  version: number;
+  modificado_manualmente: boolean;
+  actualizado_por_nombre: string | null;
   expediente_id: string;
   documento_op_id: string;
   control_proveedor_op_id: string;
@@ -61,7 +65,7 @@ export function listarDisposicionesEmitidas(expedienteId: string) {
   return apiRequest<DisposicionEmitida[]>(`/expedientes/${encodeURIComponent(expedienteId)}/disposiciones`);
 }
 
-type VistaPrevia = Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone'> & { texto: string };
+type VistaPrevia = Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone' | 'version'> & { texto: string };
 
 export function consultarVistaPreviaWord(expedienteId: string, documentoOpId: string, numero: string, signal: AbortSignal) {
   return apiRequest<VistaPrevia>(
@@ -100,9 +104,14 @@ export function generarBorradorDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
   regenerar = false,
+  version?: number,
+  confirmarReemplazo = false,
 ): Promise<DisposicionBorrador> {
+  const query = new URLSearchParams({ regenerar: String(regenerar) });
+  if (version !== undefined) query.set('version', String(version));
+  if (confirmarReemplazo) query.set('confirmar_reemplazo', 'true');
   return apiRequest(
-    `${ruta(expedienteId, documentoOpId)}/borrador?regenerar=${regenerar}`,
+    `${ruta(expedienteId, documentoOpId)}/borrador?${query}`,
     { method: 'POST' },
   );
 }
@@ -110,11 +119,11 @@ export function generarBorradorDisposicionOP(
 export function guardarBorradorDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
-  borrador: Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone'>,
+  { visto, considerando, dispone, version, numero_disposicion }: DisposicionBorrador,
 ): Promise<DisposicionBorrador> {
   return apiRequest(`${ruta(expedienteId, documentoOpId)}/borrador`, {
     method: 'PUT',
-    body: JSON.stringify(borrador),
+    body: JSON.stringify({ visto, considerando, dispone, version, numero_disposicion: numero_disposicion?.trim() || null }),
   });
 }
 
@@ -122,12 +131,13 @@ export function emitirDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
   numeroDisposicion: string,
-  textoConfirmado: Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone'>,
+  textoConfirmado: Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone' | 'version'>,
 ): Promise<DisposicionEmitida> {
   return apiRequest(ruta(expedienteId, documentoOpId), {
     method: 'POST',
     body: JSON.stringify({
       numero_disposicion: numeroDisposicion,
+      version_borrador: textoConfirmado.version,
       texto_confirmado: { visto: textoConfirmado.visto, considerando: textoConfirmado.considerando, dispone: textoConfirmado.dispone },
     }),
   });

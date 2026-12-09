@@ -1,5 +1,7 @@
 
 from datetime import datetime
+from hashlib import sha256
+import json
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -35,6 +37,11 @@ from app.services.control_proveedor_op_service import (
     AnalisisOPDocumentoInconsistenteError,
 )
 from app.services.historial import historial_service
+from app.core.settings import get_database_url
+from app.domain.disposicion import normalizar_numero_disposicion
+from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
+from app.infrastructure.database.session import crear_fabrica_sesiones, crear_motor
+from app.repositories.borrador_disposicion_repository import ConflictoBorradorDisposicionError
 from app.services.parametros import parametros_institucionales_service
 from app.services.template_engine import (
     dividir_disposicion,
@@ -65,7 +72,7 @@ class BorradorDisposicionLegacyDeshabilitadoError(ValueError):
 class BorradorDisposicionObsoletoError(ValueError):
     def __init__(self, documento_op_id: str) -> None:
         self.documento_op_id = documento_op_id
-        self.mensaje = "El borrador fue generado con una habilitación anterior."
+        self.mensaje = "Cambiaron los datos de origen del borrador. Revisalo y regeneralo antes de emitir."
         super().__init__(self.mensaje)
 
 
@@ -78,7 +85,8 @@ class DisposicionOPAmbiguaError(ValueError):
 
 
 class DisposicionService:
-    def __init__(self) -> None:
+    def __init__(self, repositorio=None) -> None:
+        self._repositorio = repositorio
         self._borradores: dict[tuple[str, str], DisposicionRead] = {}
         self._plantilla_fc = Path(__file__).resolve().parents[3] / "storage" / "templates" / "disposicion_fc_v2026.md"
         self._plantilla_version = "Disposición FC 2026.2"
@@ -89,17 +97,35 @@ class DisposicionService:
         documento_op_id: str,
         *,
         regenerar: bool = False,
+        version: int | None = None,
+        confirmar_reemplazo: bool = False,
     ) -> DisposicionRead:
         self._asegurar_mutable(expediente_id)
         habilitacion = self._evaluar_habilitacion(
             expediente_id, documento_op_id
         )
-        clave = (expediente_id, documento_op_id)
-        if clave in self._borradores and not regenerar:
-            return self._con_estado_actual(
-                self._borradores[clave], habilitacion
+        anterior = self._recuperar(expediente_id, documento_op_id)
+        if anterior is not None and not regenerar:
+            return self._estado_vigente(anterior, habilitacion)
+        if self._repositorio is not None and anterior is not None:
+            if anterior.version != version:
+                raise ConflictoBorradorDisposicionError("Indicá la versión vigente del borrador para regenerarlo.")
+            if anterior.modificado_manualmente and not confirmar_reemplazo:
+                raise ConflictoBorradorDisposicionError("Confirmá el reemplazo de las modificaciones manuales.")
+        borrador = self._preparar_borrador(expediente_id, documento_op_id, habilitacion)
+        if self._repositorio is not None:
+            if anterior is not None:
+                borrador.numero_disposicion = anterior.numero_disposicion
+            return self._repositorio.guardar(
+                borrador, version=version,
+                accion="BORRADOR_DISPOSICION_REGENERADO" if anterior else "BORRADOR_DISPOSICION_GENERADO",
             )
+        self._borradores[(expediente_id, documento_op_id)] = borrador
+        historial_service.registrar(expediente_id, "PLANTILLA_APLICADA", documento_op_id=documento_op_id)
+        historial_service.registrar(expediente_id, "BORRADOR_DISPOSICION_GENERADO", documento_op_id=documento_op_id)
+        return borrador
 
+    def _preparar_borrador(self, expediente_id, documento_op_id, habilitacion):
         analisis = analisis_op_service.reconstruir_documento(
             expediente_id, documento_op_id
         )
@@ -121,9 +147,8 @@ class DisposicionService:
             and validacion_vigente.resultado
             == "VALIDADA_CON_OBSERVACIONES"
         )
-        checklist_fisico = (
-            checklist_fisico_service.obtener(expediente_id) is not None
-        )
+        checklist = checklist_fisico_service.obtener(expediente_id)
+        checklist_fisico = checklist is not None
         datos_op = self._datos_op_documento(
             expediente_id, documento_op_id
         )
@@ -153,6 +178,18 @@ class DisposicionService:
         )
         render = template_engine.renderizar(plantilla, variables)
         visto, considerando, dispone = dividir_disposicion(render.contenido)
+        variables_origen = dict(variables)
+        if not analisis.fecha_op:
+            variables_origen.pop("FECHA", None)
+        huella = sha256(json.dumps(
+            [
+                plantilla, variables_origen, checklist_fisico, getattr(checklist, "fecha", None),
+                validado_observado, getattr(validacion_vigente, "id", None),
+                getattr(validacion_vigente, "fecha_validacion", None),
+                getattr(expediente, "configuracion_uc_id", None), str(analisis.valor_uc),
+            ],
+            sort_keys=True, ensure_ascii=False, default=str,
+        ).encode("utf-8")).hexdigest()
 
         numero = None
         observaciones = [
@@ -168,7 +205,7 @@ class DisposicionService:
             observaciones.append("El expediente fue validado con observaciones. Revisar el historial antes de emitir.")
 
         ahora = datetime.now()
-        borrador = DisposicionRead(
+        return DisposicionRead(
             expediente_id=expediente_id,
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,
@@ -191,26 +228,8 @@ class DisposicionService:
             observaciones_ia=observaciones,
             creado=ahora,
             actualizado=ahora,
+            huella_origen=huella,
         )
-        self._borradores[clave] = borrador
-        historial_service.registrar(
-            expediente_id,
-            "PLANTILLA_APLICADA",
-            documento_op_id=documento_op_id,
-            detalle=(
-                f"Documento OP: {documento_op_id} | "
-                f"{self._plantilla_version} | variables: "
-                f"{len(render.variables_usadas) - len(render.variables_faltantes)}"
-                f"/{len(render.variables_usadas)}"
-            ),
-        )
-        historial_service.registrar(
-            expediente_id,
-            "BORRADOR_DISPOSICION_GENERADO",
-            documento_op_id=documento_op_id,
-            detalle="Borrador de disposición sin numerar",
-        )
-        return borrador
 
     def actualizar_borrador(
         self,
@@ -220,9 +239,29 @@ class DisposicionService:
     ) -> DisposicionRead:
         self._asegurar_mutable(expediente_id)
         borrador = self.obtener_exportable(expediente_id, documento_op_id)
+        cambios = data.model_dump(exclude_unset=True, exclude={"version"})
+        if "numero_disposicion" in cambios and cambios["numero_disposicion"]:
+            cambios["numero_disposicion"] = normalizar_numero_disposicion(cambios["numero_disposicion"])
+        if any(cambios.get(campo, "") is None for campo in ("visto", "considerando", "dispone")):
+            raise ValueError("Las secciones del borrador no pueden ser nulas.")
+        if self._repositorio is not None:
+            if data.version != borrador.version:
+                raise ConflictoBorradorDisposicionError("Indicá la versión vigente del borrador para guardar.")
+            cambios = {campo: valor for campo, valor in cambios.items() if getattr(borrador, campo) != valor}
+            if not cambios:
+                return borrador
+            return self._repositorio.guardar(
+                borrador.model_copy(update={
+                    **cambios,
+                    "modificado_manualmente": borrador.modificado_manualmente or any(
+                        campo in cambios for campo in ("visto", "considerando", "dispone")
+                    ),
+                }),
+                version=data.version, accion="BORRADOR_DISPOSICION_ACTUALIZADO",
+            )
         actualizado = borrador.model_copy(
             update={
-                **data.model_dump(exclude_unset=True),
+                **cambios,
                 "actualizado": datetime.now(),
             }
         )
@@ -238,31 +277,49 @@ class DisposicionService:
     def obtener_borrador(
         self, expediente_id: str, documento_op_id: str
     ) -> DisposicionRead:
-        clave = (expediente_id, documento_op_id)
-        if clave not in self._borradores:
+        borrador = self.consultar_borrador(expediente_id, documento_op_id)
+        if borrador is None:
+            if self._repositorio is not None:
+                raise DisposicionOPNoEncontradaError("Todavía no se generó un borrador para esta OP.")
             self._asegurar_mutable(expediente_id)
             return self.generar_borrador(expediente_id, documento_op_id)
-        habilitacion = evaluar_habilitacion_proveedor_op_service.evaluar(
-            expediente_id, documento_op_id
-        )
-        return self._con_estado_actual(self._borradores[clave], habilitacion)
+        return borrador
 
     def consultar_borrador(
         self, expediente_id: str, documento_op_id: str
     ) -> DisposicionRead | None:
-        """Recupera el borrador de la sesión sin crearlo por efecto lateral."""
-        borrador = self._borradores.get((expediente_id, documento_op_id))
+        """Recupera el borrador sin crearlo por efecto lateral."""
+        borrador = self._recuperar(expediente_id, documento_op_id)
         if borrador is None:
             return None
+        if borrador.estado == "EMITIDO":
+            return borrador
         habilitacion = evaluar_habilitacion_proveedor_op_service.evaluar(
             expediente_id, documento_op_id
         )
-        return self._con_estado_actual(borrador, habilitacion)
+        return self._estado_vigente(borrador, habilitacion)
+
+    def _recuperar(self, expediente_id, documento_op_id):
+        if self._repositorio is not None:
+            return self._repositorio.obtener(expediente_id, documento_op_id)
+        return self._borradores.get((expediente_id, documento_op_id))
+
+    def _estado_vigente(self, borrador, habilitacion):
+        vigente = self._con_estado_actual(borrador, habilitacion)
+        if self._repositorio is None or vigente.obsoleto or vigente.estado == "EMITIDO":
+            return vigente
+        try:
+            actual = self._preparar_borrador(borrador.expediente_id, borrador.documento_op_id, habilitacion)
+        except (ValueError, LookupError, OSError):
+            return vigente.model_copy(update={"obsoleto": True})
+        return vigente.model_copy(update={"obsoleto": vigente.huella_origen != actual.huella_origen})
 
     def obtener_exportable(
         self, expediente_id: str, documento_op_id: str
     ) -> DisposicionRead:
         borrador = self.obtener_borrador(expediente_id, documento_op_id)
+        if borrador.estado == "EMITIDO":
+            raise ConflictoBorradorDisposicionError("El borrador ya fue emitido.")
         if borrador.obsoleto:
             raise BorradorDisposicionObsoletoError(documento_op_id)
         return borrador
@@ -564,4 +621,6 @@ class DisposicionService:
         )
 
 
-disposicion_service = DisposicionService()
+disposicion_service = DisposicionService(
+    PostgresBorradorDisposicionRepository(crear_fabrica_sesiones(crear_motor(get_database_url())))
+)

@@ -81,6 +81,7 @@ TITULOS_HISTORIAL = {
     "DATOS_ADMINISTRATIVOS_ACTUALIZADOS": "Datos administrativos actualizados",
     "BORRADOR_DISPOSICION_GENERADO": "Borrador de disposición generado",
     "BORRADOR_DISPOSICION_ACTUALIZADO": "Borrador de disposición actualizado",
+    "BORRADOR_DISPOSICION_REGENERADO": "Borrador de disposición regenerado",
     "PLANTILLA_APLICADA": "Plantilla aplicada",
     "OP_ANALIZADA_IA": "Orden de Pago analizada",
     "OP_IDENTIFICACION_REGULARIZADA": "Identificación de la OP regularizada",

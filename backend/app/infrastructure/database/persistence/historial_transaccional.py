@@ -20,6 +20,7 @@ from app.infrastructure.database.models.seleccion_proveedor_model import Selecci
 from app.infrastructure.database.models.usuario_model import UsuarioModel
 from app.infrastructure.database.models.validacion_administrativa_model import ValidacionAdministrativaModel
 from app.schemas.historial import HistorialRead
+from app.infrastructure.database.models.borrador_disposicion_model import BorradorDisposicionModel
 
 
 def _snapshot_changes(model) -> dict[str, tuple[object, object]]:
@@ -36,6 +37,12 @@ def _snapshot_changes(model) -> dict[str, tuple[object, object]]:
 
 
 def _event_data(model, inserted: bool, changes: dict[str, tuple[object, object]]):
+    if isinstance(model, BorradorDisposicionModel):
+        accion = getattr(model, "accion_historial", None)
+        if accion:
+            return (accion, "BORRADOR_DISPOSICION", model.id,
+                    f"DOC-{model.documento_secuencia:06d}", None, f"Versión {model.version}")
+        return None
     if isinstance(model, ExpedienteModel):
         if inserted:
             return ("EXPEDIENTE_CREADO", "EXPEDIENTE", model.id, None, None,
@@ -233,7 +240,7 @@ def _despues_de_flush(session: Session, _flush_context) -> None:
             documento_op_id=evento.documento_op_id,
             documento_op_secuencia=(source.secuencia if isinstance(source, DocumentoModel) else
                                     source.documento_op_secuencia if isinstance(source, DisposicionModel) else
-                                    source.documento_secuencia if isinstance(source, ControlProveedorOPModel) else None),
+                                    source.documento_secuencia if isinstance(source, (ControlProveedorOPModel, BorradorDisposicionModel)) else None),
             motivo=evento.motivo,
             detalle=evento.detalle,
         ))

@@ -138,15 +138,19 @@ defectos de la versión demostrable.
 
 ## 7. Hoja de ruta
 
-1. **E4 — Disposiciones Word con formato institucional.** E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B se validó el 09/12/2026, incluida la integridad del Word descargado después del archivo. E4-C queda pendiente. Véase la [evidencia de E4-B](CONSOLIDACION_INTERMEDIA_FC03.md#e4-b--generación-emisión-descarga-e-integridad-documental).
-2. **E5 — Persistencia durable de borradores de disposiciones.** Requisito previo a producción. Revisar el comportamiento y el mensaje del botón «Guardar borrador», y verificar la recuperación del borrador guardado tras reiniciar el backend.
-3. **Seguridad, respaldo y verificaciones finales.** Validar acceso y permisos, respaldo y restauración, y completar la comprobación funcional del entorno institucional.
-4. **Puesta en funcionamiento institucional de Fondo Compensador.** Habilitar el circuito una vez satisfechos los requisitos previos a producción.
-5. **SI-01 — Importación desde SUNA y preservación documental.** Prioridad inmediata después de la puesta en funcionamiento de Fondo Compensador.
-6. **Mesa de Control general.** También prioritaria después de Fondo Compensador.
-7. **Ampliación posterior a CUFP, otros fondos y SAE.**
+E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B se validó el 09/12/2026, incluida la integridad del Word descargado después del archivo. E4-C queda pendiente. Véase la [evidencia de E4-B](CONSOLIDACION_INTERMEDIA_FC03.md#e4-b--generación-emisión-descarga-e-integridad-documental).
 
-**N-01 — Adecuación normativa pendiente.** La incorporación del Decreto 2147/2026 queda sujeta a las instrucciones operativas de DGCyE. E4-A conserva el motor normativo vigente y los fundamentos de las disposiciones históricas.
+1. **E5 — Persistencia durable de borradores de disposiciones FC.** Desarrollo y validación funcional completos. La consolidación se registra en el commit de cierre de E5. E5-A incorporó persistencia por OP en PostgreSQL con la migración `20261209_0027`. E5-B integró el editor y el control de concurrencia. E5-C se aprobó el 09/12/2026 e incluyó un reinicio real del backend. E5-D reúne la evidencia y corrige el aviso transitorio de formalización. Véase la [consolidación E5](CONSOLIDACION_INTERMEDIA_FC03.md#e5--persistencia-durable-de-borradores-de-disposiciones-fc).
+2. **SI-01 — Incorporación de solicitudes SUNA.** Incluye extracción de datos, preservación documental, revisión humana, control de duplicados y vinculación con expedientes.
+3. **MC-01 — Mesa de Control general operativa básica.** Seguimiento de solicitudes, expedientes, actuaciones pendientes y próximas acciones.
+4. **IMP-01 — Preparación para la implementación institucional.** Configuración, usuarios, permisos, seguridad, respaldos y migración.
+5. **IMP-02 — Prueba piloto institucional.** Prueba con actuaciones reales bajo el régimen normativo aplicable.
+6. **IMP-03 — Implementación institucional de Fondo Compensador.**
+7. **Etapas posteriores.** Incorporación de CUFP, SAE y restantes módulos.
+
+**N-01 — Adecuación normativa.** Es una línea de trabajo independiente y paralela a la hoja de ruta. Las novedades normativas y las instrucciones operativas de DGCyE se analizarán progresivamente conforme se reciban. La actualización normativa no condiciona el avance de SI-01, MC-01 ni de las tareas preparatorias independientes del régimen de contrataciones. La incorporación del Decreto 2147/2026 permanece pendiente de instrucciones operativas de DGCyE. E4-A conserva el motor normativo vigente y los fundamentos de las disposiciones históricas.
+
+Antes de utilizar institucionalmente el motor de disposiciones, deberá verificarse su adecuación al régimen normativo aplicable.
 
 ### Decisiones de E4-A
 

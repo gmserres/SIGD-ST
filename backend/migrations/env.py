@@ -23,6 +23,7 @@ from app.infrastructure.database.models import validacion_administrativa_model
 from app.infrastructure.database.models import usuario_model
 from app.infrastructure.database.models import contratacion_model
 from app.infrastructure.database.models import historial_expediente_model
+from app.infrastructure.database.models import borrador_disposicion_model
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

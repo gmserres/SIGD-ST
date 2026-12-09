@@ -61,7 +61,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261201_0026"
+            ).scalar_one() == "20261209_0027"
 
     @classmethod
     def tearDownClass(cls):
@@ -244,6 +244,195 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             f"/expedientes/{self.expediente}/cierre",
             json={"fecha_cierre": "2026-12-03", "confirmacion_completitud": True},
         )
+
+    def test_borrador_durable_version_historial_y_obsolescencia(self):
+        from unittest.mock import patch
+        from app.core.actor_context import iniciar_contexto_actor, finalizar_contexto_actor
+        from app.domain.habilitacion_proveedor_op import EstadoHabilitacionProveedorOP
+        from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
+        from app.repositories.borrador_disposicion_repository import ConflictoBorradorDisposicionError
+        from app.schemas.disposicion import DisposicionRead, DisposicionUpdate
+        from app.services.disposiciones import BorradorDisposicionObsoletoError, DisposicionService
+
+        self.crear_caso([], [])
+        secuencia = self.connection.execute(text("""
+            insert into documentos (expediente_id,tipo,nombre_archivo,ruta,fecha_carga,estado_op)
+            values (:id,'OP','OP ficticia E5.pdf','ficticio/op-e5.pdf',:fecha,'VIGENTE')
+            returning secuencia
+        """), {"id": self.expediente, "fecha": self.ahora}).scalar_one()
+        documento = f"DOC-{secuencia:06d}"
+        repositorio = PostgresBorradorDisposicionRepository(self.factory)
+        servicio = DisposicionService(repositorio)
+        lector = DisposicionService(PostgresBorradorDisposicionRepository(self.factory))
+        origen = DisposicionRead(
+            expediente_id=self.expediente, documento_op_id=documento, numero_disposicion=None,
+            estado="BORRADOR_PLANTILLA", visto="Visto de origen", considerando="Considerando",
+            dispone="Dispone", observaciones_ia=[], creado=self.ahora, actualizado=self.ahora,
+            huella_origen="a" * 64,
+        )
+        habilitacion = SimpleNamespace(
+            estado=EstadoHabilitacionProveedorOP.HABILITADO, control_proveedor_op_id=None,
+            seleccion_proveedor_id=None, proveedor_definitivo_id=None,
+            proveedor_definitivo_cuit=None, proveedor_definitivo_razon_social=None,
+        )
+        token = iniciar_contexto_actor()
+        self.addCleanup(finalizar_contexto_actor, token)
+        establecer_actor(SimpleNamespace(id=self.usuario, nombre="Secretaría de prueba E5"))
+        with patch("app.services.disposiciones.expediente_service.obtener",
+                   return_value=SimpleNamespace(estado="VALIDADO")), patch(
+            "app.services.disposiciones.evaluar_habilitacion_proveedor_op_service.evaluar",
+            return_value=habilitacion,
+        ), patch.object(DisposicionService, "_preparar_borrador", side_effect=lambda *_: origen.model_copy()):
+            inicial = servicio.generar_borrador(self.expediente, documento)
+            self.assertEqual(inicial.version, 1)
+            self.assertEqual(inicial.creado_por, self.usuario)
+            self.assertEqual(lector.generar_borrador(self.expediente, documento).id_borrador, inicial.id_borrador)
+            guardado = lector.actualizar_borrador(
+                self.expediente, documento,
+                DisposicionUpdate(version=1, visto="Texto manual", numero_disposicion="15/2026"),
+            )
+            self.assertEqual((guardado.version, guardado.visto, guardado.numero_disposicion), (2, "Texto manual", "15/2026"))
+            self.assertTrue(guardado.modificado_manualmente)
+            self.assertEqual(guardado.actualizado_por, self.usuario)
+            with self.assertRaises(ConflictoBorradorDisposicionError):
+                servicio.actualizar_borrador(self.expediente, documento, DisposicionUpdate(version=1, visto="Edición concurrente"))
+            with self.assertRaises(ConflictoBorradorDisposicionError):
+                repositorio.guardar(guardado, version=1, accion="BORRADOR_DISPOSICION_ACTUALIZADO")
+            with self.assertRaises(ConflictoBorradorDisposicionError):
+                servicio.generar_borrador(self.expediente, documento, regenerar=True, version=2)
+            origen.huella_origen = "b" * 64
+            self.assertTrue(lector.consultar_borrador(self.expediente, documento).obsoleto)
+            with self.assertRaises(BorradorDisposicionObsoletoError):
+                servicio.obtener_exportable(self.expediente, documento)
+            nuevo = servicio.generar_borrador(
+                self.expediente, documento, regenerar=True, version=2, confirmar_reemplazo=True,
+            )
+            self.assertEqual((nuevo.id_borrador, nuevo.version, nuevo.visto), (inicial.id_borrador, 3, "Visto de origen"))
+            self.assertFalse(nuevo.modificado_manualmente)
+            self.assertEqual(nuevo.numero_disposicion, "15/2026")
+            self.assertFalse(lector.consultar_borrador(self.expediente, documento).obsoleto)
+
+        acciones = self.connection.execute(text("""
+            select accion from historial_expedientes
+            where expediente_id=:id and entidad_id=:borrador
+            order by detalle
+        """), {"id": self.expediente, "borrador": inicial.id_borrador}).scalars().all()
+        self.assertEqual(acciones, [
+            "BORRADOR_DISPOSICION_GENERADO", "BORRADOR_DISPOSICION_ACTUALIZADO",
+            "BORRADOR_DISPOSICION_REGENERADO",
+        ])
+
+    def test_emision_bloquea_version_y_revierte_estado_con_el_acto(self):
+        from decimal import Decimal
+        from app.core.actor_context import iniciar_contexto_actor, finalizar_contexto_actor
+        from app.domain.disposicion import Disposicion
+        from app.infrastructure.database.persistence.emitir_disposicion_postgres import PostgresEmitirDisposicionPersistence
+        from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
+        from app.repositories.emitir_disposicion_persistence import ContextoEmisionObsoletoError
+        from app.schemas.disposicion import DisposicionRead
+
+        self.crear_caso([100], [])
+        contrato = self.contrataciones[0]
+        numero_op = f"E5-{self.token[:10]}"
+        secuencia = self.connection.execute(text("""
+            insert into documentos (expediente_id,tipo,nombre_archivo,ruta,fecha_carga,
+                                    estado_op,contratacion_id,importe_bruto_op,cuit_op,numero_op)
+            values (:id,'OP','OP ficticia E5.pdf','ficticio/op-e5.pdf',:fecha,
+                    'VIGENTE',:contrato,100,:cuit,:numero)
+            returning secuencia
+        """), {"id": self.expediente, "fecha": self.ahora, "contrato": contrato,
+               "cuit": self.cuit, "numero": numero_op}).scalar_one()
+        control = str(uuid4())
+        self.connection.execute(text("""
+            insert into controles_proveedor_op
+                (id_control,secuencia,expediente_id,documento_secuencia,contratacion_id,
+                 estado,proveedor_cuit_seleccionado,proveedor_razon_social_seleccionada,
+                 cuit_detectado,advertencias,fecha_control,modo_analisis)
+            values (:control,nextval('controles_proveedor_op_secuencia_seq'),:id,:doc,:contrato,
+                    'COINCIDE',:cuit,'Proveedor ficticio',:cuit,'[]',:fecha,'PDF')
+        """), {"control": control, "id": self.expediente, "doc": secuencia,
+               "contrato": contrato, "cuit": self.cuit, "fecha": self.ahora})
+        documento = f"DOC-{secuencia:06d}"
+        borrador = DisposicionRead(
+            expediente_id=self.expediente, documento_op_id=documento, numero_disposicion=None,
+            estado="BORRADOR_PLANTILLA", visto="Visto", considerando="Considerando",
+            dispone="Dispone", observaciones_ia=[], creado=self.ahora, actualizado=self.ahora,
+            huella_origen="a" * 64,
+        )
+        token = iniciar_contexto_actor()
+        self.addCleanup(finalizar_contexto_actor, token)
+        establecer_actor(SimpleNamespace(id=self.usuario, nombre="Secretaría de prueba E5"))
+        repo = PostgresBorradorDisposicionRepository(self.factory)
+        repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
+        acto = Disposicion(
+            id_disposicion=str(uuid4()), expediente_id=self.expediente,
+            configuracion_uc_id=self.configuracion, numero_disposicion=f"E5/{self.token[:10]}",
+            fecha_emision=self.ahora, fondo_interviniente="FONDO_COMPENSADOR",
+            numero_op=numero_op, numero_liquidacion=None, proveedor="Proveedor ficticio",
+            cuit=self.cuit, importe=Decimal(100), objeto="Objeto", establecimiento="EP",
+            valor_uc_aplicado=Decimal(1), cantidad_uc=Decimal(100),
+            procedimiento_contratacion="Factura conformada", norma_uc="Norma ficticia",
+            texto_emitido="Texto confirmado", ruta_docx="exports/prueba-e5.docx",
+            documento_op_id=documento, control_proveedor_op_id=control, contratacion_id=contrato,
+            proveedor_definitivo_id=self.proveedor, proveedor_definitivo_cuit=self.cuit,
+        )
+        emision = PostgresEmitirDisposicionPersistence(self.factory)
+        with self.assertRaises(ContextoEmisionObsoletoError):
+            emision.emitir(acto, self.expediente, version_borrador=2)
+        self.assertEqual(repo.obtener(self.expediente, documento).version, 1)
+        respaldo = self.connection.begin_nested()
+        emision.emitir(acto, self.expediente, version_borrador=1)
+        self.assertEqual(repo.obtener(self.expediente, documento).estado, "EMITIDO")
+        respaldo.rollback()
+        self.assertEqual(repo.obtener(self.expediente, documento).estado, "BORRADOR_PLANTILLA")
+        self.assertEqual(self.connection.execute(text(
+            "select count(*) from disposiciones where expediente_id=:id"
+        ), {"id": self.expediente}).scalar_one(), 0)
+        self.assertEqual(self.connection.execute(text("""
+            select count(*) from historial_expedientes
+            where expediente_id=:id and accion='DISPOSICION_GENERADA'
+        """), {"id": self.expediente}).scalar_one(), 0)
+
+    def test_borrador_no_reemplaza_disposicion_historica_ni_actua_en_cerrado(self):
+        from app.core.actor_context import iniciar_contexto_actor, finalizar_contexto_actor
+        from app.domain.finalizacion_expediente import ExpedienteTerminalError
+        from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
+        from app.repositories.borrador_disposicion_repository import ConflictoBorradorDisposicionError
+        from app.schemas.disposicion import DisposicionRead
+
+        self.crear_caso([100], [100])
+        def leer_acto():
+            return self.connection.execute(text("""
+                select texto_emitido,ruta_docx,fecha_formalizacion
+                from disposiciones where expediente_id=:id
+            """), {"id": self.expediente}).one()
+
+        original = leer_acto()
+        documento = f"DOC-{self.documentos[0]:06d}"
+        borrador = DisposicionRead(
+            expediente_id=self.expediente, documento_op_id=documento,
+            numero_disposicion=None, estado="BORRADOR_PLANTILLA", visto="Visto",
+            considerando="Considerando", dispone="Dispone", observaciones_ia=[],
+            creado=self.ahora, actualizado=self.ahora, huella_origen="a" * 64,
+        )
+        repo = PostgresBorradorDisposicionRepository(self.factory)
+        token = iniciar_contexto_actor()
+        self.addCleanup(finalizar_contexto_actor, token)
+        with self.assertRaisesRegex(ConflictoBorradorDisposicionError, "usuario autenticado"):
+            repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
+        establecer_actor(SimpleNamespace(id=self.usuario, nombre="Secretaría de prueba E5"))
+        with self.assertRaisesRegex(ConflictoBorradorDisposicionError, "ya tiene una disposición"):
+            repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
+        self.connection.execute(text("""
+            update expedientes
+            set estado='CERRADO', fecha_cierre=:fecha,
+                usuario_registro_cierre='Secretaría de prueba E5', registrado_cierre_en=:ahora
+            where id=:id
+        """), {"id": self.expediente, "fecha": self.ahora.date(), "ahora": self.ahora})
+        with self.assertRaises(ExpedienteTerminalError):
+            repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
+        self.assertIsNone(repo.obtener(self.expediente, documento))
+        self.assertEqual(leer_acto(), original)
 
     def reabrir(self, motivo="Corrección ficticia de prueba", confirmacion=True):
         return self.client.post(

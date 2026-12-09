@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Protocol
 
 from app.domain.disposicion import Disposicion
@@ -27,5 +28,8 @@ class EmitirDisposicionPersistence(Protocol):
         self,
         disposicion: Disposicion,
         expediente_id: str,
+        *,
+        version_borrador: int | None = None,
+        verificar_origen: Callable[[], object] | None = None,
     ) -> Disposicion | Expediente:
         ...

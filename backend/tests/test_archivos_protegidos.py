@@ -135,7 +135,10 @@ class ArchivosProtegidosTest(unittest.TestCase):
     def test_preview_autenticada_proyecta_el_borrador_guardado_sin_emision(self):
         ruta = self.ruta + "/disposicion/borrador/vista-previa"
         campos = {"visto": "VISTO", "considerando": "CONSIDERANDO", "dispone": "DISPONE"}
-        borrador = SimpleNamespace(**campos, obsoleto=False)
+        borrador = SimpleNamespace(
+            **campos, obsoleto=False, estado="BORRADOR_PLANTILLA", version=1,
+            numero_disposicion=None,
+        )
         with patch("app.api.expedientes.disposicion_service.consultar_borrador", return_value=borrador) as cargar, patch(
             "app.api.expedientes.disposicion_docx_service.vista_previa_definitiva", return_value="Texto proyectado",
         ) as proyectar, patch("app.api.expedientes.emision_disposicion_service.emitir") as emitir, patch(
@@ -145,7 +148,7 @@ class ArchivosProtegidosTest(unittest.TestCase):
             cargar.assert_not_called()
             respuesta = self.client.get(ruta, headers=self.headers, params={"numero": "148 / 2026."})
             self.assertEqual(respuesta.status_code, 200)
-            self.assertEqual(respuesta.json(), {"texto": "Texto proyectado", **campos})
+            self.assertEqual(respuesta.json(), {"texto": "Texto proyectado", "version": 1, **campos})
             proyectar.assert_called_once_with(borrador, self.exp, "148/2026")
             cargar.return_value = None
             self.assertEqual(self.client.get(ruta, headers=self.headers).status_code, 404)
