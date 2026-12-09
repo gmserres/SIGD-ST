@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
+from docx import Document
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
@@ -34,6 +36,7 @@ from app.services.consulta_disposicion import (
     DisposicionEmitidaNoEncontradaError,
 )
 from app.services.disposiciones import BorradorDisposicionObsoletoError
+from app.services.disposicion_docx import DisposicionDocxService, WordDefinitivo
 from app.services.emision_disposicion import (
     EmisionDisposicionError,
     EmisionDisposicionService,
@@ -108,7 +111,6 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
         self.borradores = MagicMock()
         self.borradores.obtener_exportable.return_value = self.borrador
         self.docx = MagicMock()
-        self.docx.construir_texto_emitido.return_value = "Texto ____/____"
         self.persistence = FakePersistence()
         self.service = EmisionDisposicionService(
             self.evaluador,
@@ -132,7 +134,7 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
         salida = storage / "exports" / "EXP-1" / "DOC-000001" / "definitivas" / "propio.docx"
         salida.parent.mkdir(parents=True)
         salida.write_bytes(b"docx")
-        self.docx.generar_docx_definitivo.return_value = salida
+        self.docx.generar_docx_definitivo.return_value = WordDefinitivo(salida, "Texto 148/2026")
         with patch(
             "app.services.emision_disposicion.STORAGE_DIR", storage
         ), patch(
@@ -249,11 +251,54 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "SQL"):
                 self._emitir(storage)
             self.assertTrue(ganador.exists())
-            salida = self.docx.generar_docx_definitivo.return_value
+            salida = self.docx.generar_docx_definitivo.return_value.ruta
             self.assertFalse(salida.exists())
+
+    def test_vista_previa_acto_persistido_y_word_comparten_el_documento_proyectado(self):
+        self.expediente.numero_interno = "EXP-FICTICIO/2026"
+        borrador = self.borrador.model_copy(update={
+            "visto": "Miramar, General Alvarado, 8 de diciembre de 2026\nVISTO el expediente ficticio.",
+            "considerando": "CONSIDERANDO:\nPago de prueba.\n| Factura | Fecha | Importe |\n"
+                            "| --- | --- | ---: |\n| FAC[B]00001-00000001 | 01/12/2026 | $ 1.000,00 |",
+            "dispone": "DISPONE\nARTÍCULO 1°. Aprobar.\nARTÍCULO 2°. Autorizar.\n"
+                       "| Concepto | Detalle |\n| --- | ---: |\n| Importe bruto | $ 1.000,00 |",
+        })
+        self.borradores.obtener_exportable.return_value = borrador
+        with TemporaryDirectory() as temporal:
+            storage = Path(temporal)
+            generador = DisposicionDocxService(storage / "exports")
+            self.service._docx = generador
+            with patch("app.services.disposicion_docx.expediente_service.obtener", return_value=self.expediente), patch(
+                "app.services.emision_disposicion.STORAGE_DIR", storage
+            ), patch(
+                "app.services.emision_disposicion.evaluar_habilitacion_proveedor_op_service.evaluar",
+                return_value=self.habilitacion,
+            ):
+                vista = generador.vista_previa_definitiva(borrador, self.expediente, "148/2026")
+                self.assertFalse((storage / "exports").exists())
+                acto = self.service.emitir(
+                    "EXP-1", "DOC-000001", "148/2026",
+                    texto_confirmado=TextoBorradorConfirmado(**borrador.model_dump(include={"visto", "considerando", "dispone"})),
+                )
+            word = Document(storage / acto.ruta_docx)
+            self.assertEqual(vista, acto.texto_emitido)
+            self.assertEqual(acto.texto_emitido, self.persistence.guardadas[0].texto_emitido)
+            self.assertEqual(word.tables[0].rows[-1].cells[0].text, "TOTAL")
+            self.assertIn("TOTAL", vista)
+            self.assertIn("148/2026", word.paragraphs[-2].text)
 
 
 class ConsultaDisposicionPorOPTest(unittest.TestCase):
+    def test_listado_incluye_actos_persistidos_con_y_sin_op(self):
+        repo = MagicMock()
+        repo.listar_por_expediente.return_value = [
+            replace(self._disposicion("DOC-000002", "147/2026"), documento_op_id=None),
+            self._disposicion("DOC-000001", "148/2026"),
+        ]
+        resultado = ConsultaDisposicionService(repo).listar_por_expediente("EXP-1")
+        repo.listar_por_expediente.assert_called_once_with("EXP-1")
+        self.assertEqual([a.numero_disposicion for a in resultado], ["147/2026", "148/2026"])
+
     def test_get_separa_dos_op(self) -> None:
         repo = MagicMock()
         repo.obtener_por_documento_op.side_effect = [

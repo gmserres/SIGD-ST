@@ -153,17 +153,18 @@ class EmisionDisposicionService:
                 )
 
         id_disposicion = str(uuid4())
-        texto_emitido = self._docx.construir_texto_emitido(
-            borrador
-        ).replace("____/____", numero)
         try:
-            ruta_absoluta = self._docx.generar_docx_definitivo(
+            word = self._docx.generar_docx_definitivo(
                 expediente_id, documento_op_id, id_disposicion, numero, borrador,
                 importe_bruto=analisis.importe_bruto,
             )
         except ComprobantesWordInconsistentesError as exc:
             raise EmisionDisposicionError(str(exc)) from exc
-        ruta_generada = Path(ruta_absoluta).resolve()
+        except OSError as exc:
+            raise EmisionDisposicionError(
+                "No se pudo guardar el documento Word. Reintentá antes de emitir."
+            ) from exc
+        ruta_generada = word.ruta.resolve()
         try:
             ruta_docx = ruta_generada.relative_to(
                 STORAGE_DIR.resolve()
@@ -200,7 +201,7 @@ class EmisionDisposicionService:
             cantidad_uc=Decimal(str(analisis.cantidad_uc)),
             procedimiento_contratacion=analisis.procedimiento,
             norma_uc=analisis.norma_uc,
-            texto_emitido=texto_emitido,
+            texto_emitido=word.texto,
             ruta_docx=ruta_docx,
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,

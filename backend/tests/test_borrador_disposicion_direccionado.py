@@ -1,4 +1,5 @@
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from app.domain.habilitacion_proveedor_op import (
 )
 from app.schemas.disposicion import DisposicionUpdate
 from app.services.disposicion_docx import DisposicionDocxService
+from app.modules.documentos.extractor_datos import extraer_retenciones
 from app.services.disposiciones import (
     BorradorDisposicionLegacyDeshabilitadoError,
     BorradorDisposicionNoHabilitadoError,
@@ -454,6 +456,52 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
                 for otro in objetos.values():
                     if otro != objeto:
                         self.assertNotIn(otro, texto)
+
+    def test_modelo_institucional_en_borrador_y_word(self) -> None:
+        # Retirar los parches de plantilla para usar el mismo origen que producción.
+        for parche in self.patchers[-3:]:
+            parche.stop()
+        cbu = "2850590940090418135201"
+        for forma, cbu_informado, cbu_esperado in (
+            ("Transferencia", cbu, cbu),
+            (None, None, None),
+            ("Transferencia", "0000000000000000000000", None),
+        ):
+            with self.subTest(forma=forma, cbu=cbu_informado):
+                self._configurar_documento("DOC-000001")
+                op = "Retención SUSS: $8,00"
+                if forma:
+                    op += f"\nForma de Pago: {forma}\nNúmero de CBU: {cbu_informado}"
+                datos_op = SimpleNamespace(
+                    fondo="Fondo Compensador", texto_extraido=op,
+                    facturas=[SimpleNamespace(
+                        numero="00001-00000001", letra="B", tipo="Factura",
+                        fecha="01/08/2026", importe=Decimal("100.00"),
+                    )],
+                    retenciones=extraer_retenciones(op),
+                )
+                with patch.object(self.servicio, "_datos_op_documento", return_value=datos_op):
+                    borrador = self.servicio.generar_borrador(
+                        "EXP-1", "DOC-000001", regenerar=True,
+                    )
+                expediente = self.mocks["expediente"].return_value
+                servicio_word = DisposicionDocxService(Path("."))
+                doc = servicio_word.construir_documento(borrador, expediente, "PRUEBA/2026")
+                texto = "\n".join(p.text for p in doc.paragraphs)
+                self.assertNotIn("P.B.C.P", texto)
+                self.assertIn("según la siguiente factura:", texto)
+                self.assertIn("los presupuestos correspondientes", texto)
+                self.assertIn("según la factura, el establecimiento educativo", texto)
+                for numero in range(1, 6):
+                    self.assertIn(f"ARTÍCULO {numero}°.", texto)
+                filas = {fila.cells[0].text: fila.cells[1].text for fila in doc.tables[1].rows}
+                self.assertEqual(filas["Retención SUSS:"], "$ 8,00")
+                self.assertEqual(filas.get("Forma de pago:"), forma)
+                self.assertEqual(filas.get("Número de CBU:"), cbu_esperado)
+                vista_previa = servicio_word.vista_previa_definitiva(
+                    borrador, expediente, "PRUEBA/2026",
+                )
+                self.assertEqual(vista_previa, servicio_word._texto_del_word(doc))
 
     def test_borrador_sin_vinculacion_conserva_el_concepto_historico(self) -> None:
         self.servicio.generar_borrador("EXP-1", "DOC-000001")

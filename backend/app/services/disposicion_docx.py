@@ -1,13 +1,18 @@
 
 from copy import deepcopy
+from dataclasses import dataclass
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt, Cm
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -26,6 +31,12 @@ ARTICULO = re.compile(r"^(ART[ÍI]CULO\s+([1-5])\s*[°ºo]?\s*[.:-]?)\s*", re.IG
 
 class ComprobantesWordInconsistentesError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class WordDefinitivo:
+    ruta: Path
+    texto: str
 
 
 class DisposicionDocxService:
@@ -78,8 +89,26 @@ class DisposicionDocxService:
         borrador,
         *,
         importe_bruto: Decimal | None = None,
-    ) -> Path:
+    ) -> WordDefinitivo:
         expediente = expediente_service.obtener(expediente_id)
+        doc = self._componer_definitivo(borrador, expediente, numero_disposicion, importe_bruto)
+        texto = self._texto_del_word(doc)
+        out_dir = self._export_dir / expediente_id / documento_op_id / "definitivas"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        salida = out_dir / f"{id_disposicion}.docx"
+        with NamedTemporaryFile(dir=out_dir, suffix=".tmp", delete=False) as temporal:
+            pendiente = Path(temporal.name)
+        try:
+            doc.save(pendiente)
+            pendiente.replace(salida)
+        finally:
+            pendiente.unlink(missing_ok=True)
+        return WordDefinitivo(salida, texto)
+
+    def vista_previa_definitiva(self, borrador, expediente, numero_disposicion: str) -> str:
+        return self._texto_del_word(self._componer_definitivo(borrador, expediente, numero_disposicion))
+
+    def _componer_definitivo(self, borrador, expediente, numero_disposicion, importe_bruto=None):
         definitivo = borrador.model_copy(update={
             "numero_disposicion": numero_disposicion,
             "visto": borrador.visto.replace("____/____", numero_disposicion),
@@ -90,14 +119,7 @@ class DisposicionDocxService:
                 "____/____", numero_disposicion
             ),
         })
-        doc = self.construir_documento(definitivo, expediente, numero_disposicion, importe_bruto=importe_bruto)
-        out_dir = (
-            self._export_dir / expediente_id / documento_op_id / "definitivas"
-        )
-        out_dir.mkdir(parents=True, exist_ok=True)
-        salida = out_dir / f"{id_disposicion}.docx"
-        doc.save(salida)
-        return salida
+        return self.construir_documento(definitivo, expediente, numero_disposicion, importe_bruto=importe_bruto)
 
     def construir_documento(
         self, borrador, expediente,
@@ -139,13 +161,32 @@ class DisposicionDocxService:
         self._agregar_parrafo(doc, f"EXPEDIENTE: {expediente.numero_interno}", formatos, identificacion=True)
         return doc
 
-    def construir_texto_emitido(self, borrador) -> str:
-        partes = [
-            borrador.visto.strip(),
-            borrador.considerando.strip(),
-            borrador.dispone.strip(),
-        ]
-        return "\n\n".join(p for p in partes if p)
+    def _texto_del_word(self, doc) -> str:
+        """Proyecta los bloques del Word al formato que consulta Expediente Inteligente."""
+        def texto_parrafo(p):
+            trozos = []
+            for negrita, runs in groupby(p.runs, key=lambda r: bool(r.bold)):
+                texto = "".join(r.text for r in runs)
+                if negrita and texto.strip():
+                    limpio = texto.strip()
+                    texto = texto.replace(limpio, f"**{limpio}**", 1)
+                trozos.append(texto)
+            return "".join(trozos)
+
+        bloques = []
+        for elemento in doc._element.body:
+            if elemento.tag == qn("w:p"):
+                bloques.append(texto_parrafo(Paragraph(elemento, doc)))
+            elif elemento.tag == qn("w:tbl"):
+                tabla = Table(elemento, doc)
+                filas = [[texto_parrafo(celda.paragraphs[0]).replace("|", r"\|") for celda in fila.cells]
+                         for fila in tabla.rows]
+                if len(tabla.columns) == 2:
+                    # La tabla económica del artículo 2 no tiene encabezado en Word.
+                    filas.insert(0, ["", ""])
+                filas.insert(1, ["---"] * (len(tabla.columns) - 1) + ["---:"])
+                bloques.append("\n".join("| " + " | ".join(celdas) + " |" for celdas in filas))
+        return "\n\n".join(bloques)
 
     def _agregar_parrafo(self, doc: Document, texto: str, formatos, *, identificacion=False, considerando=False) -> None:
         p = doc.add_paragraph()
@@ -192,7 +233,8 @@ class DisposicionDocxService:
             run.font.size = Pt(12)
 
     def _agregar_tabla_markdown(self, doc: Document, lineas: list[str]) -> Decimal | None:
-        filas = [[c.strip().replace("**", "") for c in linea.strip("|").split("|")]
+        filas = [[c.strip().replace("**", "").replace(r"\|", "|")
+                  for c in re.split(r"(?<!\\)\|", linea[1:-1])]
                  for linea in lineas if set(linea) - set("|:- ")]
         if not filas or len(filas[0]) not in (2, 3):
             return None

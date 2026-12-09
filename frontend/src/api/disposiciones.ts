@@ -57,6 +57,19 @@ const ruta = (expedienteId: string, documentoOpId: string) => (
   `/expedientes/${expedienteId}/documentos/${documentoOpId}/disposicion`
 );
 
+export function listarDisposicionesEmitidas(expedienteId: string) {
+  return apiRequest<DisposicionEmitida[]>(`/expedientes/${encodeURIComponent(expedienteId)}/disposiciones`);
+}
+
+type VistaPrevia = Pick<DisposicionBorrador, 'visto' | 'considerando' | 'dispone'> & { texto: string };
+
+export function consultarVistaPreviaWord(expedienteId: string, documentoOpId: string, numero: string, signal: AbortSignal) {
+  return apiRequest<VistaPrevia>(
+    `${ruta(expedienteId, documentoOpId)}/borrador/vista-previa?${new URLSearchParams({ numero })}`,
+    { signal, cache: 'no-store' },
+  );
+}
+
 export async function obtenerDisposicionOP(
   expedienteId: string,
   documentoOpId: string,

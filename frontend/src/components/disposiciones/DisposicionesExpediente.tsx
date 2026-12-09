@@ -17,10 +17,10 @@ const tonos: Record<EstadoFilaDisposicion, string> = {
   BORRADOR: 'blue', EMITIDA: 'blue', FORMALIZADA: 'green', PENDIENTE: 'yellow', CONSULTANDO: 'gray', NO_DISPONIBLE: 'red',
 };
 
-export function DisposicionesExpediente({ expedienteId, revision, ordenes, emitidas, terminal, cargando, error, referencia, fechaFirmaLegacy, selected,
+export function DisposicionesExpediente({ expedienteId, revision, ordenes, emitidas, terminal, cargando, error, errorDescarga, referencia, fechaFirmaLegacy, selected,
   onSelect, renderDetalle, onDescargar }: {
   expedienteId: string; revision: number; ordenes: Orden[]; emitidas: DisposicionEmitida[];
-  terminal: boolean; cargando: boolean; error?: string; referencia?: string | null; fechaFirmaLegacy?: string | null; selected: string | null;
+  terminal: boolean; cargando: boolean; error?: string; errorDescarga?: string; referencia?: string | null; fechaFirmaLegacy?: string | null; selected: string | null;
   onSelect: (id: string | null) => void; renderDetalle: RenderDetalle; onDescargar: (id: string) => void;
 }) {
   const [busqueda, setBusqueda] = useState('');
@@ -92,6 +92,7 @@ export function DisposicionesExpediente({ expedienteId, revision, ordenes, emiti
     </div>
     {cargando && <p role="status">Consultando disposiciones…</p>}
     {error && <Notice title={error} tone="danger" />}
+    {errorDescarga && <Notice title={errorDescarga} tone="danger" />}
     <CompactTable caption="Disposiciones del expediente">
       <thead><tr>{['Número', 'OP vinculada', 'Proveedor', 'Importe bruto', 'Estado', 'Acciones'].map((titulo) =>
         <th key={titulo} scope="col">{titulo}</th>)}</tr></thead>

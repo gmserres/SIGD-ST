@@ -56,10 +56,11 @@ function enfasis(texto: string) {
 export function TextoDisposicion({ texto }: { texto: string }) {
   return <div className="d-texto-documento">{obtenerBloques(texto).map((bloque, indice) =>
     bloque.tipo === 'parrafo' ? <p key={indice}>{enfasis(bloque.texto)}</p> :
-      <div className="d-tabla-texto" key={indice} tabIndex={0} role="region" aria-label={bloque.columnas.join(', ')}>
+      <div className="d-tabla-texto" key={indice} tabIndex={0} role="region"
+        aria-label={bloque.columnas.some(Boolean) ? bloque.columnas.join(', ') : 'Detalle económico'}>
         <table>
-          <thead><tr>{bloque.columnas.map((titulo, columna) =>
-            <th key={columna} scope="col" style={{ textAlign: bloque.alineaciones[columna] }}>{enfasis(titulo)}</th>)}</tr></thead>
+          {bloque.columnas.some(Boolean) && <thead><tr>{bloque.columnas.map((titulo, columna) =>
+            <th key={columna} scope="col" style={{ textAlign: bloque.alineaciones[columna] }}>{enfasis(titulo)}</th>)}</tr></thead>}
           <tbody>{bloque.filas.map((fila, numero) => <tr key={numero}>{fila.map((celda, columna) =>
             <td key={columna} style={{ textAlign: bloque.alineaciones[columna] }}>{enfasis(celda)}</td>)}</tr>)}</tbody>
         </table>

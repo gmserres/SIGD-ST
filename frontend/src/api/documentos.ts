@@ -17,5 +17,7 @@ export function descargarArchivoDisposicion(id: string, numero: string) {
   return transferirArchivoProtegido({
     solicitar: () => authenticatedFetch(`${API_URL}/disposiciones/${encodeURIComponent(id)}/descargar`),
     modo: 'descarga', nombre: `DISPOSICION_${numero.replace(/[^\w-]+/g, '_')}.docx`,
+    tipoEsperado: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    exigirNombreServidor: true,
   });
 }

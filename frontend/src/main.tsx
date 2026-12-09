@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { API_URL } from './api/config';
 import { consultarArchivoDocumento, descargarArchivoDisposicion } from './api/documentos';
+import { ApiError } from './api/apiError';
 import { authenticatedFetch as fetch } from './api/auth';
 import { respuestaDetalleVigente, suscribirRefrescoPorMutacion } from './api/mutationRefresh.mjs';
 import { formatearFechaArgentina, formatearFechaHoraArgentina } from './utils/fechas';
@@ -67,6 +68,7 @@ import { invalidarOP } from './api/contrataciones';
 import {
   formalizarDisposicion,
   obtenerDisposicionOP,
+  listarDisposicionesEmitidas,
 } from './api/disposiciones';
 import './styles.css';
 
@@ -587,6 +589,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [disposicionesEmitidas, setDisposicionesEmitidas] = useState<DisposicionEmitida[]>([]);
   const [cargandoDisposicionEmitida, setCargandoDisposicionEmitida] = useState(false);
   const [errorDisposicionEmitida, setErrorDisposicionEmitida] = useState('');
+  const [errorDescargaDisposicion, setErrorDescargaDisposicion] = useState('');
   const [detalleDisposicion, setDetalleDisposicion] = useState<string | null>(null);
   const [origenRelacionado, setOrigenRelacionado] = useState<{ tipo: 'op' | 'disposicion'; id: string } | null>(null);
   const [fechaFirma, setFechaFirma] = useState('');
@@ -1497,58 +1500,28 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     }
   }
 
-  async function cargarDisposicionEmitida(expediente: Expediente, solicitud: number, docsPromise: Promise<Documento[] | null>) {
+  async function cargarDisposicionEmitida(expediente: Expediente, solicitud: number) {
     setErrorDisposicionEmitida('');
     setCargandoDisposicionEmitida(true);
     try {
-      const docs = await docsPromise;
+      const emitidas = await listarDisposicionesEmitidas(expediente.id);
       if (solicitud !== solicitudDetalleActual.current) return;
-      if (docs) {
-        const ops = docs.filter((documento) => documento.tipo === 'OP' && documento.estado_op !== 'INVALIDADA');
-        if (ops.length > 0) {
-          const emitidas = (await Promise.all(ops.map((op) => obtenerDisposicionOP(expediente.id, op.id))))
-            .filter((item): item is NonNullable<typeof item> => item !== null);
-          if (solicitud !== solicitudDetalleActual.current) return;
-          setDisposicionesEmitidas(emitidas);
-          setDisposicionEmitidaDetalle((actual) => (
-            emitidas.find((item) => item.id_disposicion === actual?.id_disposicion)
-            ?? (emitidas.length === 1 ? emitidas[0] : null)
-          ));
-          return;
-        }
-      }
-      if (!['DISPOSICION_EMITIDA', 'FIRMADO', 'ARCHIVADO'].includes(expediente.estado)) return;
-      const res = await fetch(`${API_URL}/expedientes/${expediente.id}/disposicion`);
-      if (solicitud !== solicitudDetalleActual.current) return;
-      if (res.status === 404) {
-        setErrorDisposicionEmitida('La Disposición emitida no pudo recuperarse.');
-        return;
-      }
-      if (res.status === 409) {
-        setErrorDisposicionEmitida('La consulta singular es ambigua. Consulte las Disposiciones asociadas a cada OP.');
-        return;
-      }
-      if (!res.ok) {
-        const error = await obtenerMensajeError(res);
-        if (solicitud === solicitudDetalleActual.current) setErrorDisposicionEmitida(error);
-        return;
-      }
-      const emitida: DisposicionEmitida = await res.json();
-      if (solicitud !== solicitudDetalleActual.current) return;
-      setDisposicionEmitidaDetalle(emitida);
-      setDisposicionesEmitidas([emitida]);
-    } catch {
+      setDisposicionesEmitidas(emitidas);
+      setDisposicionEmitidaDetalle((actual) => (
+        emitidas.find((item) => item.id_disposicion === actual?.id_disposicion)
+        ?? (emitidas.length === 1 ? emitidas[0] : null)
+      ));
+    } catch (error) {
       if (solicitud === solicitudDetalleActual.current) {
-        setErrorDisposicionEmitida('No se pudo conectar con el backend para recuperar la Disposición emitida.');
+        setErrorDisposicionEmitida(error instanceof ApiError ? error.message : 'No se pudo consultar las disposiciones emitidas.');
       }
     } finally {
-      if (solicitud === solicitudDetalleActual.current) {
-        setCargandoDisposicionEmitida(false);
-      }
+      if (solicitud === solicitudDetalleActual.current) setCargandoDisposicionEmitida(false);
     }
   }
 
   async function cargarDetalle(expediente: Expediente) {
+    setErrorDescargaDisposicion('');
     expedienteDetalleActual.current = expediente.id;
     setPantalla('detalle');
     setTabDetalle('workflow');
@@ -1620,7 +1593,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       .catch(() => ({ ok: false as const, contrataciones: [] }));
     const documentosPromise = fetchSinBloquearDetalle(`${API_URL}/expedientes/${expediente.id}/documentos`)
       .then(async (res): Promise<Documento[] | null> => res?.ok ? res.json().catch(() => null) : null);
-    const disposicionEmitidaPromise = cargarDisposicionEmitida(expediente, solicitudDetalle, documentosPromise);
+    const disposicionEmitidaPromise = cargarDisposicionEmitida(expediente, solicitudDetalle);
 
     const [
       documentosCargados,
@@ -2087,15 +2060,16 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   }
 
   async function descargarDisposicionEmitida(dispone = disposicionEmitidaDetalle) {
+    setErrorDescargaDisposicion('');
     if (!dispone?.ruta_docx?.trim()) {
-      avisar('La Disposición emitida no posee un archivo disponible para descargar.', 'error');
+      setErrorDescargaDisposicion('La Disposición emitida no posee un archivo disponible para descargar.');
       return;
     }
     try {
       await descargarArchivoDisposicion(dispone.id_disposicion, dispone.numero_disposicion);
     } catch (error) {
       if (expedienteDetalleActual.current === dispone.expediente_id) {
-        avisar(error instanceof Error ? error.message : 'No se pudo descargar la disposición.', 'error');
+        setErrorDescargaDisposicion(error instanceof Error ? error.message : 'No se pudo descargar la disposición.');
       }
     }
   }
@@ -4364,6 +4338,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   terminal={expedienteTerminal || circuitoLegacy}
                   cargando={cargandoDisposicionEmitida}
                   error={errorDisposicionEmitida}
+                  errorDescarga={errorDescargaDisposicion}
                   referencia={seleccionado.numero_disposicion}
                   fechaFirmaLegacy={circuitoLegacy ? seleccionado.fecha_firma : undefined}
                   selected={detalleDisposicion}
@@ -4418,6 +4393,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       avisos={<>
                         {!acto && <Notice tone="warning" title={errorDisposicionEmitida || 'Datos de la disposición no disponibles.'} />}
                         {mensajeFirma && <Notice tone={mensajeFirma.tipo === 'ok' ? 'success' : 'danger'} title={mensajeFirma.texto} />}
+                        {errorDescargaDisposicion && <Notice tone="danger" title={errorDescargaDisposicion} />}
                         {mensaje && mensajeTipo === 'error' && <Notice tone="danger" title={mensaje} />}
                       </>}
                       general={<DatosDisposicion datos={[

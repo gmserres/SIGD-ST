@@ -55,6 +55,23 @@ test('descarga conserva el nombre original y difiere la liberación del Blob', a
   assert.equal(nombreDeDescarga(null, 'nombre original.pdf'), 'nombre original.pdf');
 });
 
+test('la descarga Word usa el nombre administrativo y rechaza respuestas sin nombre o de otro tipo', async () => {
+  const { navegador, eventos } = navegadorDePrueba();
+  const tipoEsperado = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const opciones = { navegador, modo: 'descarga', nombre: 'alternativo.docx', tipoEsperado, exigirNombreServidor: true };
+  await assert.rejects(transferirArchivoProtegido({ ...opciones, solicitar: async () => pdf() }), /documento Word válido/);
+  await assert.rejects(transferirArchivoProtegido({
+    ...opciones, solicitar: async () => new Response('DOCX', { headers: { 'Content-Type': tipoEsperado } }),
+  }), /no informó el nombre/);
+  assert.deepEqual(eventos, []);
+  await transferirArchivoProtegido({
+    ...opciones, solicitar: async () => new Response('DOCX', { headers: {
+      'Content-Type': tipoEsperado, 'Content-Disposition': 'attachment; filename="DISPOSICION_FC_148-2026.docx"',
+    } }),
+  });
+  assert.deepEqual(eventos, [['descarga', 'DISPOSICION_FC_148-2026.docx', 'blob:local/archivo']]);
+});
+
 for (const [status, detail, patron] of [
   [401, 'La sesión es inválida o expiró.', /expiró/],
   [403, 'Permiso insuficiente.', /permisos/],

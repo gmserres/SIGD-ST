@@ -104,6 +104,54 @@ class ArchivosProtegidosTest(unittest.TestCase):
         self.assertIn("DISPOSICION_FC_009-2026.docx", respuesta.headers["content-disposition"])
         self.assertEqual(self.client.get("/storage/exports/EXP-TEST/disposicion.docx").status_code, 404)
 
+    def test_listado_y_descarga_historica_en_consulta_sin_regenerar(self):
+        for estado in ("CERRADO", "ARCHIVADO"):
+            self.exp.estado = estado
+            with self.subTest(estado=estado), patch(
+                "app.api.expedientes.consulta_disposicion_service.listar_por_expediente", return_value=[],
+            ) as listar, patch("app.services.disposicion_docx.DisposicionDocxService.generar_docx_definitivo") as generar:
+                listado = self.client.get("/expedientes/EXP-TEST/disposiciones", headers=self.headers)
+                self.assertEqual(listado.status_code, 200)
+                listar.assert_called_once_with("EXP-TEST")
+                archivo = self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers)
+                self.assertEqual(archivo.content, self.docx.read_bytes())
+                self.assertEqual(archivo.status_code, 200)
+                self.assertEqual(self.client.post(
+                    "/disposiciones/DISP-1/formalizacion", headers=self.headers, json={"fecha_formalizacion": "2026-12-08"},
+                ).status_code, 403)
+                generar.assert_not_called()
+
+    def test_word_ausente_o_ajeno_no_se_regenera(self):
+        self.disposicion.ruta_docx = "exports/EXP-AJENO/disposicion.docx"
+        ajeno = self.docx.parents[1] / "EXP-AJENO" / self.docx.name
+        ajeno.parent.mkdir()
+        ajeno.write_bytes(b"ajeno")
+        with patch("app.services.disposicion_docx.DisposicionDocxService.generar_docx_definitivo") as generar:
+            self.assertEqual(self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers).status_code, 404)
+            self.disposicion.ruta_docx = "exports/EXP-TEST/no-existe.docx"
+            self.assertEqual(self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers).status_code, 404)
+            generar.assert_not_called()
+
+    def test_preview_autenticada_proyecta_el_borrador_guardado_sin_emision(self):
+        ruta = self.ruta + "/disposicion/borrador/vista-previa"
+        campos = {"visto": "VISTO", "considerando": "CONSIDERANDO", "dispone": "DISPONE"}
+        borrador = SimpleNamespace(**campos, obsoleto=False)
+        with patch("app.api.expedientes.disposicion_service.consultar_borrador", return_value=borrador) as cargar, patch(
+            "app.api.expedientes.disposicion_docx_service.vista_previa_definitiva", return_value="Texto proyectado",
+        ) as proyectar, patch("app.api.expedientes.emision_disposicion_service.emitir") as emitir, patch(
+            "app.api.expedientes.disposicion_service.generar_borrador",
+        ) as generar:
+            self.assertEqual(self.client.get(ruta).status_code, 401)
+            cargar.assert_not_called()
+            respuesta = self.client.get(ruta, headers=self.headers, params={"numero": "148 / 2026."})
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta.json(), {"texto": "Texto proyectado", **campos})
+            proyectar.assert_called_once_with(borrador, self.exp, "148/2026")
+            cargar.return_value = None
+            self.assertEqual(self.client.get(ruta, headers=self.headers).status_code, 404)
+            generar.assert_not_called()
+            emitir.assert_not_called()
+
     def test_nombre_administrativo_usa_anio_de_emision_si_el_numero_no_lo_incluye(self):
         self.disposicion.numero_disposicion = "009"
         respuesta = self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers)

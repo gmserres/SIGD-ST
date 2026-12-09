@@ -95,6 +95,14 @@ test('Historial muestra fecha sin hora, actor ausente y un detalle accesible por
   for (const id of controles) assert.ok(vista.includes(`id="${id}" hidden=""`));
 });
 
+test('la vista Word muestra el detalle económico como tabla sin inventar encabezados', () => {
+  const texto = '| | |\n| --- | ---: |\n| **Monto Neto a Pagar** | **$ 900,00** |';
+  const markup = render(TextoDisposicion, { texto });
+  assert.match(markup, /aria-label="Detalle económico"/);
+  assert.doesNotMatch(markup, /<thead>/);
+  assert.match(markup, /<strong>\$ 900,00<\/strong>/);
+});
+
 test('el texto de la disposición presenta negritas, párrafos, saltos y las tablas originales', () => {
   const texto = '**VISTO**\nEl expediente.\r\n\r\n| Factura | Importe |\n| --- | ---: |\n| 0001-12 | $ 1.200,00 |\n\n'
     + '| Concepto | Detalle |\n| --- | ---: |\n| Retención | $ 10,00 |\n| **Neto** | **$ 1.190,00** |\n\nFin.';

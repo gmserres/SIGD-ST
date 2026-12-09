@@ -24,6 +24,9 @@ class ConsultaDisposicionService:
     def __init__(self, repository: DisposicionRepository) -> None:
         self._repository = repository
 
+    def listar_por_expediente(self, expediente_id: str) -> list[DisposicionEmitidaRead]:
+        return [DisposicionEmitidaRead(**asdict(acto)) for acto in self._repository.listar_por_expediente(expediente_id)]
+
     def obtener_por_expediente(
         self, expediente_id: str
     ) -> DisposicionEmitidaRead:

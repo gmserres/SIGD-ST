@@ -1,5 +1,21 @@
 # Consolidación intermedia FC03
 
+## E4-B — Generación, emisión, descarga e integridad documental
+
+La pestaña Disposiciones consulta los actos persistidos por expediente. La vista previa del borrador guardado utiliza una proyección del mismo generador Word, sin crear archivos ni emitir. El acto nuevo almacena la proyección del documento definitivo que se guarda al emitir. El circuito compara el texto enviado por la interfaz con el borrador guardado antes de emitir.
+
+La descarga devuelve el archivo definitivo existente mediante el endpoint autenticado y respeta el nombre de descarga administrativo del backend. Las consultas de actos cerrados y archivados sirven sus archivos históricos sin regeneración. Si el archivo falta, se informa el error y se conserva la consulta del acto.
+
+La plantilla de contenido del flujo real se alineó con los modelos aprobados en E4-A. Se eliminó la referencia al Art. 22 del P.B.C.P., se corrigieron los considerandos y artículos y se conservaron el diseño Word y la parametrización normativa. El artículo 2 incluye las retenciones informadas en la OP, incluida SUSS cuando corresponde, y sólo presenta forma de pago y CBU cuando están disponibles y el CBU cumple su validación.
+
+**Validación funcional autenticada del 09/12/2026.** En la instancia aislada `sigdst_fc03_fresh_test`, el usuario verificó la generación y regeneración del borrador, la redacción institucional, la emisión, la descarga Word, el diseño aprobado en E4-A, la formalización, el cierre, el archivo y la descarga posterior desde el expediente archivado. Caso validado: expediente `033-PRUEBA-E4B-001/2026`, OP `990015/2026`, Disposición `990021/2026`.
+
+**Integridad documental.** Según la comparación externa informada por el usuario, los DOCX descargados antes y después del archivo tienen **60.756 bytes** cada uno y son idénticos byte por byte. SHA-256 común: `6a66b9be828ab3b1c49f852bccdbe0bad48b8b363f94620580205f8af733e1c6`. Los archivos descargados quedan fuera del repositorio.
+
+**E5 pendiente.** La persistencia durable de borradores y la revisión del comportamiento del botón «Guardar borrador» corresponden a E5. **N-01** sigue pendiente de instrucciones operativas de DGCyE.
+
+**Verificación de consolidación.** Pasaron las 699 pruebas de backend con el ejecutor seguro y las integraciones PostgreSQL activadas en `sigdst_fc03_upgrade_test`, y las 72 pruebas de frontend. También pasaron el typecheck, el build y `git diff --check`.
+
 ## E4-A — Referencia Word definitiva
 
 El maestro aprobado es `DISPOSICION_OFICIAL_FC_2026_BASE(1).docx`, con SHA-256 `9d77efa7d29fc2072f0789f2fc62aaf00b672d87d63df86741ec53c4a17427a0`. Es idéntico byte por byte a la copia sin sufijo usada para derivar `storage/templates/disposicion_fc_presentacion.docx`. La plantilla conserva el membrete, sus imágenes, los estilos, el tema y la configuración de sección. El texto administrativo de ejemplo se sustituye con el borrador de cada OP y las reglas de presentación de E4-A.

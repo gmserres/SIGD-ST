@@ -81,6 +81,8 @@ from app.services.analisis_op import (
     DocumentoOPNoEncontradoError,
 )
 from app.composition.documento import documento_service
+from app.domain.disposicion import normalizar_numero_disposicion
+from app.services.disposicion_docx import ComprobantesWordInconsistentesError
 from app.services.disposiciones import (
     BorradorDisposicionLegacyDeshabilitadoError,
     BorradorDisposicionNoHabilitadoError,
@@ -1347,6 +1349,32 @@ def exportar_borrador_disposicion_documento_texto(
     )
 
 
+@router.get("/{expediente_id}/documentos/{documento_id}/disposicion/borrador/vista-previa")
+def vista_previa_disposicion_documento(expediente_id: str, documento_id: str, numero: str = ""):
+    expediente = obtener_expediente(expediente_id)
+    try:
+        borrador = disposicion_service.consultar_borrador(expediente_id, documento_id)
+        if borrador is None:
+            raise HTTPException(status_code=404, detail="Todavía no se generó un borrador para esta OP.")
+        if borrador.obsoleto:
+            raise BorradorDisposicionObsoletoError(documento_id)
+        texto = disposicion_docx_service.vista_previa_definitiva(
+            borrador, expediente, normalizar_numero_disposicion(numero) or "____/____",
+        )
+    except HTTPException:
+        raise
+    except ComprobantesWordInconsistentesError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise _traducir_error_borrador(exc) from exc
+    return {
+        "texto": texto,
+        "visto": borrador.visto,
+        "considerando": borrador.considerando,
+        "dispone": borrador.dispone,
+    }
+
+
 @router.post(
     "/{expediente_id}/generar-disposicion",
     response_model=ExpedienteRead,
@@ -1459,6 +1487,12 @@ def obtener_disposicion_emitida_documento(
         )
     except DisposicionEmitidaNoEncontradaError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{expediente_id}/disposiciones", response_model=list[DisposicionEmitidaRead])
+def listar_disposiciones_emitidas(expediente_id: str):
+    obtener_expediente(expediente_id)
+    return consulta_disposicion_service.listar_por_expediente(expediente_id)
 
 
 @router.get(

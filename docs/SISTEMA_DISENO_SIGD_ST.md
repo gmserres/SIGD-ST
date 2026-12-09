@@ -112,6 +112,8 @@ La revisión de navegador usó datos y API simulados, a 1920 × 1080 y 1366 × 7
 - Mantener el título, las acciones superiores y las pestañas visibles mientras se desplaza el panel de contenido. Acotar el desplazamiento horizontal de tablas anchas a su propia región. Al regresar de un documento relacionado, recuperar la pestaña de origen y devolver el foco al control que abrió el documento.
 - **Requisito previo a producción.** Persistir los borradores guardados de disposiciones de forma que puedan recuperarse después de reiniciar el backend. Esta etapa ajusta su presentación y conserva el mecanismo de guardado existente.
 - **E4-A aprobada.** El Word institucional de Fondo Compensador se rige por las pautas de presentación del apartado E4-A.
+- **E4-B validada.** La vista previa presenta la proyección del Word institucional, incluidas las tablas y el detalle económico sin encabezados inventados. La consulta de una disposición emitida permite descargar su Word con el nombre administrativo, también desde expedientes archivados. Si la descarga falla, el mensaje se muestra junto a la acción y el texto de la disposición sigue disponible.
+- **E5 pendiente.** Revisar la acción «Guardar borrador» y su confirmación al incorporar la persistencia durable.
 
 ### E4-A · Documento Word institucional de Fondo Compensador
 

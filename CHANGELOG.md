@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## E4-B — Emisión y descarga documental de Fondo Compensador
+
+- Se alineó el borrador con la redacción aprobada en E4-A. Se quitaron la referencia al Art. 22 del P.B.C.P. y las inconsistencias gramaticales. El artículo 2 conserva las retenciones de la OP y muestra la forma de pago y el CBU válido cuando se informan.
+- La vista previa y la disposición emitida comparten la composición Word. La descarga autenticada conserva el nombre administrativo y recupera el archivo definitivo, incluso desde el expediente archivado.
+- El 09/12/2026 se validó el circuito autenticado con la Disposición `990021/2026`. La comparación externa confirmó que las dos descargas, antes y después del archivo, son idénticas. El tamaño y el SHA-256 se registraron en la [consolidación FC03](docs/CONSOLIDACION_INTERMEDIA_FC03.md).
+- Quedan para E5 la persistencia durable y la revisión de «Guardar borrador». N-01 continúa pendiente de instrucciones operativas de DGCyE.
+
 ## E4-A — Word institucional de Fondo Compensador
 
 - Se aprobó la generación editable de una disposición por OP según el maestro institucional. El documento conserva el membrete, el diseño de página, los cinco artículos y el nombre de descarga `DISPOSICION_FC_{numero}-{anio}.docx`.

@@ -330,10 +330,20 @@ class DisposicionService:
         retenciones = datos_op.retenciones if datos_op else analisis.retenciones
         texto_op = datos_op.texto_extraido if datos_op else ""
         forma_pago = self._extraer_por_etiqueta(texto_op, "Forma de Pago")
-        cbu = self._extraer_por_etiqueta(texto_op, "Número de cbu") or self._extraer_por_etiqueta(texto_op, "Numero de cbu")
+        cbu = self._extraer_por_etiqueta(texto_op, "Número de CBU", "Numero de CBU", "CBU")
         establecimientos = expediente.establecimiento or "establecimientos pendientes de completar"
         varios = len(re.split(r"[;\n]+|\s+[ye]\s+|,\s*(?=\D)", establecimientos.strip(), flags=re.IGNORECASE)) > 1
-        referencia_comprobantes = "el comprobante" if len(facturas) == 1 else "los comprobantes"
+        comprobantes = [self._codigo_factura(factura) for factura in facturas]
+        cantidad_facturas = sum(codigo.startswith("FAC[") for codigo in comprobantes)
+        solo_facturas_y_notas = cantidad_facturas and all(
+            codigo.startswith(("FAC[", "NC[", "ND[")) for codigo in comprobantes
+        )
+        if solo_facturas_y_notas:
+            referencia_comprobantes = "la factura" if cantidad_facturas == 1 else "las facturas"
+            referencia_tabla = "la siguiente factura" if cantidad_facturas == 1 else "las siguientes facturas"
+        else:
+            referencia_comprobantes = "el comprobante" if len(facturas) == 1 else "los comprobantes"
+            referencia_tabla = "el siguiente comprobante" if len(facturas) == 1 else "los siguientes comprobantes"
         fondo = (datos_op.fondo if datos_op and datos_op.fondo else analisis.fondo) or "FONDO COMPENSADOR"
         fondo = fondo.upper()
         articulo_dr = " ".join(
@@ -371,11 +381,20 @@ class DisposicionService:
             "TABLA_FACTURAS": self._tabla_facturas(facturas),
             "CONCEPTO_PAGO": (concepto_pago or "").strip() or "concepto pendiente de completar",
             "ESTABLECIMIENTOS": establecimientos,
-            "REFERENCIA_ESTABLECIMIENTOS": "los establecimientos educativos" if varios else "el establecimiento educativo",
-            "REFERENCIA_COMPROBANTES": referencia_comprobantes,
+            "REFERENCIA_ESTABLECIMIENTOS": "los siguientes establecimientos educativos" if varios else "el siguiente establecimiento educativo",
+            "REFERENCIA_ESTABLECIMIENTOS_ART1": "los establecimientos educativos" if varios else "el establecimiento educativo",
+            "REFERENCIA_COMPROBANTES": referencia_tabla,
+            "REFERENCIA_COMPROBANTES_ART1": referencia_comprobantes,
             "ARTICULO_DR": articulo_dr,
             "PROCEDIMIENTO": analisis.procedimiento or "procedimiento pendiente",
-            "TABLA_DETALLE_OP": self._tabla_detalle_op(importe_bruto, retenciones, analisis.importe_neto, forma_pago, cbu),
+            "TABLA_DETALLE_OP": self._tabla_detalle_op(
+                importe_bruto, retenciones, analisis.importe_neto, forma_pago, cbu,
+                total_label=(
+                    "Monto total de factura:" if cantidad_facturas == 1
+                    else "Monto total de facturas:" if cantidad_facturas > 1
+                    else "Importe bruto:"
+                ),
+            ),
             "FONDO": fondo,
             "EJERCICIO": ejercicio,
         }
@@ -395,16 +414,16 @@ class DisposicionService:
         filas.append(f"| **TOTAL** | | **{monto_total}** |")
         return "\n".join(filas)
 
-    def _tabla_detalle_op(self, importe_bruto, retenciones, importe_neto, forma_pago: str | None, cbu: str | None) -> str:
+    def _tabla_detalle_op(self, importe_bruto, retenciones, importe_neto, forma_pago: str | None, cbu: str | None, *, total_label: str) -> str:
         filas = ["| Concepto | Detalle |", "| --- | ---: |"]
-        filas.append(f"| Importe bruto | {formatear_moneda(importe_bruto)} |")
+        filas.append(f"| {total_label} | {formatear_moneda(importe_bruto)} |")
         for retencion in retenciones:
-            filas.append(f"| {retencion.concepto} | {formatear_moneda(retencion.importe)} |")
-        filas.append(f"| **Monto Neto a Pagar** | **{formatear_moneda(importe_neto)}** |")
+            filas.append(f"| {retencion.concepto.rstrip(':')}: | {formatear_moneda(retencion.importe)} |")
+        filas.append(f"| **Monto neto a pagar:** | **{formatear_moneda(importe_neto)}** |")
         if forma_pago:
-            filas.append(f"| Forma de Pago | {forma_pago} |")
+            filas.append(f"| Forma de pago: | {forma_pago} |")
         if cbu and self._cbu_valido(cbu):
-            filas.append(f"| Número de CBU | {re.sub(r'[ -]', '', cbu)} |")
+            filas.append(f"| Número de CBU: | {re.sub(r'[ -]', '', cbu)} |")
         return "\n".join(filas)
 
     @staticmethod
@@ -460,11 +479,12 @@ class DisposicionService:
             return "18 inc. C"
         return "artículo pendiente de parametrización"
 
-    def _extraer_por_etiqueta(self, texto: str, etiqueta: str) -> str | None:
+    def _extraer_por_etiqueta(self, texto: str, *etiquetas: str) -> str | None:
         if not texto:
             return None
-        patron = rf"{re.escape(etiqueta)}[ \t]*[:.\- \t]*([^\r\n]+)"
-        match = re.search(patron, texto, flags=re.IGNORECASE)
+        alternativas = "|".join(re.escape(etiqueta).replace(r"\ ", r"[ \t]+") for etiqueta in etiquetas)
+        patron = rf"^[ \t]*(?:{alternativas})(?=[ \t:.\-]|$)[ \t:.\-]*([^\r\n]*)"
+        match = re.search(patron, texto, flags=re.IGNORECASE | re.MULTILINE)
         if not match:
             return None
         valor = re.sub(r"\s+", " ", match.group(1)).strip(" .:-")

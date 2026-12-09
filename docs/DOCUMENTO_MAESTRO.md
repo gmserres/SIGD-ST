@@ -138,8 +138,8 @@ defectos de la versión demostrable.
 
 ## 7. Hoja de ruta
 
-1. **E4 — Disposiciones Word con formato institucional.** E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B y E4-C quedan pendientes.
-2. **Persistencia durable de borradores de disposiciones.** Requisito previo a producción. Verificar que los borradores guardados puedan recuperarse tras reiniciar el backend.
+1. **E4 — Disposiciones Word con formato institucional.** E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B se validó el 09/12/2026, incluida la integridad del Word descargado después del archivo. E4-C queda pendiente. Véase la [evidencia de E4-B](CONSOLIDACION_INTERMEDIA_FC03.md#e4-b--generación-emisión-descarga-e-integridad-documental).
+2. **E5 — Persistencia durable de borradores de disposiciones.** Requisito previo a producción. Revisar el comportamiento y el mensaje del botón «Guardar borrador», y verificar la recuperación del borrador guardado tras reiniciar el backend.
 3. **Seguridad, respaldo y verificaciones finales.** Validar acceso y permisos, respaldo y restauración, y completar la comprobación funcional del entorno institucional.
 4. **Puesta en funcionamiento institucional de Fondo Compensador.** Habilitar el circuito una vez satisfechos los requisitos previos a producción.
 5. **SI-01 — Importación desde SUNA y preservación documental.** Prioridad inmediata después de la puesta en funcionamiento de Fondo Compensador.

@@ -17,7 +17,7 @@ async function errorArchivo(res) {
   return detalle || 'No se pudo recuperar el archivo.';
 }
 
-export async function transferirArchivoProtegido({ solicitar, modo, nombre, navegador = window }) {
+export async function transferirArchivoProtegido({ solicitar, modo, nombre, tipoEsperado, exigirNombreServidor, navegador = window }) {
   const vista = modo === 'vista';
   const pestaña = vista ? navegador.open('about:blank', '_blank') : null;
   if (vista && !pestaña) throw new Error('El navegador bloqueó la ventana de vista previa. Permití ventanas emergentes o descargá el PDF.');
@@ -32,9 +32,13 @@ export async function transferirArchivoProtegido({ solicitar, modo, nombre, nave
     if (!res.ok) throw new Error(await errorArchivo(res));
     const contenido = await res.blob();
     if (!contenido.size) throw new Error('El servidor devolvió un archivo vacío.');
-    if (vista && contenido.type.toLowerCase().split(';')[0] !== 'application/pdf') {
+    const tipo = contenido.type.toLowerCase().split(';')[0];
+    if (vista && tipo !== 'application/pdf') {
       throw new Error('El archivo recibido no es un PDF.');
     }
+    if (tipoEsperado && tipo !== tipoEsperado) throw new Error('El archivo recibido no es un documento Word válido.');
+    const nombreServidor = res.headers.get('Content-Disposition');
+    if (exigirNombreServidor && !nombreServidor) throw new Error('El servidor no informó el nombre del archivo Word.');
     if (pestaña?.closed) return;
     const objeto = navegador.URL.createObjectURL(contenido);
     url = objeto;
@@ -49,7 +53,7 @@ export async function transferirArchivoProtegido({ solicitar, modo, nombre, nave
     } else {
       const enlace = navegador.document.createElement('a');
       enlace.href = objeto;
-      enlace.download = nombreDeDescarga(res.headers.get('Content-Disposition'), nombre);
+      enlace.download = nombreDeDescarga(nombreServidor, nombre);
       navegador.document.body.appendChild(enlace);
       try { enlace.click(); } finally { enlace.remove(); }
       // El navegador puede empezar a consumir el Blob después del clic.

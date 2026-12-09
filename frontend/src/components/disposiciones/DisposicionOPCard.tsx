@@ -4,6 +4,7 @@ import { descargarArchivoDisposicion } from '../../api/documentos';
 import { consultarHabilitacionProveedorOP } from '../../api/controlProveedorOP';
 import type { HabilitacionProveedorOP } from '../../api/controlProveedorOP';
 import {
+  consultarVistaPreviaWord,
   emitirDisposicionOP,
   formalizarDisposicion,
   generarBorradorDisposicionOP,
@@ -81,6 +82,8 @@ export function DisposicionOPCard({
   const formalizada = Boolean(emitida && estadoDisposicion(emitida) === 'FORMALIZADA');
   const [numero, setNumero] = useState('');
   const [editandoTexto, setEditandoTexto] = useState(false);
+  const [vistaWord, setVistaWord] = useState<{ borrador: DisposicionBorrador; numero: string; texto?: string; error?: string }>();
+  const [revisionVista, setRevisionVista] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
@@ -98,8 +101,29 @@ export function DisposicionOPCard({
   const borradorEditable = !soloLectura && responsable && estadoOP === 'VIGENTE' && !cuitIncompatible
     && habilitacion?.estado === 'HABILITADO' && !errorConsulta;
   const cambiosPendientes = borrador !== null && !mismoTextoBorrador(borrador, borradorGuardado.current);
+  const vistaActual = vistaWord?.borrador === borrador && vistaWord?.numero === numero ? vistaWord : undefined;
+  const consultarVista = abierto && !emitida && !cargando && !cambiosPendientes && !borrador?.obsoleto;
   const puedeEmitirTexto = borradorEditable && acciones.emitir && !cambiosPendientes
-    && borradorGuardado.current !== null && !borradorGuardado.current.obsoleto;
+    && borradorGuardado.current !== null && !borradorGuardado.current.obsoleto && Boolean(vistaActual?.texto);
+
+  useEffect(() => {
+    if (!consultarVista || !borrador) return;
+    const peticion = new AbortController();
+    const espera = window.setTimeout(() => {
+      void consultarVistaPreviaWord(expedienteId, documentoOpId, numero, peticion.signal).then(
+        (vista) => {
+          if (peticion.signal.aborted) return;
+          setVistaWord(mismoTextoBorrador(borrador, vista)
+            ? { borrador, numero, texto: vista.texto }
+            : { borrador, numero, error: 'El borrador guardado cambió. Reconsultá el texto antes de emitir.' });
+        },
+        (motivo) => {
+          if (!peticion.signal.aborted) setVistaWord({ borrador, numero, error: errorMensaje(motivo) });
+        },
+      );
+    }, 250);
+    return () => { window.clearTimeout(espera); peticion.abort(); };
+  }, [borrador, consultarVista, documentoOpId, expedienteId, numero, revisionVista]);
 
   function empezarOperacion() {
     if (operacionEnCurso.current) return false;
@@ -313,7 +337,12 @@ export function DisposicionOPCard({
         <div className="d-editor">
           {borradorEditable && <Field label="Número de disposición">{(props) => <input {...props}
             disabled={procesando} value={numero} onChange={(event) => setNumero(event.target.value)} placeholder="Ejemplo: 148/2026" />}</Field>}
-          {campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5}
+          {!editandoTexto && !cambiosPendientes && vistaActual?.error && <Notice tone="danger" title={vistaActual.error}>
+            <Button onClick={() => { setVistaWord(undefined); setRevisionVista((revision) => revision + 1); void cargar(); }}>Reintentar vista previa</Button>
+          </Notice>}
+          {!editandoTexto && consultarVista && !vistaActual && <p role="status">Preparando vista previa del Word…</p>}
+          {!editandoTexto && !cambiosPendientes && vistaActual?.texto ? <TextoDisposicion texto={vistaActual.texto} />
+            : campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5}
             disabled={procesando} value={borrador[campo]} onChange={(event) => setBorrador({ ...borrador, [campo]: event.target.value })} />}</Field>
             : <section key={campo}><h4>{campo.toUpperCase()}</h4><TextoDisposicion texto={borrador[campo]} /></section>)}
         </div>
