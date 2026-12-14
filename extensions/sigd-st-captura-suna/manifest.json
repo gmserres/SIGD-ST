@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "SIGD-ST · Captura SUNA",
+  "version": "1.0.3",
+  "permissions": ["activeTab", "debugger", "downloads"],
+  "background": { "service_worker": "action.mjs", "type": "module" },
+  "action": { "default_title": "Capturar solicitud SUNA" }
+}
