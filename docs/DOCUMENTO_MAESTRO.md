@@ -144,7 +144,7 @@ FC03-FIX-01 comprueba el saldo contractual dentro de la transacción de emisión
 
 1. **E5 — Persistencia durable de borradores de disposiciones FC.** Desarrollo y validación funcional completos. La consolidación se registra en el commit de cierre de E5. E5-A incorporó persistencia por OP en PostgreSQL con la migración `20261209_0027`. E5-B integró el editor y el control de concurrencia. E5-C se aprobó el 09/12/2026 e incluyó un reinicio real del backend. E5-D reúne la evidencia y corrige el aviso transitorio de formalización. Véase la [consolidación E5](CONSOLIDACION_INTERMEDIA_FC03.md#e5--persistencia-durable-de-borradores-de-disposiciones-fc).
 2. **SI-01 — Incorporación de solicitudes SUNA.** Cerrada con la aprobación funcional y visual de SI-01-C del 15/12/2026. Véase el [registro de validación](SI_01_C_VALIDACION.md).
-3. **MC-01 — Mesa de Control general operativa básica.** Pendiente de inicio. Abarca el seguimiento de solicitudes, expedientes, actuaciones pendientes y próximas acciones.
+3. **MC-01 — Mesa de Control general operativa básica.** Consolidada tras la validación del operador del 15/12/2026 y la corrección de integridad económica FC03-FIX-01. Queda pendiente medir el rendimiento con volumen de producción. [Validación y revisión final](MC_01_VALIDACION.md)
 4. **IMP-01 — Preparación para la implementación institucional.** Configuración, usuarios, permisos, seguridad, respaldos y migración.
 5. **IMP-02 — Prueba piloto institucional.** Prueba con actuaciones reales bajo el régimen normativo aplicable.
 6. **IMP-03 — Implementación institucional de Fondo Compensador.**

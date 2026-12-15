@@ -5,6 +5,12 @@
 - La transacción de emisión comprueba el acumulado bruto de OP válidas de cada contratación vigente. Un exceso bloquea la emisión e identifica la contratación, el importe vigente, el acumulado y la diferencia. Se admiten pagos parciales y saldos cero.
 - La generación del Word se difiere hasta superar el control económico bajo el bloqueo del expediente. [Registro de verificación](docs/FC03_FIX_01_VALIDACION.md)
 
+## MC-01 — Mesa de Control general
+
+- Incorpora cuatro indicadores operativos, bandeja paginada, alertas y actividad de las fuentes persistidas. La navegación reutiliza las reglas de próxima acción y conserva el contexto de la Mesa.
+- El operador aprobó la validación funcional y visual el 15/12/2026. La revisión final ajustó la navegación desde las alertas de proveedor para enfocar el control de la OP correspondiente.
+- La revisión confirmó que el saldo observado procedía de un fixture. FC03-FIX-01 resolvió el hallazgo separado en la persistencia de emisión. Continúa pendiente medir el rendimiento de la Mesa con volumen de producción. [Validación MC-01](docs/MC_01_VALIDACION.md)
+
 ## SI-01-C — Integración documental de solicitudes SUNA
 
 - El formulario de Solicitudes de Intervención incorpora el PNG por selección o arrastre, obtiene el ID del nombre incluso con sufijo de Chrome y mantiene la numeración interna automática. La bandeja permite buscar por ID SUNA.

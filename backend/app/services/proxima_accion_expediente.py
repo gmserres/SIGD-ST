@@ -47,6 +47,9 @@ class ProximaAccionExpedienteService:
     def listar(self) -> list[ProximaAccionExpedienteRead]:
         return [self._derivar(expediente) for expediente in self._expedientes.listar()]
 
+    def derivar(self, expediente: ExpedienteRead) -> ProximaAccionExpedienteRead:
+        return self._derivar(expediente)
+
     def _derivar(self, expediente: ExpedienteRead) -> ProximaAccionExpedienteRead:
         disposiciones = self._disposiciones.listar_por_expediente(expediente.id)
         if self._es_legacy(expediente, disposiciones):

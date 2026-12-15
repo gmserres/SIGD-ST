@@ -78,17 +78,30 @@ type Evidencia = {
 };
 
 export function DetalleDocumentoExpediente({ documento, expedienteId, revision, open, onCerrar, onArchivo,
-  control, bloqueos, responsableInvalidacion, disposicion, mensaje, tamanio, historico, contrato }: {
+  control, bloqueos, responsableInvalidacion, disposicion, mensaje, tamanio, historico, contrato, irAControlProveedor }: {
   documento: DocumentoDetalle; expedienteId: string; revision: number; open: boolean; onCerrar: () => void;
   onArchivo: (modo: Consulta) => void; control?: ReactNode; bloqueos: string[];
   responsableInvalidacion?: string | null; disposicion?: ReactNode; mensaje?: ReactNode; tamanio: string; historico: boolean;
   contrato?: { objeto: string; proveedor: string; cuit: string };
+  irAControlProveedor?: boolean;
 }) {
   const [tab, setTab] = useState<'general' | 'control' | 'evidencias'>('general');
   const [consulta, setConsulta] = useState<{ revision: number; datos?: Evidencia; error?: string }>();
   const esOP = documento.tipo === 'OP';
   const estado = estadoDocumento(documento);
   const invalida = estado === 'INVALIDADA';
+  useEffect(() => {
+    if (open && esOP && irAControlProveedor) setTab('control');
+  }, [open, esOP, irAControlProveedor]);
+  useEffect(() => {
+    if (!open || !irAControlProveedor || tab !== 'control') return;
+    const cuadro = requestAnimationFrame(() => {
+      const destino = document.getElementById(`control-proveedor-${documento.id}`);
+      destino?.focus({ preventScroll: true });
+      destino?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(cuadro);
+  }, [documento.id, open, irAControlProveedor, tab]);
   useEffect(() => {
     if (!esOP || !open || consulta?.revision === revision) return;
     let vigente = true;

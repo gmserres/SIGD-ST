@@ -10,6 +10,7 @@ from app.api.expedientes import router as expedientes_router
 from app.api.proveedores import router as proveedores_router
 from app.api.selecciones_proveedor import router as selecciones_proveedor_router
 from app.api.solicitudes import router as solicitudes_router
+from app.api.mesa_control import router as mesa_control_router
 from app.api.sistema import router as sistema_router
 from app.api.auth import router as auth_router
 from app.api.contrataciones import router as contrataciones_router
@@ -93,6 +94,7 @@ app.include_router(
     dependencies=proteccion,
 )
 app.include_router(solicitudes_router, prefix="/solicitudes", tags=["Solicitudes"], dependencies=proteccion)
+app.include_router(mesa_control_router, prefix="/mesa-control", tags=["Mesa de Control"], dependencies=proteccion)
 app.include_router(
     selecciones_proveedor_router,
     prefix="/expedientes",

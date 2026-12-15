@@ -249,7 +249,8 @@ export function ControlProveedorOPCard({
     : null;
 
   return (
-    <section className="control-proveedor-op-card">
+    <section className="control-proveedor-op-card" id={integradaEnOP ? `control-proveedor-${documentoOpId}` : undefined}
+      tabIndex={integradaEnOP ? -1 : undefined} aria-label={integradaEnOP ? 'Control administrativo del proveedor' : undefined}>
       <div className="control-proveedor-op-heading">
         <div>
           <span className="eyebrow">Proveedor de la OP</span>

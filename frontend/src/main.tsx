@@ -1,9 +1,9 @@
+import { MesaControl, type ReferenciaMesa } from './components/MesaControl';
 import { RespaldoSuna, useVistaPng } from './components/RespaldoSuna';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
-  Archive,
   ArrowLeft,
   Building2,
   Bus,
@@ -14,14 +14,11 @@ import {
   CircleX,
   ClipboardList,
   Download,
-  FileSignature,
   FileText,
   FolderOpen,
   History,
   Landmark,
   LayoutDashboard,
-  PenLine,
-  Search,
   Settings,
   TriangleAlert,
 } from 'lucide-react';
@@ -88,19 +85,6 @@ const fondosIntervinientesDisponibles = [
 
 type Pantalla = 'inicio' | 'nuevo' | 'expedientes' | 'detalle' | 'solicitudes' | 'administracion';
 type TabGestionSolicitud = 'tramitacion' | 'historial';
-
-type TrabajoMesa = {
-  clave: string;
-  tipo: 'Solicitud' | 'Expediente';
-  identificador: string;
-  establecimiento: string;
-  asunto: string;
-  estado: string;
-  accion: string;
-  prioridad?: string;
-  fecha: string;
-  abrir: () => void;
-};
 
 const filtrosRapidosSolicitudes = [
   { value: 'todos', label: 'Todos' },
@@ -550,6 +534,15 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const solicitudExpedientesActual = useRef(0);
   const [revisionDetalle, setRevisionDetalle] = useState(0);
   const [pantalla, setPantalla] = useState<Pantalla>('inicio');
+  const [retornoMesa, setRetornoMesa] = useState(false);
+  const navegacionMesa = useRef(0);
+  const posicionMesa = useRef<number | null>(null);
+  const restaurarPosicionMesa = useCallback(() => {
+    if (posicionMesa.current === null) return;
+    window.scrollTo(0, posicionMesa.current);
+    posicionMesa.current = null;
+  }, []);
+  const listasInicializadas = useRef(false);
   const guardiaBorrador = useRef<((continuar: () => void) => void) | null>(null);
   const registrarGuardiaBorrador = useCallback((guardia: typeof guardiaBorrador.current) => {
     guardiaBorrador.current = guardia;
@@ -580,6 +573,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [contratacionesDecision, setContratacionesDecision] = useState<ContratacionInput[]>([]);
   const [contratacionOPSeleccionada, setContratacionOPSeleccionada] = useState('');
   const [documentoDetalle, setDocumentoDetalle] = useState<string | null>(null);
+  const [documentoControlProveedor, setDocumentoControlProveedor] = useState<string | null>(null);
   const [documentosVisitados, setDocumentosVisitados] = useState<string[]>([]);
   const [incorporacion, setIncorporacion] = useState<'op' | 'documento' | null>(null);
   const inputArchivoOP = useRef<HTMLInputElement>(null);
@@ -650,8 +644,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
   const [decisiones, setDecisiones] = useState<DecisionAdministrativa[]>([]);
   const [decisionesMesa, setDecisionesMesa] = useState<DecisionAdministrativa[]>([]);
-  const [cargandoDecisionesMesa, setCargandoDecisionesMesa] = useState(false);
-  const [errorDecisionesMesa, setErrorDecisionesMesa] = useState('');
   const [cargandoDecisiones, setCargandoDecisiones] = useState(false);
   const [guardandoDecision, setGuardandoDecision] = useState(false);
   const [errorDecisiones, setErrorDecisiones] = useState('');
@@ -712,48 +704,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     const vigentes = contrataciones.filter((item) => item.estado === 'VIGENTE');
     setContratacionOPSeleccionada((actual) => seleccionarContratoOP(vigentes, actual));
   }, [contrataciones]);
-
-  const datosMesa = useMemo(() => {
-    const solicitudesConDecision = new Set(
-      decisionesMesa.map((decision) => decision.solicitud_intervencion_id),
-    );
-    const solicitudesPorDecidir = solicitudes.filter(
-      (solicitud) => !solicitudesConDecision.has(solicitud.id_solicitud),
-    );
-    const expedientesEnTramite = expedientes.filter(
-      (expediente) => expediente.estado !== 'ARCHIVADO',
-    );
-    const esperandoValidacion = expedientes.filter((expediente) => [
-      'COMPLETAR_VALIDACION',
-      'REVALIDAR_EXPEDIENTE',
-    ].includes(proximasAcciones[expediente.id]?.codigo));
-    const disposicionesPorEmitir = expedientes.filter(
-      (expediente) => proximasAcciones[expediente.id]?.codigo === 'PREPARAR_DISPOSICION',
-    );
-    const firmasPendientes = expedientes.filter((expediente) => [
-      'REGISTRAR_FORMALIZACION',
-      'REGISTRAR_FIRMA_LEGACY',
-    ].includes(proximasAcciones[expediente.id]?.codigo));
-    const archivosPendientes = expedientes.filter(
-      (expediente) => proximasAcciones[expediente.id]?.codigo === 'ARCHIVAR_EXPEDIENTE',
-    );
-
-    return {
-      solicitudesPorDecidir,
-      expedientesEnTramite,
-      esperandoValidacion,
-      disposicionesPorEmitir,
-      firmasPendientes,
-      archivosPendientes,
-    };
-  }, [solicitudes, expedientes, decisionesMesa, proximasAcciones]);
-
-  const solicitudesRecientesMesa = useMemo(
-    () => [...solicitudes]
-      .sort((a, b) => b.fecha_ingreso.localeCompare(a.fecha_ingreso))
-      .slice(0, 5),
-    [solicitudes],
-  );
 
   const opcionesEstablecimientoSolicitudes = useMemo(
     () =>
@@ -1168,14 +1118,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   }
 
   async function cargarDecisionesMesa() {
-    setCargandoDecisionesMesa(true);
-    setErrorDecisionesMesa('');
-
     try {
       const res = await fetch(`${API_URL}/decisiones`);
       if (!res.ok) {
         setDecisionesMesa([]);
-        setErrorDecisionesMesa('No fue posible recuperar las decisiones administrativas.');
         return;
       }
       const disponibles = await res.json();
@@ -1185,9 +1131,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       setDecisionesMesa(disponibles);
     } catch {
       setDecisionesMesa([]);
-      setErrorDecisionesMesa('No fue posible recuperar las decisiones administrativas.');
-    } finally {
-      setCargandoDecisionesMesa(false);
     }
   }
 
@@ -1274,12 +1217,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       cargarDecisiones(solicitud.id_solicitud),
       cargarTimelineSolicitud(solicitud.id_solicitud),
     ]);
-  }
-
-  async function abrirSolicitudDesdeBandeja(
-    solicitud: SolicitudIntervencion,
-  ) {
-    await seleccionarSolicitud(solicitud);
   }
 
   function volverASolicitudes() {
@@ -1622,21 +1559,65 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     }
   }
 
+  function volverAMesa() {
+    protegerNavegacion(() => {
+      expedienteDetalleActual.current = null;
+      solicitudDetalleActual.current++;
+      setRetornoMesa(false);
+      setMensaje('');
+      setPantalla('inicio');
+    });
+  }
+
+  function abrirDesdeMesa(referencia: ReferenciaMesa, historial = false) {
+    protegerNavegacion(() => { void recuperarDestinoMesa(referencia, historial); });
+  }
+
+  async function recuperarDestinoMesa(referencia: ReferenciaMesa, historial: boolean) {
+    const consulta = ++navegacionMesa.current;
+    const coleccion = referencia.tipo === 'solicitud' ? 'solicitudes' : 'expedientes';
+    setMensaje('');
+    try {
+      const res = await fetch(`${API_URL}/${coleccion}/${encodeURIComponent(referencia.id)}`);
+      if (!res.ok) throw new Error();
+      const registro = await res.json();
+      if (consulta !== navegacionMesa.current) return;
+      posicionMesa.current = window.scrollY;
+      setRetornoMesa(true);
+      if (referencia.tipo === 'solicitud') {
+        void seleccionarSolicitud(registro as SolicitudIntervencion);
+        if (historial) setTabGestionSolicitud('historial');
+        else desplazarABloque('solicitud-decision-administrativa');
+        return;
+      }
+      const accion = referencia.destino;
+      const tab = historial ? 'historial' : accion
+        ? destinoProximaAccion(accion.codigo, accion.documento_op_id, accion.circuito_legacy).tab : 'workflow';
+      await abrirExpedienteDetalle(registro as Expediente, tab);
+      if (expedienteDetalleActual.current !== referencia.id || !accion?.documento_op_id || historial) return;
+      if (tab === 'documentos') abrirDetalleDocumento(accion.documento_op_id, accion.codigo === 'CONTROLAR_PROVEEDOR');
+      if (tab === 'disposicion') abrirDetalleDisposicion(accion.documento_op_id);
+    } catch {
+      if (consulta === navegacionMesa.current) avisar('No se pudo abrir el trámite desde la Mesa de Control.', 'error');
+    }
+  }
+
   async function cargarDetalle(expediente: Expediente) {
     let carga: Promise<void> | undefined;
     protegerNavegacion(() => { carga = abrirExpedienteDetalle(expediente); });
     await carga;
   }
 
-  async function abrirExpedienteDetalle(expediente: Expediente) {
+  async function abrirExpedienteDetalle(expediente: Expediente, destino?: TabDetalle) {
     setErrorDescargaDisposicion('');
     expedienteDetalleActual.current = expediente.id;
     setPantalla('detalle');
-    setTabDetalle('workflow');
+    setTabDetalle(destino ?? 'workflow');
     setDetalleDisposicion(null);
     setOrigenRelacionado(null);
     setContratacionDetalle(null);
     setDocumentoDetalle(null);
+    setDocumentoControlProveedor(null);
     setDocumentosVisitados([]);
     setIncorporacion(null);
     setMostrarAnalisis(false);
@@ -2268,17 +2249,23 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   }
 
   useEffect(() => {
-    cargarExpedientes();
-    cargarSolicitudes();
-    cargarDecisionesMesa();
     cargarCatalogosIntervencion();
   }, []);
+
+  useEffect(() => {
+    navegacionMesa.current++;
+    if (pantalla === 'inicio' || listasInicializadas.current) return;
+    listasInicializadas.current = true;
+    void cargarExpedientes();
+    if (pantalla !== 'solicitudes') void cargarSolicitudes();
+    void cargarDecisionesMesa();
+  }, [pantalla]);
 
   useEffect(() => {
     return suscribirRefrescoPorMutacion({
       target: window,
       obtenerExpedienteSeleccionado: () => expedienteDetalleActual.current,
-      refrescarLista: cargarExpedientes,
+      refrescarLista: () => { if (listasInicializadas.current) void cargarExpedientes(); },
       refrescarDetalle: refrescarDetalleActual,
     });
   }, [seleccionado?.id]);
@@ -2545,12 +2532,13 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     });
   }
 
-  function abrirDetalleDocumento(id: string) {
+  function abrirDetalleDocumento(id: string, irAControlProveedor = false) {
     setMensaje('');
     setOrigenRelacionado(null);
     setDetalleDisposicion(null);
     setTabDetalle('documentos');
     setDocumentosVisitados((actuales) => recordarDocumentoVisitado(actuales, id));
+    setDocumentoControlProveedor(irAControlProveedor ? id : null);
     setDocumentoDetalle(id);
   }
 
@@ -2661,7 +2649,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     );
     if (tab === 'documentos' && proximaAccionSeleccionada.documento_op_id
         && documentos.some((doc) => doc.id === proximaAccionSeleccionada.documento_op_id)) {
-      abrirDetalleDocumento(proximaAccionSeleccionada.documento_op_id);
+      abrirDetalleDocumento(proximaAccionSeleccionada.documento_op_id, proximaAccionSeleccionada.codigo === 'CONTROLAR_PROVEEDOR');
     } else if (tab === 'disposicion' && (proximaAccionSeleccionada.documento_op_id || bloque === idDisposicionLegacy)) {
       abrirDetalleDisposicion(proximaAccionSeleccionada.documento_op_id || idDisposicionLegacy);
     } else {
@@ -2753,96 +2741,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     };
   })();
 
-  const mesaCargando = cargandoSolicitudes || cargandoExpedientes || cargandoDecisionesMesa;
-  const mesaConError = Boolean(errorCargaSolicitudes || errorExpedientes || errorDecisionesMesa);
-  const indicadoresMesa = [
-    {
-      clave: 'solicitudes',
-      etiqueta: 'Solicitudes por decidir',
-      valor: datosMesa.solicitudesPorDecidir.length,
-      icono: <ClipboardList aria-hidden="true" />,
-    },
-    {
-      clave: 'tramite',
-      etiqueta: 'Expedientes en trámite',
-      valor: datosMesa.expedientesEnTramite.length,
-      icono: <FolderOpen aria-hidden="true" />,
-    },
-    {
-      clave: 'validacion',
-      etiqueta: 'Esperando validación',
-      valor: datosMesa.esperandoValidacion.length,
-      icono: <CircleCheck aria-hidden="true" />,
-    },
-    {
-      clave: 'disposicion',
-      etiqueta: 'Disposiciones por emitir',
-      valor: datosMesa.disposicionesPorEmitir.length,
-      icono: <FileSignature aria-hidden="true" />,
-    },
-    {
-      clave: 'firma',
-      etiqueta: 'Firmas pendientes',
-      valor: datosMesa.firmasPendientes.length,
-      icono: <PenLine aria-hidden="true" />,
-    },
-    {
-      clave: 'archivo',
-      etiqueta: 'Archivos pendientes',
-      valor: datosMesa.archivosPendientes.length,
-      icono: <Archive aria-hidden="true" />,
-    },
-  ];
-  const prioridadOrden: Record<string, number> = {
-    ALTA: 0,
-    MEDIA: 1,
-    NORMAL: 2,
-    BAJA: 3,
-  };
-  const trabajoPendiente: TrabajoMesa[] = [
-    ...datosMesa.solicitudesPorDecidir.map((solicitud): TrabajoMesa => ({
-      clave: `solicitud-${solicitud.id_solicitud}`,
-      tipo: 'Solicitud',
-      identificador: solicitud.numero_solicitud || 'Sin número',
-      establecimiento: solicitud.establecimiento || 'No disponible',
-      asunto: solicitud.motivo || 'Sin motivo informado',
-      estado: 'Sin decisión registrada',
-      accion: 'Registrar decisión',
-      prioridad: solicitud.prioridad || undefined,
-      fecha: solicitud.fecha_ingreso,
-      abrir: () => abrirSolicitudDesdeBandeja(solicitud),
-    })),
-    ...datosMesa.expedientesEnTramite.map((expediente): TrabajoMesa => ({
-      clave: `expediente-${expediente.id}`,
-      tipo: 'Expediente',
-      identificador: expediente.numero_interno,
-      establecimiento: expediente.establecimiento || 'No disponible',
-      asunto: expediente.objeto || expediente.tipo_tramite,
-      estado: etiquetaEstado(expediente.estado),
-      accion: proximasAcciones[expediente.id]?.etiqueta || 'Consultar expediente',
-      fecha: expediente.creado,
-      abrir: () => cargarDetalle(expediente),
-    })),
-  ].sort((a, b) => {
-    const prioridadA = prioridadOrden[a.prioridad || ''] ?? 4;
-    const prioridadB = prioridadOrden[b.prioridad || ''] ?? 4;
-    if (prioridadA !== prioridadB) return prioridadA - prioridadB;
-    if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
-    return a.identificador.localeCompare(b.identificador);
-  });
-  const gruposTrabajoPendiente = [
-    {
-      clave: 'solicitudes',
-      titulo: 'Solicitudes',
-      items: trabajoPendiente.filter((trabajo) => trabajo.tipo === 'Solicitud'),
-    },
-    {
-      clave: 'expedientes',
-      titulo: 'Expedientes',
-      items: trabajoPendiente.filter((trabajo) => trabajo.tipo === 'Expediente'),
-    },
-  ].filter((grupo) => grupo.items.length > 0);
-
   const expedientesSolicitudSeleccionada = solicitudSeleccionada
     ? expedientes.filter(
       (expediente) => expediente.solicitud_intervencion_id
@@ -2912,9 +2810,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         </div>
 
         <nav className="sidebar-nav" aria-label="Navegación principal">
-          <button className={pantalla === 'inicio' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('inicio'))}><LayoutDashboard aria-hidden="true" />Mesa de Control</button>
-          <button className={pantalla === 'expedientes' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('expedientes'))}><FolderOpen aria-hidden="true" />Expedientes</button>
-          <button className={pantalla === 'solicitudes' ? 'active' : ''} onClick={() => protegerNavegacion(() => { void abrirSolicitudes(); })}><ClipboardList aria-hidden="true" />Solicitudes de Intervención</button>
+          <button className={pantalla === 'inicio' ? 'active' : ''} onClick={volverAMesa}><LayoutDashboard aria-hidden="true" />Mesa de Control</button>
+          <button className={pantalla === 'expedientes' ? 'active' : ''} onClick={() => protegerNavegacion(() => { setRetornoMesa(false); setPantalla('expedientes'); })}><FolderOpen aria-hidden="true" />Expedientes</button>
+          <button className={pantalla === 'solicitudes' ? 'active' : ''} onClick={() => protegerNavegacion(() => { setRetornoMesa(false); void abrirSolicitudes(); })}><ClipboardList aria-hidden="true" />Solicitudes de Intervención</button>
           <button><Landmark aria-hidden="true" />Fondo Compensador</button>
           <button><Building2 aria-hidden="true" />SAE</button>
           <button><Building2 aria-hidden="true" />Infraestructura</button>
@@ -2956,119 +2854,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
         {mensaje && <div className={`notice ${mensajeTipo}`}>{mensaje}</div>}
 
-        {pantalla === 'inicio' && (
-          <div className="control-desk">
-            {mesaCargando && <div className="notice info">Cargando trabajo operativo...</div>}
-            {!mesaCargando && mesaConError && (
-              <div className="notice error">No fue posible recuperar toda la información de la Mesa de Control.</div>
-            )}
+        <MesaControl visible={pantalla === 'inicio'} abrir={abrirDesdeMesa} etiquetaEstado={etiquetaEstado}
+          restaurarPosicion={restaurarPosicionMesa} />
 
-            <section className="control-indicators" aria-label="Indicadores operativos">
-              {indicadoresMesa.map((indicador) => (
-                <article className="control-indicator" key={indicador.clave}>
-                  <span className="control-indicator-icon">{indicador.icono}</span>
-                  <div>
-                    <strong>{mesaCargando ? 'Cargando' : mesaConError ? 'No disponible' : indicador.valor}</strong>
-                    <p>{indicador.etiqueta}</p>
-                  </div>
-                </article>
-              ))}
-            </section>
-
-            <section className="control-main-grid">
-              <div className="card control-work-card">
-                <div className="card-title">
-                  <div><span className="eyebrow">Operación diaria</span><h3>Trabajo pendiente</h3></div>
-                  {!mesaCargando && !mesaConError && <span className="badge blue">{trabajoPendiente.length} tareas</span>}
-                </div>
-                {mesaCargando ? (
-                  <p className="empty">Recuperando tareas pendientes...</p>
-                ) : mesaConError ? (
-                  <p className="empty">El trabajo pendiente no está disponible hasta completar la carga.</p>
-                ) : trabajoPendiente.length === 0 ? (
-                  <p className="empty">No existen actuaciones pendientes con los estados disponibles.</p>
-                ) : (
-                  <div className="control-work-groups">
-                    {gruposTrabajoPendiente.map((grupo) => (
-                      <section className="control-work-group" key={grupo.clave} aria-labelledby={`trabajo-${grupo.clave}`}>
-                        <div className="control-work-group-title">
-                          <h4 id={`trabajo-${grupo.clave}`}>{grupo.titulo}</h4>
-                          <span>{grupo.items.length}</span>
-                        </div>
-                        <div className="control-work-list">
-                          {grupo.items.map((trabajo) => (
-                            <article className="control-work-item" key={trabajo.clave}>
-                              <div className="control-work-kind">
-                                {trabajo.tipo === 'Solicitud' ? <ClipboardList aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
-                                <span>{trabajo.tipo}</span>
-                              </div>
-                              <div className="control-work-body">
-                                <strong>{trabajo.identificador}</strong>
-                                <p>{trabajo.establecimiento}</p>
-                                <small>{trabajo.asunto}</small>
-                              </div>
-                              <div className="control-work-status">
-                                <span>{trabajo.estado}</span>
-                                <strong>{trabajo.accion}</strong>
-                                {trabajo.prioridad && <small>Prioridad {trabajo.prioridad}</small>}
-                              </div>
-                              <button className="small-button" type="button" onClick={trabajo.abrir}>Abrir</button>
-                            </article>
-                          ))}
-                        </div>
-                      </section>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <aside className="card control-quick-access">
-                <span className="eyebrow">Navegación</span>
-                <h3>Accesos rápidos</h3>
-                <button type="button" onClick={abrirNuevaSolicitud}><ClipboardList aria-hidden="true" />Nueva Solicitud</button>
-                <button type="button" onClick={abrirSolicitudes}><Search aria-hidden="true" />Buscar Solicitud</button>
-                <button type="button" onClick={() => setPantalla('expedientes')}><Search aria-hidden="true" />Buscar Expediente</button>
-                <button type="button" onClick={() => setPantalla('administracion')}><Landmark aria-hidden="true" />Configuración UC</button>
-                <button type="button" onClick={() => setPantalla('administracion')}><Settings aria-hidden="true" />Administración</button>
-              </aside>
-            </section>
-
-            <section className="control-secondary-grid">
-              <div className="card control-recent-card">
-                <div className="card-title">
-                  <div><span className="eyebrow">Información disponible</span><h3>Solicitudes recientes</h3></div>
-                  <button className="link" type="button" onClick={abrirSolicitudes}>Ver Solicitudes</button>
-                </div>
-                {cargandoSolicitudes ? (
-                  <p className="empty">Cargando Solicitudes...</p>
-                ) : errorCargaSolicitudes ? (
-                  <p className="empty">Las Solicitudes recientes no están disponibles.</p>
-                ) : solicitudesRecientesMesa.length === 0 ? (
-                  <p className="empty">No existen Solicitudes registradas.</p>
-                ) : (
-                  <div className="control-recent-list">
-                    {solicitudesRecientesMesa.map((solicitud) => (
-                      <button type="button" key={solicitud.id_solicitud} onClick={() => abrirSolicitudDesdeBandeja(solicitud)}>
-                        <span><strong>{solicitud.numero_solicitud || 'Sin número'}</strong>{solicitud.establecimiento}</span>
-                        <time dateTime={solicitud.fecha_ingreso}>{formatearFechaArgentina(solicitud.fecha_ingreso)}</time>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <aside className="card control-system-status">
-                <span className="eyebrow">Contexto institucional</span>
-                <h3>Estado del sistema</h3>
-                <dl>
-                  <div><dt>Sistema</dt><dd>SIGD-ST</dd></div>
-                  <div><dt>Fondo activo</dt><dd>Fondo Compensador</dd></div>
-                  <div><dt>Versión</dt><dd>v1.0.0</dd></div>
-                </dl>
-              </aside>
-            </section>
-          </div>
-        )}
+        {retornoMesa && pantalla === 'detalle' && <Button className="mesa-retorno" onClick={volverAMesa}>
+          <ArrowLeft aria-hidden="true" /> Volver a Mesa de Control
+        </Button>}
 
         {pantalla === 'nuevo' && (
           <section className="card form-card">
@@ -3381,8 +3172,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             ) : (
               <div className="solicitud-case-page">
                 <div className="solicitud-case-topbar">
-                  <button className="secondary" type="button" onClick={volverASolicitudes}>
-                    <ArrowLeft aria-hidden="true" /> Volver a Solicitudes
+                  <button className="secondary" type="button" onClick={retornoMesa ? volverAMesa : volverASolicitudes}>
+                    <ArrowLeft aria-hidden="true" /> {retornoMesa ? 'Volver a Mesa de Control' : 'Volver a Solicitudes'}
                   </button>
                   <h3>Gestión de la Solicitud</h3>
                   <div className="topbar-actions">
@@ -3548,7 +3339,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 <section className="card solicitud-detail">
                   {tabGestionSolicitud === 'tramitacion' && (
                       <>
-                      <section className="subcard solicitud-analysis-block">
+                      <section id="solicitud-decision-administrativa" className="subcard solicitud-analysis-block">
                         <div className="card-title">
                           <div>
                             <span className="eyebrow">Tramitación</span>
@@ -4193,12 +3984,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         ? [`${textoValidacionAdministrativa[consultaValidacion]}. La emisión está bloqueada.`] : []),
                     ];
                     return <DetalleDocumentoExpediente key={doc.id} documento={doc} expedienteId={seleccionado.id} revision={revisionDetalle}
-                      open={open} tamanio={bytes(doc.tamano_bytes)} historico={expedienteTerminal}
+                      open={open} irAControlProveedor={documentoControlProveedor === doc.id && !circuitoLegacy && !invalida}
+                      tamanio={bytes(doc.tamano_bytes)} historico={expedienteTerminal}
                       contrato={contrato ? { objeto: contrato.objeto, proveedor: contrato.proveedor_razon_social, cuit: formatearCUIT(contrato.proveedor_cuit) } : undefined}
                       responsableInvalidacion={timeline.find((evento) => evento.tipo === 'OP_INVALIDADA' && evento.documento_op_id === doc.id)?.usuario || doc.invalidada_por}
                       onCerrar={() => {
                         if (volverAlDetalleDeOrigen()) return;
                         setDocumentoDetalle(null);
+                        setDocumentoControlProveedor(null);
                         if (volverAlHistorial()) return;
                         requestAnimationFrame(() => {
                           const retorno = document.getElementById(destinoDocumento(doc.id)) || document.getElementById('expediente-documentos');
