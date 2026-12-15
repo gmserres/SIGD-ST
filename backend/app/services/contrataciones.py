@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.infrastructure.database.persistence.acumulado_contractual import bruto_op_validas_contratacion
 from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS, ExpedienteTerminalError
 from app.domain.proveedor import normalizar_cuit
 from app.infrastructure.database.models.contratacion_model import (
@@ -38,12 +39,7 @@ class ContratacionesService:
     @staticmethod
     def _to_read(session: Session, model: ContratacionModel) -> ContratacionRead:
         proveedor = session.get(ProveedorModel, model.proveedor_id)
-        bruto = session.scalar(select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0)).where(
-            DocumentoModel.contratacion_id == model.id,
-            DocumentoModel.tipo == "OP",
-            DocumentoModel.estado_op == "VIGENTE",
-            DocumentoModel.numero_op.is_not(None),
-        )) or Decimal("0")
+        bruto = session.scalar(bruto_op_validas_contratacion(model.id))
         bruto = Decimal(bruto)
         formalizado = session.scalar(
             select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0))
@@ -279,10 +275,7 @@ class ContratacionesService:
             if model is None:
                 raise KeyError(contratacion_id)
             self._validar_abierto(expediente)
-            acumulado = session.scalar(select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0)).where(
-                DocumentoModel.contratacion_id == model.id, DocumentoModel.tipo == "OP",
-                DocumentoModel.estado_op == "VIGENTE", DocumentoModel.numero_op.is_not(None),
-            )) or Decimal("0")
+            acumulado = session.scalar(bruto_op_validas_contratacion(model.id))
             if data.importe_nuevo < Decimal(acumulado):
                 raise ContratacionConflictoError("El nuevo importe no puede ser menor al bruto acumulado de OP válidas.")
             anterior = model.importe_vigente
@@ -410,11 +403,7 @@ class ContratacionesService:
                 DocumentoModel.numero_op == numero, DocumentoModel.secuencia != secuencia,
             ).limit(1)) is not None:
                 raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
-            acumulado = session.scalar(select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0)).where(
-                DocumentoModel.contratacion_id == contratacion.id,
-                DocumentoModel.tipo == "OP", DocumentoModel.estado_op == "VIGENTE",
-                DocumentoModel.numero_op.is_not(None),
-            )) or Decimal("0")
+            acumulado = session.scalar(bruto_op_validas_contratacion(contratacion.id)) or Decimal("0")
             if Decimal(acumulado) + bruto > contratacion.importe_vigente:
                 raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
             documento.contratacion_id = contratacion.id
@@ -508,11 +497,7 @@ class ContratacionesService:
                 ).limit(1))
                 if duplicada is not None:
                     raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
-            acumulado_otras = session.scalar(select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0)).where(
-                DocumentoModel.contratacion_id == contratacion.id,
-                DocumentoModel.tipo == "OP", DocumentoModel.estado_op == "VIGENTE",
-                DocumentoModel.numero_op.is_not(None), DocumentoModel.secuencia != secuencia,
-            )) or Decimal("0")
+            acumulado_otras = session.scalar(bruto_op_validas_contratacion(contratacion.id).where(DocumentoModel.secuencia != secuencia)) or Decimal("0")
             if not identificacion_pendiente and Decimal(acumulado_otras) + bruto > contratacion.importe_vigente:
                 raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
             documento.cuit_op = cuit
@@ -638,11 +623,7 @@ class ContratacionesService:
                     raise ContratacionConflictoError("La contratación asociada no está vigente.")
                 if normalizar_cuit(documento.cuit_op) != normalizar_cuit(contratacion.proveedor_cuit):
                     raise ContratacionConflictoError("El CUIT de la OP no coincide con el proveedor contratado.")
-                acumulado = session.scalar(select(func.coalesce(func.sum(DocumentoModel.importe_bruto_op), 0)).where(
-                    DocumentoModel.contratacion_id == contratacion.id,
-                    DocumentoModel.tipo == "OP", DocumentoModel.estado_op == "VIGENTE",
-                    DocumentoModel.numero_op.is_not(None), DocumentoModel.secuencia != secuencia,
-                )) or Decimal("0")
+                acumulado = session.scalar(bruto_op_validas_contratacion(contratacion.id).where(DocumentoModel.secuencia != secuencia)) or Decimal("0")
                 if Decimal(acumulado) + documento.importe_bruto_op > contratacion.importe_vigente:
                     raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
             elif session.scalar(select(ContratacionModel.id).where(

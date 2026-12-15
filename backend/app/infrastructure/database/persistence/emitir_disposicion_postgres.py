@@ -31,10 +31,12 @@ from app.infrastructure.database.persistence.disposicion_conflicts import (
     traducir_integrity_error_disposicion,
     verificar_disposicion_duplicada,
 )
+from app.infrastructure.database.persistence.acumulado_contractual import bruto_op_validas_contratacion
 from app.repositories.emitir_disposicion_persistence import (
     ContextoEmisionObsoletoError,
     EstadoExpedienteIncompatibleError,
     ExpedienteNoEncontradoAlEmitirError,
+    ExcesoContractualAlEmitirError,
 )
 
 
@@ -49,6 +51,7 @@ class PostgresEmitirDisposicionPersistence:
         *,
         version_borrador: int | None = None,
         verificar_origen: Callable[[], object] | None = None,
+        preparar_documento: Callable[[Disposicion], Disposicion] | None = None,
     ) -> Disposicion:
         with self._session_factory() as session:
             try:
@@ -63,8 +66,13 @@ class PostgresEmitirDisposicionPersistence:
                     raise EstadoExpedienteIncompatibleError(
                         expediente_id, expediente.estado
                     )
+                # Las altas, asociaciones y modificaciones económicas toman primero el mismo bloqueo.
+                if expediente.tipo_tramite == "FONDO_COMPENSADOR":
+                    self._verificar_saldos_contractuales(session, expediente_id)
                 if disposicion.documento_op_id is None:
                     verificar_disposicion_duplicada(session, disposicion)
+                    if preparar_documento is not None:
+                        disposicion = preparar_documento(disposicion)
                     session.add(a_modelo(disposicion))
                     expediente.estado = EstadoExpediente.DISPOSICION_EMITIDA.value
                     session.flush()
@@ -221,6 +229,8 @@ class PostgresEmitirDisposicionPersistence:
                     borrador.version += 1
                     borrador.actualizado = datetime.now(timezone.utc)
                     borrador.actualizado_por = actor_id
+                if preparar_documento is not None:
+                    disposicion = preparar_documento(disposicion)
                 modelo = a_modelo(disposicion)
                 session.add(modelo)
                 session.flush()
@@ -238,3 +248,21 @@ class PostgresEmitirDisposicionPersistence:
             except Exception:
                 session.rollback()
                 raise
+
+    @staticmethod
+    def _verificar_saldos_contractuales(session: Session, expediente_id: str) -> None:
+        acumulado = bruto_op_validas_contratacion(ContratacionModel.id).scalar_subquery()
+        contratos = session.execute(
+            select(ContratacionModel, acumulado.label("acumulado"))
+            .where(
+                ContratacionModel.expediente_id == expediente_id,
+                ContratacionModel.estado == "VIGENTE",
+            )
+            .order_by(ContratacionModel.id)
+            .with_for_update(of=ContratacionModel)
+        )
+        for contrato, total in contratos:
+            if total > contrato.importe_vigente:
+                raise ExcesoContractualAlEmitirError(
+                    contrato.id, contrato.objeto, contrato.importe_vigente, total,
+                )

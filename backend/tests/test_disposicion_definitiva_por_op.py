@@ -53,7 +53,8 @@ class FakePersistence:
         self.guardadas: list[Disposicion] = []
         self.error: Exception | None = None
 
-    def emitir(self, disposicion, expediente_id):
+    def emitir(self, disposicion, expediente_id, *, preparar_documento):
+        disposicion = preparar_documento(disposicion)
         if self.error is not None:
             raise self.error
         self.guardadas.append(disposicion)

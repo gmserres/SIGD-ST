@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## FC03-FIX-01 — Integridad económica en la emisión
+
+- La transacción de emisión comprueba el acumulado bruto de OP válidas de cada contratación vigente. Un exceso bloquea la emisión e identifica la contratación, el importe vigente, el acumulado y la diferencia. Se admiten pagos parciales y saldos cero.
+- La generación del Word se difiere hasta superar el control económico bajo el bloqueo del expediente. [Registro de verificación](docs/FC03_FIX_01_VALIDACION.md)
+
 ## SI-01-C — Integración documental de solicitudes SUNA
 
 - El formulario de Solicitudes de Intervención incorpora el PNG por selección o arrastre, obtiene el ID del nombre incluso con sufijo de Chrome y mantiene la numeración interna automática. La bandeja permite buscar por ID SUNA.

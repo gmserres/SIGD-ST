@@ -140,6 +140,8 @@ defectos de la versión demostrable.
 
 E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B se validó el 09/12/2026, incluida la integridad del Word descargado después del archivo. E4-C queda pendiente. Véase la [evidencia de E4-B](CONSOLIDACION_INTERMEDIA_FC03.md#e4-b--generación-emisión-descarga-e-integridad-documental).
 
+FC03-FIX-01 comprueba el saldo contractual dentro de la transacción de emisión. Bloquea el exceso por contratación antes de generar el Word y permite los pagos parciales dentro del importe vigente. [Registro de verificación](FC03_FIX_01_VALIDACION.md)
+
 1. **E5 — Persistencia durable de borradores de disposiciones FC.** Desarrollo y validación funcional completos. La consolidación se registra en el commit de cierre de E5. E5-A incorporó persistencia por OP en PostgreSQL con la migración `20261209_0027`. E5-B integró el editor y el control de concurrencia. E5-C se aprobó el 09/12/2026 e incluyó un reinicio real del backend. E5-D reúne la evidencia y corrige el aviso transitorio de formalización. Véase la [consolidación E5](CONSOLIDACION_INTERMEDIA_FC03.md#e5--persistencia-durable-de-borradores-de-disposiciones-fc).
 2. **SI-01 — Incorporación de solicitudes SUNA.** Cerrada con la aprobación funcional y visual de SI-01-C del 15/12/2026. Véase el [registro de validación](SI_01_C_VALIDACION.md).
 3. **MC-01 — Mesa de Control general operativa básica.** Pendiente de inicio. Abarca el seguimiento de solicitudes, expedientes, actuaciones pendientes y próximas acciones.

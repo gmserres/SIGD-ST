@@ -34,7 +34,8 @@ class FakeEmitirDisposicionPersistence:
         self.disposiciones = []
         self.error = None
 
-    def emitir(self, disposicion, expediente_id):
+    def emitir(self, disposicion, expediente_id, *, preparar_documento):
+        disposicion = preparar_documento(disposicion)
         if self.error is not None:
             raise self.error
         self.disposiciones.append(disposicion)

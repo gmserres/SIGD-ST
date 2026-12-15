@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -159,27 +159,32 @@ class EmisionDisposicionService:
                 )
 
         id_disposicion = str(uuid4())
-        try:
-            word = self._docx.generar_docx_definitivo(
-                expediente_id, documento_op_id, id_disposicion, numero, borrador,
-                importe_bruto=analisis.importe_bruto,
-            )
-        except ComprobantesWordInconsistentesError as exc:
-            raise EmisionDisposicionError(str(exc)) from exc
-        except OSError as exc:
-            raise EmisionDisposicionError(
-                "No se pudo guardar el documento Word. Reintentá antes de emitir."
-            ) from exc
-        ruta_generada = word.ruta.resolve()
-        try:
-            ruta_docx = ruta_generada.relative_to(
-                STORAGE_DIR.resolve()
-            ).as_posix()
-        except ValueError as exc:
-            _eliminar_docx_generado(ruta_generada)
-            raise EmisionDisposicionError(
-                "El DOCX fue generado fuera del almacenamiento permitido."
-            ) from exc
+        ruta_generada: Path | None = None
+
+        def preparar_documento(acto: Disposicion) -> Disposicion:
+            nonlocal ruta_generada
+            try:
+                word = self._docx.generar_docx_definitivo(
+                    expediente_id, documento_op_id, id_disposicion, numero, borrador,
+                    importe_bruto=analisis.importe_bruto,
+                )
+            except ComprobantesWordInconsistentesError as exc:
+                raise EmisionDisposicionError(str(exc)) from exc
+            except OSError as exc:
+                raise EmisionDisposicionError(
+                    "No se pudo guardar el documento Word. Reintentá antes de emitir."
+                ) from exc
+            ruta_generada = word.ruta.resolve()
+            try:
+                ruta_docx = ruta_generada.relative_to(
+                    STORAGE_DIR.resolve()
+                ).as_posix()
+            except ValueError as exc:
+                raise EmisionDisposicionError(
+                    "El DOCX fue generado fuera del almacenamiento permitido."
+                ) from exc
+
+            return replace(acto, texto_emitido=word.texto, ruta_docx=ruta_docx)
 
         expediente = contexto.expediente
         disposicion = Disposicion(
@@ -207,8 +212,8 @@ class EmisionDisposicionService:
             cantidad_uc=Decimal(str(analisis.cantidad_uc)),
             procedimiento_contratacion=analisis.procedimiento,
             norma_uc=analisis.norma_uc,
-            texto_emitido=word.texto,
-            ruta_docx=ruta_docx,
+            texto_emitido=borrador.dispone or expediente.objeto,
+            ruta_docx=f"{id_disposicion}.docx",
             documento_op_id=documento_op_id,
             control_proveedor_op_id=habilitacion.control_proveedor_op_id,
             seleccion_proveedor_id=habilitacion.seleccion_proveedor_id,
@@ -228,9 +233,12 @@ class EmisionDisposicionService:
                     "version_borrador": version_persistida,
                     "verificar_origen": lambda: self._borradores.obtener_exportable(expediente_id, documento_op_id),
                 }
-            guardada = self._persistence.emitir(disposicion, expediente_id, **opciones)
+            guardada = self._persistence.emitir(
+                disposicion, expediente_id, preparar_documento=preparar_documento, **opciones,
+            )
         except Exception:
-            _eliminar_docx_generado(ruta_generada)
+            if ruta_generada is not None:
+                _eliminar_docx_generado(ruta_generada)
             raise
         return DisposicionEmitidaRead(**asdict(guardada))
 

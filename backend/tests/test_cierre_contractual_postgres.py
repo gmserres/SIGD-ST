@@ -1,3 +1,4 @@
+from app.infrastructure.database.persistence.emitir_disposicion_postgres import PostgresEmitirDisposicionPersistence
 """HTTP regressions for contractual closure on the isolated PostgreSQL test DB."""
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -61,7 +62,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261209_0027"
+            ).scalar_one() == "20261215_0028"
 
     @classmethod
     def tearDownClass(cls):
@@ -322,26 +323,128 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             "BORRADOR_DISPOSICION_REGENERADO",
         ])
 
-    def test_emision_bloquea_version_y_revierte_estado_con_el_acto(self):
+    def test_emision_rechaza_saldo_negativo_sin_cambios_ni_word(self):
+        from unittest.mock import Mock
+        from app.repositories.emitir_disposicion_persistence import ExcesoContractualAlEmitirError
+
+        acto, repo, documento = self._preparar_emision(105)
+        historial = text("select count(*) from historial_expedientes where expediente_id=:id")
+        antes = self.connection.execute(historial, {"id": self.expediente}).scalar_one()
+        generar_word = Mock()
+        emision = PostgresEmitirDisposicionPersistence(self.factory)
+        with self.assertRaises(ExcesoContractualAlEmitirError) as rechazo:
+            emision.emitir(acto, self.expediente, version_borrador=1, preparar_documento=generar_word)
+        self.assertEqual(rechazo.exception.exceso, 5)
+        self.assertEqual(rechazo.exception.acumulado, 105)
+        self.assertEqual(rechazo.exception.contratado, 100)
+        generar_word.assert_not_called()
+        self.assertEqual(repo.obtener(self.expediente, documento).version, 1)
+        self.assertEqual(repo.obtener(self.expediente, documento).estado, "BORRADOR_PLANTILLA")
+        self.assertEqual(self.connection.execute(historial, {"id": self.expediente}).scalar_one(), antes)
+        self.assertEqual(self.connection.execute(text(
+            "select count(*) from disposiciones where expediente_id=:id"
+        ), {"id": self.expediente}).scalar_one(), 0)
+
+    def _incorporar_op_sintetica(self, contrato, monto, estado):
+        self.connection.execute(text("""
+            insert into documentos (expediente_id,tipo,nombre_archivo,ruta,fecha_carga,
+                                    estado_op,contratacion_id,importe_bruto_op,cuit_op,numero_op)
+            values (:id,'OP','OP sintética','ficticio/op-extra.pdf',:fecha,
+                    :estado,:contrato,:monto,:cuit,:numero)
+        """), {"id": self.expediente, "fecha": self.ahora, "contrato": contrato,
+               "monto": monto, "estado": estado, "cuit": self.cuit, "numero": f"EXTRA-{self.token}"})
+
+    def test_emision_admite_pago_parcial_y_excluye_op_invalidada(self):
+        acto, _, _ = self._preparar_emision(40)
+        self._incorporar_op_sintetica(self.contrataciones[0], 90, "INVALIDADA")
+        guardada = PostgresEmitirDisposicionPersistence(self.factory).emitir(
+            acto, self.expediente, version_borrador=1,
+        )
+        self.assertEqual(guardada.importe, 40)
+
+    def test_emision_no_compensa_exceso_entre_contrataciones(self):
+        from app.repositories.emitir_disposicion_persistence import ExcesoContractualAlEmitirError
+
+        acto, _, _ = self._preparar_emision(40, (100, 100))
+        self._incorporar_op_sintetica(self.contrataciones[1], 105, "VIGENTE")
+        with self.assertRaises(ExcesoContractualAlEmitirError) as rechazo:
+            PostgresEmitirDisposicionPersistence(self.factory).emitir(
+                acto, self.expediente, version_borrador=1,
+            )
+        self.assertEqual(rechazo.exception.contratacion_id, self.contrataciones[1])
+
+    def test_emision_espera_modificacion_contractual_concurrente(self):
+        from queue import Queue
+        from time import monotonic, sleep
+        from app.schemas.contratacion import ModificacionContractualCreate
+        from app.services.contrataciones import ContratacionesService
+
+        acto, _, _ = self._preparar_emision(40, guardar_borrador=False)
+        self.transaction.commit()
+        self.transaction = self.connection.begin()
+        pids = Queue()
+
+        def emitir():
+            with self.engine.connect() as otra, otra.begin() as transaccion:
+                pids.put(otra.exec_driver_sql("select pg_backend_pid()").scalar_one())
+                fabrica = sessionmaker(bind=otra, join_transaction_mode="create_savepoint")
+                resultado = PostgresEmitirDisposicionPersistence(fabrica).emitir(acto, self.expediente)
+                transaccion.rollback()
+                return resultado
+
+        try:
+            actor = app.dependency_overrides[usuario_actual]()
+            ContratacionesService(self.factory).modificar(
+                self.contrataciones[0], ModificacionContractualCreate(importe_nuevo=60, motivo="Prueba"),
+                actor,
+            )
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                futuro = pool.submit(emitir)
+                try:
+                    pid = pids.get(timeout=5)
+                    limite = monotonic() + 5
+                    bloqueada = False
+                    while monotonic() < limite and not futuro.done():
+                        bloqueada = self.connection.execute(
+                            text("select pg_backend_pid() = any(pg_blocking_pids(:pid))"), {"pid": pid},
+                        ).scalar_one()
+                        if bloqueada:
+                            break
+                        sleep(0.02)
+                    self.assertTrue(bloqueada, "La emisión debe esperar el bloqueo económico del expediente.")
+                finally:
+                    self.transaction.rollback()
+                self.assertEqual(futuro.result(timeout=5).importe, 40)
+        finally:
+            if self.transaction.is_active:
+                self.transaction.rollback()
+            with self.connection.begin():
+                for tabla in ("controles_proveedor_op", "documentos", "contrataciones"):
+                    self.connection.execute(text(f"delete from {tabla} where expediente_id=:id"), {"id": self.expediente})
+                self.connection.execute(text("delete from expedientes where id=:id"), {"id": self.expediente})
+                self.connection.execute(text("delete from configuraciones_uc where id_configuracion=:id"), {"id": self.configuracion})
+                self.connection.execute(text("delete from proveedores where id_proveedor=:id"), {"id": self.proveedor})
+                self.connection.execute(text("delete from usuarios where id=:id"), {"id": self.usuario})
+            self.transaction = self.connection.begin()
+
+    def _preparar_emision(self, importe=100, contratos=(100,), *, guardar_borrador=True):
         from decimal import Decimal
         from app.core.actor_context import iniciar_contexto_actor, finalizar_contexto_actor
         from app.domain.disposicion import Disposicion
-        from app.infrastructure.database.persistence.emitir_disposicion_postgres import PostgresEmitirDisposicionPersistence
         from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
-        from app.repositories.emitir_disposicion_persistence import ContextoEmisionObsoletoError
         from app.schemas.disposicion import DisposicionRead
 
-        self.crear_caso([100], [])
+        self.crear_caso(contratos, [])
         contrato = self.contrataciones[0]
         numero_op = f"E5-{self.token[:10]}"
         secuencia = self.connection.execute(text("""
             insert into documentos (expediente_id,tipo,nombre_archivo,ruta,fecha_carga,
                                     estado_op,contratacion_id,importe_bruto_op,cuit_op,numero_op)
             values (:id,'OP','OP ficticia E5.pdf','ficticio/op-e5.pdf',:fecha,
-                    'VIGENTE',:contrato,100,:cuit,:numero)
+                    'VIGENTE',:contrato,:importe,:cuit,:numero)
             returning secuencia
         """), {"id": self.expediente, "fecha": self.ahora, "contrato": contrato,
-               "cuit": self.cuit, "numero": numero_op}).scalar_one()
+               "cuit": self.cuit, "numero": numero_op, "importe": importe}).scalar_one()
         control = str(uuid4())
         self.connection.execute(text("""
             insert into controles_proveedor_op
@@ -363,19 +466,26 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
         self.addCleanup(finalizar_contexto_actor, token)
         establecer_actor(SimpleNamespace(id=self.usuario, nombre="Secretaría de prueba E5"))
         repo = PostgresBorradorDisposicionRepository(self.factory)
-        repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
+        if guardar_borrador:
+            repo.guardar(borrador, version=None, accion="BORRADOR_DISPOSICION_GENERADO")
         acto = Disposicion(
             id_disposicion=str(uuid4()), expediente_id=self.expediente,
             configuracion_uc_id=self.configuracion, numero_disposicion=f"E5/{self.token[:10]}",
             fecha_emision=self.ahora, fondo_interviniente="FONDO_COMPENSADOR",
             numero_op=numero_op, numero_liquidacion=None, proveedor="Proveedor ficticio",
-            cuit=self.cuit, importe=Decimal(100), objeto="Objeto", establecimiento="EP",
+            cuit=self.cuit, importe=Decimal(importe), objeto="Objeto", establecimiento="EP",
             valor_uc_aplicado=Decimal(1), cantidad_uc=Decimal(100),
             procedimiento_contratacion="Factura conformada", norma_uc="Norma ficticia",
             texto_emitido="Texto confirmado", ruta_docx="exports/prueba-e5.docx",
             documento_op_id=documento, control_proveedor_op_id=control, contratacion_id=contrato,
             proveedor_definitivo_id=self.proveedor, proveedor_definitivo_cuit=self.cuit,
         )
+        return acto, repo, documento
+
+    def test_emision_bloquea_version_y_revierte_estado_con_el_acto(self):
+        from app.repositories.emitir_disposicion_persistence import ContextoEmisionObsoletoError
+
+        acto, repo, documento = self._preparar_emision()
         emision = PostgresEmitirDisposicionPersistence(self.factory)
         with self.assertRaises(ContextoEmisionObsoletoError):
             emision.emitir(acto, self.expediente, version_borrador=2)
