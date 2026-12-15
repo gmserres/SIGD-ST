@@ -1,3 +1,5 @@
+from threading import Lock
+
 from app.domain.solicitud_intervencion import (
     NumeroSolicitudDuplicadoError,
     SolicitudIntervencion,
@@ -8,7 +10,28 @@ class InMemorySolicitudIntervencionRepository:
     def __init__(self) -> None:
         self._solicitudes: dict[str, SolicitudIntervencion] = {}
 
-    def guardar(self, solicitud: SolicitudIntervencion) -> None:
+        self._respaldos: dict[str, tuple[str, bytes]] = {}
+        self._lock = Lock()
+
+    def obtener_respaldo(self, solicitud_id: str) -> tuple[str, bytes] | None:
+        return self._respaldos.get(solicitud_id)
+
+    def guardar(self, solicitud: SolicitudIntervencion, *, png: bytes | None = None) -> None:
+        with self._lock:
+            self._guardar(solicitud)
+            if png is not None and solicitud.respaldo_nombre:
+                self._respaldos[solicitud.id_solicitud] = (solicitud.respaldo_nombre, png)
+
+    def _guardar(self, solicitud: SolicitudIntervencion) -> None:
+        actual = self._solicitudes.get(solicitud.id_solicitud)
+        if actual and actual.respaldo_nombre and (
+            actual.id_suna != solicitud.id_suna or actual.procedencia != solicitud.procedencia
+        ):
+            raise ValueError("La procedencia y el ID de una captura SUNA son inmutables.")
+        if solicitud.procedencia.strip().upper() == "SUNA" and solicitud.id_suna:
+            for otra in self.listar(id_suna=solicitud.id_suna.strip(), procedencia="SUNA"):
+                if otra.id_solicitud != solicitud.id_solicitud:
+                    raise NumeroSolicitudDuplicadoError("Ya existe una solicitud con ese ID SUNA.")
         existente = self.obtener_por_numero(solicitud.numero_solicitud)
         if (
             existente is not None
@@ -58,11 +81,11 @@ class InMemorySolicitudIntervencionRepository:
             )
             and (
                 id_suna is None
-                or solicitud.id_suna == id_suna
+                or (solicitud.id_suna or "").strip() == id_suna
             )
             and (
                 procedencia is None
-                or solicitud.procedencia.casefold()
+                or solicitud.procedencia.strip().casefold()
                 == procedencia.casefold()
             )
             and (

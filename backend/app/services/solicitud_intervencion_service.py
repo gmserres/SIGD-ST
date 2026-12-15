@@ -22,6 +22,7 @@ class SolicitudIntervencionService:
     def crear(
         self,
         data: SolicitudIntervencionCreate,
+        *, respaldo: tuple[str, bytes] | None = None, usuario: str | None = None,
     ) -> SolicitudIntervencionRead:
         solicitud_existente = self._repository.obtener_por_numero(
             data.numero_solicitud
@@ -43,9 +44,17 @@ class SolicitudIntervencionService:
             motivo=data.motivo,
             prioridad=data.prioridad,
             estado="REGISTRADA",
+            respaldo_nombre=respaldo[0] if respaldo else None,
+            usuario_ingreso=usuario,
         )
-        self._repository.guardar(solicitud)
+        if respaldo:
+            self._repository.guardar(solicitud, png=respaldo[1])
+        else:
+            self._repository.guardar(solicitud)
         return SolicitudIntervencionRead(**asdict(solicitud))
+
+    def obtener_respaldo(self, solicitud_id: str) -> tuple[str, bytes] | None:
+        return self._repository.obtener_respaldo(solicitud_id)
 
     def obtener_por_id(
         self,
@@ -66,6 +75,11 @@ class SolicitudIntervencionService:
         )
         if solicitud_existente is None:
             raise KeyError(solicitud_id)
+        if data.procedencia.strip().upper() == "SUNA" and (
+            solicitud_existente.procedencia.strip().upper() != "SUNA"
+            or data.id_suna != solicitud_existente.id_suna
+        ):
+            raise ValueError("El ID SUNA se establece al registrar el PNG original.")
 
         solicitud_con_mismo_numero = (
             self._repository.obtener_por_numero(data.numero_solicitud)
@@ -89,6 +103,8 @@ class SolicitudIntervencionService:
             motivo=data.motivo,
             prioridad=data.prioridad,
             estado=solicitud_existente.estado,
+            respaldo_nombre=solicitud_existente.respaldo_nombre,
+            usuario_ingreso=solicitud_existente.usuario_ingreso,
         )
         self._repository.guardar(solicitud_actualizada)
         return SolicitudIntervencionRead(

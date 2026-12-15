@@ -20,3 +20,5 @@ class SolicitudIntervencion:
     # Los valores del ciclo de vida permanecen pendientes de definición funcional
     # y no deben asumirse durante la implementación.
     estado: str
+    respaldo_nombre: str | None = None
+    usuario_ingreso: str | None = None

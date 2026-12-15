@@ -1,8 +1,8 @@
 from datetime import date
 
-from sqlalchemy import Date, String, Text, UniqueConstraint
+from sqlalchemy import Date, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.infrastructure.database.base import Base
 
@@ -15,6 +15,20 @@ class SolicitudIntervencionModel(Base):
             name="uq_solicitudes_intervencion_numero_solicitud",
         ),
     )
+
+    __table_args__ += (
+        Index(
+            "uq_solicitud_id_suna",
+            text("trim(id_suna)"),
+            unique=True,
+            postgresql_where=text("upper(trim(procedencia)) = 'SUNA'"),
+            sqlite_where=text("upper(trim(procedencia)) = 'SUNA'"),
+        ),
+    )
+
+    respaldo_png: Mapped[bytes | None] = deferred(mapped_column(LargeBinary))
+    respaldo_nombre: Mapped[str | None] = mapped_column(String(64))
+    usuario_ingreso: Mapped[str | None] = mapped_column(String())
 
     id_solicitud: Mapped[str] = mapped_column(
         UUID(as_uuid=False),

@@ -35,6 +35,8 @@ def a_dominio(
         motivo=modelo.motivo,
         prioridad=modelo.prioridad,
         estado=modelo.estado,
+        respaldo_nombre=modelo.respaldo_nombre,
+        usuario_ingreso=modelo.usuario_ingreso,
     )
 
 

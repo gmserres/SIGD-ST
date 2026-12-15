@@ -141,8 +141,8 @@ defectos de la versión demostrable.
 E4-A está aprobada funcional y visualmente para Fondo Compensador. E4-B se validó el 09/12/2026, incluida la integridad del Word descargado después del archivo. E4-C queda pendiente. Véase la [evidencia de E4-B](CONSOLIDACION_INTERMEDIA_FC03.md#e4-b--generación-emisión-descarga-e-integridad-documental).
 
 1. **E5 — Persistencia durable de borradores de disposiciones FC.** Desarrollo y validación funcional completos. La consolidación se registra en el commit de cierre de E5. E5-A incorporó persistencia por OP en PostgreSQL con la migración `20261209_0027`. E5-B integró el editor y el control de concurrencia. E5-C se aprobó el 09/12/2026 e incluyó un reinicio real del backend. E5-D reúne la evidencia y corrige el aviso transitorio de formalización. Véase la [consolidación E5](CONSOLIDACION_INTERMEDIA_FC03.md#e5--persistencia-durable-de-borradores-de-disposiciones-fc).
-2. **SI-01 — Incorporación de solicitudes SUNA.** Incluye extracción de datos, preservación documental, revisión humana, control de duplicados y vinculación con expedientes.
-3. **MC-01 — Mesa de Control general operativa básica.** Seguimiento de solicitudes, expedientes, actuaciones pendientes y próximas acciones.
+2. **SI-01 — Incorporación de solicitudes SUNA.** Cerrada con la aprobación funcional y visual de SI-01-C del 15/12/2026. Véase el [registro de validación](SI_01_C_VALIDACION.md).
+3. **MC-01 — Mesa de Control general operativa básica.** Pendiente de inicio. Abarca el seguimiento de solicitudes, expedientes, actuaciones pendientes y próximas acciones.
 4. **IMP-01 — Preparación para la implementación institucional.** Configuración, usuarios, permisos, seguridad, respaldos y migración.
 5. **IMP-02 — Prueba piloto institucional.** Prueba con actuaciones reales bajo el régimen normativo aplicable.
 6. **IMP-03 — Implementación institucional de Fondo Compensador.**
@@ -163,10 +163,10 @@ Registrar como mejora pendiente los mensajes de error de conexión en castellano
 
 ### Alcance de SI-01
 
-- Extraer los datos disponibles en SUNA e identificar el registro de origen mediante el ID SUNA obtenido desde la URL.
-- Capturar la documentación completa en PDF. Calcular y conservar su SHA-256 para verificar la integridad del archivo, detectar duplicados y conservar versiones cuando cambie la documentación de un mismo origen.
-- Vincular automáticamente la documentación importada al expediente correspondiente y mantener la relación con el ID SUNA y sus versiones.
-- Evaluar una extensión de Chrome como alternativa técnica. La herramienta de captura permanece por definir.
+- Captura SUNA 1.0.3 obtiene el PNG de la ficha. SIGD-ST recupera el ID SUNA desde el nombre del archivo, admite sufijos de descarga de Chrome y distingue el ID de origen de la numeración interna.
+- La migración `20261215_0028` registra el PNG original y el autor del alta junto con la solicitud y garantiza la unicidad del ID SUNA para esa procedencia. El visor permite consultar y descargar el original desde la solicitud y sus expedientes derivados, incluso archivados.
+- El alta conserva la selección del establecimiento en el catálogo y la carga manual del solicitante, el motivo y la prioridad. Los comentarios extensos conservan el truncamiento de la ficha de SUNA.
+- Antes de la puesta en producción corresponde revisar los IDs SUNA históricos duplicados y disponer de un catálogo definitivo de establecimientos.
 
 ## 8. Decisiones pendientes
 

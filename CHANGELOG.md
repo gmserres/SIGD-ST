@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## SI-01-C — Integración documental de solicitudes SUNA
+
+- El formulario de Solicitudes de Intervención incorpora el PNG por selección o arrastre, obtiene el ID del nombre incluso con sufijo de Chrome y mantiene la numeración interna automática. La bandeja permite buscar por ID SUNA.
+- La migración `20261215_0028` guarda el PNG original y el autor del alta en la misma transacción que la solicitud. PostgreSQL garantiza la unicidad del ID por procedencia SUNA. El visor y la descarga están disponibles desde la solicitud y sus expedientes derivados, incluso archivados.
+- El 15/12/2026 el operador aprobó el flujo funcional y visual con una captura real, incluido el aviso de duplicado y el acceso a la solicitud existente. La etapa queda cerrada. [Evidencia y verificaciones automatizadas](docs/SI_01_C_VALIDACION.md)
+- Para producción queda pendiente revisar los IDs SUNA históricos duplicados y disponer del catálogo definitivo de establecimientos.
+
 ## E5 — Persistencia durable de borradores de Disposiciones FC
 
 - **E5-A.** La migración `20261209_0027` incorpora borradores persistidos por OP con atribución, versión y comprobación de datos de origen. La emisión confirma el texto y la versión y conserva la trazabilidad del borrador emitido.

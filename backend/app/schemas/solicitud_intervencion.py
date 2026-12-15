@@ -50,3 +50,5 @@ class SolicitudIntervencionRead(BaseModel):
     motivo: str
     prioridad: str
     estado: str
+    respaldo_nombre: str | None = None
+    usuario_ingreso: str | None = None

@@ -1,4 +1,6 @@
+import { RespaldoSuna, useVistaPng } from './components/RespaldoSuna';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import {
   Archive,
@@ -164,6 +166,7 @@ type SolicitudIntervencion = {
   procedencia: string;
   id_suna: string | null;
   fecha_ingreso: string;
+  respaldo_nombre?: string | null;
   establecimiento: string;
   solicitante: string;
   motivo: string;
@@ -675,6 +678,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [catalogoAutoridadesDecisoras, setCatalogoAutoridadesDecisoras] = useState<string[]>([]);
   const [catalogoResultadosDecision, setCatalogoResultadosDecision] = useState<string[]>([]);
 
+  const [archivoSuna, setArchivoSuna] = useState<File | null>(null);
+  const [duplicadoSuna, setDuplicadoSuna] = useState<SolicitudIntervencion | null>(null);
+  const [establecimientosSuna, setEstablecimientosSuna] = useState<{ id: string; nombre_abreviado: string }[]>([]);
+  const [conflictoSuna, setConflictoSuna] = useState(false);
+  const [avisoDuplicadoSuna, setAvisoDuplicadoSuna] = useState(false);
+  const duplicadosAdvertidos = useRef(new Set<string>());
+  const duplicadosConfirmados = useRef(new Map<string, SolicitudIntervencion | null>());
+  const vistaSuna = useVistaPng(archivoSuna);
   const [solicitudProcedencia, setSolicitudProcedencia] = useState('');
   const [solicitudIdSuna, setSolicitudIdSuna] = useState('');
   const [solicitudFechaIngreso, setSolicitudFechaIngreso] = useState('');
@@ -1084,6 +1095,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     }
 
     await Promise.all([
+      fetch(`${API_URL}/catalogos/establecimientos`)
+        .then(async (res) => setEstablecimientosSuna(res.ok ? await res.json() : []))
+        .catch(() => setEstablecimientosSuna([])),
       cargarCatalogo('/catalogos/autoridades-decisoras', setCatalogoAutoridadesDecisoras),
       cargarCatalogo('/catalogos/resultados-decision', setCatalogoResultadosDecision),
     ]);
@@ -1255,6 +1269,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setSolicitudSeleccionada(solicitud);
     setTimelineSolicitud([]);
     setMensaje('');
+    setErrorSolicitudes('');
     await Promise.all([
       cargarDecisiones(solicitud.id_solicitud),
       cargarTimelineSolicitud(solicitud.id_solicitud),
@@ -1279,6 +1294,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setMostrarFormularioSolicitud(true);
     setSolicitudSeleccionada(null);
     setDecisiones([]);
+    setArchivoSuna(null);
+    duplicadosAdvertidos.current.clear();
+    duplicadosConfirmados.current.clear();
+    setAvisoDuplicadoSuna(false);
+    setConflictoSuna(false);
+    setDuplicadoSuna(null);
     setSolicitudProcedencia('');
     setSolicitudIdSuna('');
     setSolicitudFechaIngreso('');
@@ -1289,6 +1310,51 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setErrorSolicitudes('');
     setMensaje('');
     await cargarSolicitudes();
+  }
+
+  function advertirDuplicadoSuna(id: string, archivo: File, existente: SolicitudIntervencion | null) {
+    duplicadosConfirmados.current.set(id, existente);
+    setConflictoSuna(true);
+    setDuplicadoSuna(existente);
+    const clave = archivo.name;
+    if (!duplicadosAdvertidos.current.has(clave)) {
+      duplicadosAdvertidos.current.add(clave);
+      setAvisoDuplicadoSuna(true);
+    }
+  }
+
+  function consultarDuplicadoSuna() {
+    if (!duplicadoSuna) return;
+    if ([solicitudSolicitante, solicitudMotivo, solicitudPrioridad, solicitudEstablecimiento].some((valor) => valor.trim()) &&
+        !window.confirm('¿Descartar los datos sin guardar y consultar la solicitud existente?')) return;
+    protegerNavegacion(() => {
+      setAvisoDuplicadoSuna(false);
+      void seleccionarSolicitud(duplicadoSuna);
+    });
+  }
+
+  function incorporarArchivoSuna(archivo: File) {
+    setConflictoSuna(false);
+    setAvisoDuplicadoSuna(false);
+    setErrorSolicitudes('');
+    setDuplicadoSuna(null);
+    setArchivoSuna(null);
+    setSolicitudIdSuna('');
+    if (solicitudProcedencia !== 'SUNA') setSolicitudEstablecimiento('');
+    setSolicitudProcedencia('SUNA');
+    setSolicitudFechaIngreso(fechaLocalISO());
+    const id = /^SUNA_([0-9]{1,20})(?: \([1-9][0-9]{0,8}\))?\.png$/.exec(archivo.name)?.[1];
+    if (!id || archivo.size > 10 * 1024 * 1024 || archivo.size === 0) {
+      setErrorSolicitudes('Adjuntá un PNG de hasta 10 MiB con el nombre SUNA_[ID].png.');
+      return;
+    }
+    setSolicitudIdSuna(id);
+    setArchivoSuna(archivo);
+    const existente = solicitudes.find((item) =>
+      item.procedencia.trim().toUpperCase() === 'SUNA' && item.id_suna?.trim() === id);
+    if (existente || duplicadosConfirmados.current.has(id)) {
+      advertirDuplicadoSuna(id, archivo, existente ?? duplicadosConfirmados.current.get(id) ?? null);
+    }
   }
 
   function cancelarNuevaSolicitud() {
@@ -1314,23 +1380,47 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       const numeroSolicitud = `SOL-${ejercicio}-${String(
         mayorCorrelativo + 1,
       ).padStart(6, '0')}`;
-      const res = await fetch(`${API_URL}/solicitudes`, {
+      const datos = {
+        numero_solicitud: numeroSolicitud,
+        procedencia: solicitudProcedencia,
+        id_suna: solicitudIdSuna || null,
+        fecha_ingreso: solicitudFechaIngreso,
+        establecimiento: solicitudEstablecimiento,
+        solicitante: solicitudSolicitante,
+        motivo: solicitudMotivo,
+        prioridad: solicitudPrioridad,
+      };
+      const esSuna = solicitudProcedencia === 'SUNA';
+      if (esSuna && (!archivoSuna || conflictoSuna)) return;
+      const formulario = new FormData();
+      if (esSuna && archivoSuna) {
+        formulario.set('archivo', archivoSuna);
+        for (const clave of ['numero_solicitud', 'establecimiento', 'solicitante', 'motivo', 'prioridad'] as const) {
+          formulario.set(clave, datos[clave]);
+        }
+      }
+      const res = await fetch(`${API_URL}/solicitudes${esSuna ? '/suna' : ''}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          numero_solicitud: numeroSolicitud,
-          procedencia: solicitudProcedencia,
-          id_suna: solicitudIdSuna || null,
-          fecha_ingreso: solicitudFechaIngreso,
-          establecimiento: solicitudEstablecimiento,
-          solicitante: solicitudSolicitante,
-          motivo: solicitudMotivo,
-          prioridad: solicitudPrioridad,
+        ...(esSuna ? { body: formulario } : {
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
         }),
       });
 
       if (!res.ok) {
-        setErrorSolicitudes(await obtenerMensajeError(res));
+        const detalle = await obtenerMensajeError(res);
+        if (esSuna && archivoSuna && res.status === 409) {
+          const consulta = await fetch(`${API_URL}/solicitudes?id_suna=${encodeURIComponent(solicitudIdSuna)}&procedencia=SUNA`)
+            .then(async (respuesta) => respuesta.ok ? await respuesta.json() as SolicitudIntervencion[] : [])
+            .catch(() => []);
+          const existente = consulta[0];
+          if (existente || detalle === 'Ya existe una solicitud con ese ID SUNA.') {
+            if (existente) setSolicitudes((actuales) => actuales.some((item) => item.id_solicitud === existente.id_solicitud)
+              ? actuales : [...actuales, existente]);
+            advertirDuplicadoSuna(solicitudIdSuna, archivoSuna, existente ?? null);
+            return;
+          }
+        }
+        setErrorSolicitudes(detalle);
         return;
       }
 
@@ -1342,6 +1432,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         cargarDecisiones(creada.id_solicitud),
         cargarTimelineSolicitud(creada.id_solicitud),
       ]);
+      setArchivoSuna(null);
       setSolicitudProcedencia('');
       setSolicitudIdSuna('');
       setSolicitudFechaIngreso('');
@@ -3095,6 +3186,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   <span className="badge blue">Nueva intervención</span>
                 </div>
 
+                <div className="solicitud-suna-columnas"><div>
                 <label>Número de solicitud</label>
                 <p className="muted">
                   Se asignará automáticamente al registrar la Solicitud
@@ -3103,7 +3195,18 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 <label>Procedencia</label>
                 <select
                   value={solicitudProcedencia}
-                  onChange={(e) => setSolicitudProcedencia(e.target.value)}
+                  onChange={(e) => {
+                    setSolicitudProcedencia(e.target.value);
+                    setSolicitudIdSuna('');
+                    setArchivoSuna(null);
+                    setDuplicadoSuna(null);
+                    setConflictoSuna(false);
+                    setAvisoDuplicadoSuna(false);
+                    if (e.target.value === 'SUNA') {
+                      setSolicitudFechaIngreso(fechaLocalISO());
+                      setSolicitudEstablecimiento('');
+                    }
+                  }}
                 >
                   <option value="">Seleccionar procedencia</option>
                   {procedenciasDisponibles.map((procedencia) => (
@@ -3113,43 +3216,70 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   ))}
                 </select>
 
-                <label>ID SUNA</label>
-                <input
-                  value={solicitudIdSuna}
-                  onChange={(e) => setSolicitudIdSuna(e.target.value)}
-                  placeholder="Obligatorio cuando la procedencia es SUNA"
-                />
+                {solicitudProcedencia === 'SUNA' ? <>
+                  <label htmlFor="solicitud-id-suna">ID SUNA</label>
+                  <input id="solicitud-id-suna" value={solicitudIdSuna} readOnly placeholder="Se obtiene del nombre del PNG" />
+                </> : <>
+                  <label htmlFor="solicitud-id-suna">ID SUNA</label>
+                  <input id="solicitud-id-suna" value={solicitudIdSuna} onChange={(e) => setSolicitudIdSuna(e.target.value)} />
+                </>}
+                <label htmlFor="solicitud-fecha-ingreso">Fecha de ingreso a SIGD-ST</label>
+                <input id="solicitud-fecha-ingreso" type="date" value={solicitudFechaIngreso}
+                  readOnly={solicitudProcedencia === 'SUNA'} onChange={(e) => setSolicitudFechaIngreso(e.target.value)} />
 
-                <label>Fecha de ingreso</label>
-                <input
-                  type="date"
-                  value={solicitudFechaIngreso}
-                  onChange={(e) => setSolicitudFechaIngreso(e.target.value)}
-                />
+                <label htmlFor="solicitud-establecimiento">Establecimiento</label>
+                {solicitudProcedencia === 'SUNA' ? (
+                  <select id="solicitud-establecimiento" required value={solicitudEstablecimiento}
+                    onChange={(e) => setSolicitudEstablecimiento(e.target.value)}>
+                    <option value="">{establecimientosSuna.length ? 'Seleccionar establecimiento' : 'Catálogo sin establecimientos disponibles'}</option>
+                    {establecimientosSuna.map((item) =>
+                      <option key={item.id} value={item.nombre_abreviado}>{item.nombre_abreviado}</option>)}
+                  </select>
+                ) : <input id="solicitud-establecimiento" value={solicitudEstablecimiento}
+                  onChange={(e) => setSolicitudEstablecimiento(e.target.value)} />}
 
-                <label>Establecimiento</label>
+                <label htmlFor="solicitud-solicitante">Solicitante</label>
                 <input
-                  value={solicitudEstablecimiento}
-                  onChange={(e) => setSolicitudEstablecimiento(e.target.value)}
-                />
-
-                <label>Solicitante</label>
-                <input
+                  id="solicitud-solicitante"
                   value={solicitudSolicitante}
                   onChange={(e) => setSolicitudSolicitante(e.target.value)}
                 />
 
-                <label>Motivo</label>
+                <label htmlFor="solicitud-motivo">Motivo</label>
                 <textarea
+                  id="solicitud-motivo"
                   value={solicitudMotivo}
                   onChange={(e) => setSolicitudMotivo(e.target.value)}
                 />
 
-                <label>Prioridad</label>
+                <label htmlFor="solicitud-prioridad">Prioridad</label>
                 <input
+                  id="solicitud-prioridad"
                   value={solicitudPrioridad}
                   onChange={(e) => setSolicitudPrioridad(e.target.value)}
                 />
+
+                </div>
+                <section className="respaldo-suna"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (!guardandoSolicitud && e.dataTransfer.files[0]) incorporarArchivoSuna(e.dataTransfer.files[0]);
+                  }}>
+                  <h4>Respaldo documental SUNA</h4>
+                  <label htmlFor="solicitud-archivo-suna">Arrastrá el PNG o seleccioná un archivo</label>
+                  <input id="solicitud-archivo-suna" type="file" accept=".png,image/png" disabled={guardandoSolicitud}
+                    onChange={(e) => {
+                      if (e.target.files?.[0]) incorporarArchivoSuna(e.target.files[0]);
+                      e.target.value = '';
+                    }} />
+                  {archivoSuna && <p>{archivoSuna.name}</p>}
+                  {vistaSuna && <img src={vistaSuna} alt="Vista previa del PNG SUNA seleccionado" />}
+                  {conflictoSuna && <Notice tone="warning" title="Este ID SUNA ya está registrado.">
+                    {duplicadoSuna && <Button onClick={consultarDuplicadoSuna}>Consultar solicitud existente</Button>}
+                  </Notice>}
+                </section>
+                </div>
 
                 <div className="actions">
                   <button
@@ -3160,7 +3290,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   >
                     Cancelar
                   </button>
-                  <button className="primary" type="submit" disabled={guardandoSolicitud}>
+                  <button className="primary" type="submit" disabled={guardandoSolicitud || (solicitudProcedencia === 'SUNA' && (!archivoSuna || conflictoSuna))}>
                     {guardandoSolicitud ? 'Registrando...' : 'Registrar solicitud'}
                   </button>
                 </div>
@@ -3168,6 +3298,23 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
               </div>
             </div>
 
+            {mostrarFormularioSolicitud && createPortal(
+              <Modal title="Solicitud SUNA ya registrada" open={avisoDuplicadoSuna}
+                onRequestClose={() => setAvisoDuplicadoSuna(false)}>
+                <dl className="suna-duplicada-datos">
+                  <dt>ID SUNA</dt><dd>{solicitudIdSuna}</dd>
+                  {duplicadoSuna && <>
+                    <dt>Número interno</dt><dd>{duplicadoSuna.numero_solicitud}</dd>
+                    {duplicadoSuna.estado && <><dt>Estado</dt><dd>{duplicadoSuna.estado}</dd></>}
+                    {duplicadoSuna.fecha_ingreso && <><dt>Fecha de ingreso</dt>
+                      <dd>{formatearFechaArgentina(duplicadoSuna.fecha_ingreso)}</dd></>}
+                  </>}
+                </dl>
+                <div className="actions">
+                  <Button onClick={() => setAvisoDuplicadoSuna(false)} data-modal-initial-focus>Cerrar</Button>
+                  {duplicadoSuna && <Button variant="primary" onClick={consultarDuplicadoSuna}>Consultar solicitud existente</Button>}
+                </div>
+              </Modal>, document.body)}
             <div
               className={`solicitudes-management ${
                 solicitudSeleccionada ? 'has-selection' : 'without-selection'
@@ -3193,6 +3340,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       <thead>
                         <tr>
                           <th>Número</th>
+                          <th>ID SUNA</th>
                           <th>Establecimiento</th>
                           <th>Motivo</th>
                           <th>Prioridad</th>
@@ -3208,6 +3356,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                                 {solicitud.numero_solicitud}
                               </strong>
                             </td>
+                            <td>{solicitud.id_suna || '—'}</td>
                             <td>{solicitud.establecimiento}</td>
                             <td>
                               <span className="solicitud-reason" title={solicitud.motivo}>
@@ -3250,6 +3399,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   <div className="solicitud-case-id-suna">
                     <span>ID SUNA</span>
                     <strong>{solicitudSeleccionada.id_suna || 'No disponible'}</strong>
+                    {solicitudSeleccionada.respaldo_nombre && <RespaldoSuna key={solicitudSeleccionada.id_solicitud}
+                      solicitudId={solicitudSeleccionada.id_solicitud} idSuna={solicitudSeleccionada.id_suna} nombre={solicitudSeleccionada.respaldo_nombre} />}
                   </div>
                 </section>
 
@@ -3844,6 +3995,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                           </button> : <strong>{seleccionado.solicitud_intervencion_id || 'Pendiente de consulta'}</strong>}
                         </div>}
                         <div><span>ID SUNA</span><strong>{solicitudOrigenExpediente?.id_suna || seleccionado.id_suna || 'Sin informar'}</strong></div>
+                        {solicitudOrigenExpediente?.respaldo_nombre && <RespaldoSuna key={solicitudOrigenExpediente.id_solicitud}
+                          solicitudId={solicitudOrigenExpediente.id_solicitud} idSuna={solicitudOrigenExpediente.id_suna} nombre={solicitudOrigenExpediente.respaldo_nombre} />}
                       </div>
                       <div className="expediente-summary-group">
                         <h4>Decisión</h4>

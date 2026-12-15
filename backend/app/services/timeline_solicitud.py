@@ -52,6 +52,7 @@ class TimelineSolicitudService:
                 ),
                 precision_temporal="DIA",
                 titulo="Solicitud ingresada",
+                usuario=getattr(solicitud, "usuario_ingreso", None),
                 entidad_origen="SOLICITUD_INTERVENCION",
                 entidad_origen_id=solicitud.id_solicitud,
             )

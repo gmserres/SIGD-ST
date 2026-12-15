@@ -1230,3 +1230,38 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .auth-card img { max-width: 190px; }
 .auth-card h1 { margin: 4px 0 0; }
 .auth-card label { display: grid; gap: 7px; font-weight: 600; }
+
+.solicitud-suna-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.respaldo-suna { min-width: 0; overflow-wrap: anywhere; }
+.solicitud-suna-columnas > .respaldo-suna { border: 1px dashed currentColor; padding: .75rem; }
+.respaldo-suna img { display: block; max-width: 100%; max-height: 22rem; object-fit: contain; }
+@media (max-width: 760px) {
+  .solicitud-suna-columnas { grid-template-columns: minmax(0, 1fr); }
+}
+
+dialog.ds-modal.suna-visor {
+  width: min(1440px, calc(100% - 2rem));
+  height: calc(100dvh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+}
+dialog.suna-visor[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: .5rem;
+  overflow: auto;
+}
+.suna-visor h2 { padding-inline-end: 3rem; }
+.suna-visor-cerrar { position: absolute; top: .75rem; right: .75rem; }
+.suna-visor-cerrar svg { width: 1.25rem; height: 1.25rem; }
+.suna-visor-archivo { margin: 0; overflow-wrap: anywhere; }
+.suna-visor-controles { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.suna-visor-marco { overflow: auto; overscroll-behavior: contain; min-width: 0; }
+.suna-visor-marco img { display: block; max-width: none; height: auto; margin-inline: auto; }
+.suna-visor-marco img.suna-visor-ajustada { width: 100%; height: 100%; object-fit: contain; }
+.suna-duplicada-datos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem 1rem; }
+.suna-duplicada-datos dd { margin: 0; overflow-wrap: anywhere; }

@@ -23,7 +23,14 @@ class PostgresSolicitudIntervencionRepository:
     ) -> None:
         self._session_factory = session_factory
 
-    def guardar(self, solicitud: SolicitudIntervencion) -> None:
+    def obtener_respaldo(self, solicitud_id: str) -> tuple[str, bytes] | None:
+        with self._session_factory() as session:
+            modelo = session.get(SolicitudIntervencionModel, solicitud_id)
+            if modelo and modelo.respaldo_nombre and modelo.respaldo_png is not None:
+                return modelo.respaldo_nombre, modelo.respaldo_png
+            return None
+
+    def guardar(self, solicitud: SolicitudIntervencion, *, png: bytes | None = None) -> None:
         with self._session_factory() as session:
             try:
                 modelo = session.get(
@@ -31,8 +38,16 @@ class PostgresSolicitudIntervencionRepository:
                     solicitud.id_solicitud,
                 )
                 if modelo is None:
-                    session.add(a_modelo(solicitud))
+                    modelo = a_modelo(solicitud)
+                    modelo.respaldo_png = png
+                    modelo.respaldo_nombre = solicitud.respaldo_nombre
+                    modelo.usuario_ingreso = solicitud.usuario_ingreso
+                    session.add(modelo)
                 else:
+                    if modelo.respaldo_nombre and (
+                        modelo.procedencia != solicitud.procedencia or modelo.id_suna != solicitud.id_suna
+                    ):
+                        raise ValueError("La procedencia y el ID de una captura SUNA son inmutables.")
                     actualizar_modelo(modelo, solicitud)
                 session.commit()
             except IntegrityError as exc:
@@ -43,6 +58,8 @@ class PostgresSolicitudIntervencionRepository:
                     "constraint_name",
                     None,
                 )
+                if constraint_name == "uq_solicitud_id_suna":
+                    raise NumeroSolicitudDuplicadoError("Ya existe una solicitud con ese ID SUNA.") from exc
                 if constraint_name == (
                     "uq_solicitudes_intervencion_numero_solicitud"
                 ):
@@ -100,11 +117,11 @@ class PostgresSolicitudIntervencionRepository:
                 )
             if id_suna is not None:
                 consulta = consulta.where(
-                    SolicitudIntervencionModel.id_suna == id_suna
+                    func.trim(SolicitudIntervencionModel.id_suna) == id_suna
                 )
             if procedencia is not None:
                 consulta = consulta.where(
-                    func.lower(SolicitudIntervencionModel.procedencia)
+                    func.lower(func.trim(SolicitudIntervencionModel.procedencia))
                     == procedencia.lower()
                 )
             if establecimiento is not None:

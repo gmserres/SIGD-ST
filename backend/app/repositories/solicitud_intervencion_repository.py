@@ -4,8 +4,10 @@ from app.domain.solicitud_intervencion import SolicitudIntervencion
 
 
 class SolicitudIntervencionRepository(Protocol):
-    def guardar(self, solicitud: SolicitudIntervencion) -> None:
+    def guardar(self, solicitud: SolicitudIntervencion, *, png: bytes | None = None) -> None:
         ...
+
+    def obtener_respaldo(self, solicitud_id: str) -> tuple[str, bytes] | None: ...
 
     def obtener_por_id(
         self,
