@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 
 from app.core.actor_context import obtener_actor_actual
-from app.services.catalogos import catalogo_service
 from app.services.respaldo_suna import LIMITE_PNG, extraer_id_suna, validar_png
 from app.services.timeline_expediente import ZONA_ARGENTINA
 
@@ -44,6 +43,8 @@ def crear_solicitud(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/suna", response_model=SolicitudIntervencionRead, status_code=201)
@@ -54,6 +55,7 @@ def crear_solicitud_suna(
     motivo: str = Form(...),
     prioridad: str = Form(...),
     archivo: UploadFile = File(...),
+    establecimiento_id: str | None = Form(None),
 ) -> SolicitudIntervencionRead:
     actor = obtener_actor_actual()
     if actor is None:
@@ -63,13 +65,12 @@ def crear_solicitud_suna(
         id_suna = extraer_id_suna(nombre)
         if not all(valor.strip() for valor in (solicitante, motivo, prioridad)):
             raise ValueError("Completá solicitante, motivo y prioridad.")
-        if not any(item.nombre_abreviado == establecimiento for item in catalogo_service.listar_establecimientos()):
-            raise ValueError("Seleccioná un establecimiento del catálogo.")
         png = archivo.file.read(LIMITE_PNG + 1)
         validar_png(png)
         data = SolicitudIntervencionCreate(
             numero_solicitud=numero_solicitud, procedencia="SUNA", id_suna=id_suna,
             fecha_ingreso=datetime.now(ZONA_ARGENTINA).date(), establecimiento=establecimiento,
+            establecimiento_id=establecimiento_id,
             solicitante=solicitante, motivo=motivo, prioridad=prioridad,
         )
     except ValueError as exc:
@@ -82,6 +83,8 @@ def crear_solicitud_suna(
         if existentes:
             raise HTTPException(409, "Ya existe una solicitud con ese ID SUNA.") from exc
         raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/{solicitud_id}/respaldo-suna")

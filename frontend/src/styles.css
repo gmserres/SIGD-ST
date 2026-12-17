@@ -1264,3 +1264,7 @@ dialog.suna-visor[open] {
   .mesa-general .control-secondary-grid { grid-template-columns: 1fr; }
   .mesa-general table { min-width: 650px; }
 }
+
+.establecimiento-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .85rem; margin-block: .5rem; }
+.establecimiento-ancho { grid-column: 1 / -1; }
+.establecimiento-filtros { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }

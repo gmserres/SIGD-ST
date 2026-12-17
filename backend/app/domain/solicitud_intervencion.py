@@ -22,3 +22,4 @@ class SolicitudIntervencion:
     estado: str
     respaldo_nombre: str | None = None
     usuario_ingreso: str | None = None
+    establecimiento_id: str | None = None

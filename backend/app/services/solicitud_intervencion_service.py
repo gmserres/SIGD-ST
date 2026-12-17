@@ -44,6 +44,7 @@ class SolicitudIntervencionService:
             motivo=data.motivo,
             prioridad=data.prioridad,
             estado="REGISTRADA",
+            establecimiento_id=data.establecimiento_id,
             respaldo_nombre=respaldo[0] if respaldo else None,
             usuario_ingreso=usuario,
         )
@@ -92,17 +93,22 @@ class SolicitudIntervencionService:
                 "El número de solicitud ya existe."
             )
 
+        if data.establecimiento_id and data.establecimiento_id != solicitud_existente.establecimiento_id:
+            raise ValueError("La referencia institucional de una solicitud registrada no se puede reemplazar.")
+
         solicitud_actualizada = SolicitudIntervencion(
             id_solicitud=solicitud_id,
             numero_solicitud=data.numero_solicitud,
             procedencia=data.procedencia,
             id_suna=data.id_suna,
             fecha_ingreso=data.fecha_ingreso,
-            establecimiento=data.establecimiento,
+            establecimiento=(solicitud_existente.establecimiento
+                             if solicitud_existente.establecimiento_id else data.establecimiento),
             solicitante=data.solicitante,
             motivo=data.motivo,
             prioridad=data.prioridad,
             estado=solicitud_existente.estado,
+            establecimiento_id=solicitud_existente.establecimiento_id,
             respaldo_nombre=solicitud_existente.respaldo_nombre,
             usuario_ingreso=solicitud_existente.usuario_ingreso,
         )

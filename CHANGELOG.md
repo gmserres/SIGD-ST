@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## PRE-01-B1 — Maestro institucional de establecimientos
+
+- Las migraciones `20261216_0029` a `20261217_0032` incorporan el catálogo PostgreSQL, la administración con baja lógica, la importación CSV en dos pasos y las referencias por UUID con abreviatura histórica. Los expedientes derivados heredan la referencia y los expedientes manuales admiten varios establecimientos.
+- La validación aprobó 54 establecimientos activos, 45 urbanos y 9 rurales, con un único CUEE pendiente (`033AE001`). PostgreSQL confirmó cero vínculos huérfanos y duplicados y conservó los resultados después del reinicio.
+- Se versiona el padrón fuente conciliado para carga manual en la futura base nueva de DI-001. Quedan diferidos el orden numérico natural, la paginación, el modal compacto, las pestañas en Administración y el ajuste de autocompletado del navegador. [Registro de validación](docs/PRE_01_B1_ESTABLECIMIENTOS.md)
+
 ## FC03-FIX-01 — Integridad económica en la emisión
 
 - La transacción de emisión comprueba el acumulado bruto de OP válidas de cada contratación vigente. Un exceso bloquea la emisión e identifica la contratación, el importe vigente, el acumulado y la diferencia. Se admiten pagos parciales y saldos cero.

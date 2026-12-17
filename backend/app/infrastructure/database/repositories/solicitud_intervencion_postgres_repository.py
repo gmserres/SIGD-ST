@@ -2,6 +2,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.infrastructure.database.establecimientos import establecimientos_activos
+
 from app.domain.solicitud_intervencion import (
     NumeroSolicitudDuplicadoError,
     SolicitudIntervencion,
@@ -38,12 +40,22 @@ class PostgresSolicitudIntervencionRepository:
                     solicitud.id_solicitud,
                 )
                 if modelo is None:
+                    if solicitud.establecimiento_id or png is not None:
+                        (fila,) = establecimientos_activos(
+                            session, [solicitud.establecimiento_id] if solicitud.establecimiento_id else [],
+                            abreviatura=solicitud.establecimiento,
+                        )
+                        solicitud.establecimiento_id = fila.id
+                        solicitud.establecimiento = fila.nombre_abreviado
                     modelo = a_modelo(solicitud)
                     modelo.respaldo_png = png
                     modelo.respaldo_nombre = solicitud.respaldo_nombre
                     modelo.usuario_ingreso = solicitud.usuario_ingreso
                     session.add(modelo)
                 else:
+                    solicitud.establecimiento_id = modelo.establecimiento_id
+                    if modelo.establecimiento_id:
+                        solicitud.establecimiento = modelo.establecimiento
                     if modelo.respaldo_nombre and (
                         modelo.procedencia != solicitud.procedencia or modelo.id_suna != solicitud.id_suna
                     ):

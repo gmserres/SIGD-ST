@@ -82,7 +82,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers = new Headers(opciones.headers);
 
-  if (opciones.body !== undefined && !headers.has('Content-Type')) {
+  if (opciones.body !== undefined && !(opciones.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 

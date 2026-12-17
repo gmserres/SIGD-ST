@@ -163,14 +163,24 @@ Antes de utilizar institucionalmente el motor de disposiciones, deberá verifica
 
 Registrar como mejora pendiente los mensajes de error de conexión en castellano, incluido el equivalente de «Failed to fetch».
 
+### Preparación institucional del catálogo de establecimientos
+
+**PRE-01-B1, B1.1 y B1.2 cerradas.** Las migraciones `20261216_0029` a `20261217_0032` incorporan el catálogo PostgreSQL, el importador controlado y las referencias por UUID en solicitudes y expedientes. La comprobación final confirmó 54 establecimientos activos, 45 urbanos y 9 rurales, un CUEE pendiente (`033AE001`), herencia del vínculo al expediente derivado, múltiples establecimientos en el alta manual y cero vínculos huérfanos o duplicados tras reiniciar el backend. El padrón fuente se conserva para carga manual según DI-001. [Validación y mejoras diferidas](PRE_01_B1_ESTABLECIMIENTOS.md)
+
 ### Alcance de SI-01
 
 - Captura SUNA 1.0.3 obtiene el PNG de la ficha. SIGD-ST recupera el ID SUNA desde el nombre del archivo, admite sufijos de descarga de Chrome y distingue el ID de origen de la numeración interna.
 - La migración `20261215_0028` registra el PNG original y el autor del alta junto con la solicitud y garantiza la unicidad del ID SUNA para esa procedencia. El visor permite consultar y descargar el original desde la solicitud y sus expedientes derivados, incluso archivados.
 - El alta conserva la selección del establecimiento en el catálogo y la carga manual del solicitante, el motivo y la prioridad. Los comentarios extensos conservan el truncamiento de la ficha de SUNA.
-- Antes de la puesta en producción corresponde revisar los IDs SUNA históricos duplicados y disponer de un catálogo definitivo de establecimientos.
+- El catálogo de establecimientos se consolidó en PRE-01-B1. Una instalación institucional nueva según DI-001 comienza sin IDs SUNA históricos.
 
 ## 8. Decisiones pendientes
+
+**DI-001 — Base institucional nueva e independiente.** La instalación institucional comenzará sin actuaciones administrativas previas. Se inicializará mediante las migraciones versionadas de Alembic y la carga controlada de establecimientos, proveedores, usuarios, fondos y parámetros administrativos aprobados. El entorno institucional tendrá credenciales y almacenamiento propios y quedará separado de desarrollo y pruebas. El ensayo de PRE-01-D verificará la instalación limpia y la ausencia de fixtures y usuarios de prueba en una base aislada. [Impacto de DI-001 en la auditoría](PRE_01_A_AUDITORIA_PRODUCCION.md)
+
+**Aclaración de alcance para las próximas etapas.** Los registros actuales de desarrollo y validación son ejemplos descartables. Se pueden reinicializar las bases aisladas cuando resulte técnicamente conveniente. La preservación de esos registros, la recuperación de sus documentos faltantes y los mecanismos de regularización o migración destinados exclusivamente a conservar ejemplos quedan fuera del alcance. Se conservarán el código fuente, las migraciones, las pruebas automatizadas, las plantillas, la documentación y los archivos fuente de los padrones institucionales para su posterior importación.
+
+Las decisiones de desarrollo priorizarán la calidad del modelo de datos institucional. Para el funcionamiento institucional siguen siendo obligatorias la integridad referencial, la trazabilidad, la persistencia y la seguridad. Continúan vigentes las restricciones de acceso a bases operativas y la separación efectiva entre entornos.
 
 Permanece pendiente definir si el Fondo Interviniente será representado como:
 

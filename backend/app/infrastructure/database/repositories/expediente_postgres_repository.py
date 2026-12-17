@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -8,9 +10,12 @@ from app.infrastructure.database.mappers.expediente_mapper import (
     actualizar_modelo,
 )
 from app.infrastructure.database.models.expediente_model import (
+    ExpedienteEstablecimientoModel,
     ExpedienteModel,
     expedientes_id_sequence,
 )
+from app.infrastructure.database.establecimientos import establecimientos_activos
+from app.infrastructure.database.models.solicitud_intervencion_model import SolicitudIntervencionModel
 from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.infrastructure.database.models.proveedor_model import ProveedorModel
 
@@ -60,7 +65,32 @@ class PostgresExpedienteRepository:
                 raise RuntimeError("No fue posible generar el ID del expediente.")
             return f"EXP-{numero:06d}"
 
-    def guardar(self, expediente: Expediente) -> None:
+    @staticmethod
+    def _modelo_alta(session: Session, expediente: Expediente) -> ExpedienteModel:
+        modelo = a_modelo(expediente)
+        origen = None
+        if expediente.solicitud_intervencion_id:
+            try:
+                solicitud_id = str(UUID(expediente.solicitud_intervencion_id))
+            except ValueError:
+                solicitud_id = None
+            if solicitud_id:
+                origen = session.get(SolicitudIntervencionModel, solicitud_id)
+        origen_id = origen.establecimiento_id if origen else None
+        ids = tuple(dict.fromkeys((origen_id,) + expediente.establecimiento_ids)) if origen_id else expediente.establecimiento_ids
+        if ids:
+            filas = establecimientos_activos(session, ids)
+            modelo.establecimientos = [
+                ExpedienteEstablecimientoModel(
+                    establecimiento_id=fila.id, posicion=posicion,
+                    nombre_abreviado=origen.establecimiento if fila.id == origen_id else fila.nombre_abreviado,
+                )
+                for posicion, fila in enumerate(filas)
+            ]
+            modelo.establecimiento = " / ".join(fila.nombre_abreviado for fila in modelo.establecimientos)
+        return modelo
+
+    def guardar(self, expediente: Expediente) -> Expediente | None:
         with self._session_factory() as session:
             try:
                 modelo = session.scalar(
@@ -70,7 +100,8 @@ class PostgresExpedienteRepository:
                 )
                 if modelo is None:
                     self._verificar_numero(session, expediente.numero_interno, expediente.id)
-                    session.add(a_modelo(expediente))
+                    modelo = self._modelo_alta(session, expediente)
+                    session.add(modelo)
                 else:
                     from app.domain.finalizacion_expediente import (
                         ESTADOS_TERMINALES_ORDINARIOS,
@@ -79,18 +110,20 @@ class PostgresExpedienteRepository:
                     if modelo.estado in ESTADOS_TERMINALES_ORDINARIOS:
                         raise ExpedienteTerminalError(modelo.id, modelo.estado)
                     actualizar_modelo(modelo, expediente)
+                resultado = a_dominio(modelo)
                 session.commit()
+                return resultado
             except Exception:
                 session.rollback()
                 raise
 
-    def crear_contrataciones(self, expediente: Expediente, contrataciones: list, usuario_id: str) -> None:
+    def crear_contrataciones(self, expediente: Expediente, contrataciones: list, usuario_id: str) -> Expediente:
         from datetime import UTC, datetime
         from uuid import uuid4
         with self._session_factory() as session:
             try:
                 self._verificar_numero(session, expediente.numero_interno, expediente.id)
-                modelo = a_modelo(expediente)
+                modelo = self._modelo_alta(session, expediente)
                 session.add(modelo)
                 session.flush()
                 for datos in contrataciones:
@@ -104,7 +137,9 @@ class PostgresExpedienteRepository:
                         importe_vigente=datos.importe_contratado, fecha=datos.fecha,
                         estado="VIGENTE", usuario_responsable=usuario_id, creada_en=datetime.now(UTC).replace(tzinfo=None),
                     ))
+                resultado = a_dominio(modelo)
                 session.commit()
+                return resultado
             except Exception:
                 session.rollback()
                 raise

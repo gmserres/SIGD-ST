@@ -9,6 +9,7 @@ class SolicitudIntervencionCreate(BaseModel):
     id_suna: str | None = None
     fecha_ingreso: date
     establecimiento: str
+    establecimiento_id: str | None = None
     solicitante: str
     motivo: str
     prioridad: str
@@ -46,6 +47,7 @@ class SolicitudIntervencionRead(BaseModel):
     id_suna: str | None
     fecha_ingreso: date
     establecimiento: str
+    establecimiento_id: str | None = None
     solicitante: str
     motivo: str
     prioridad: str

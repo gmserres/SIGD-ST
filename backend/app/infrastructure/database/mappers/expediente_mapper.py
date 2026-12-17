@@ -44,6 +44,7 @@ def a_dominio(modelo: ExpedienteModel) -> Expediente:
         tipo_tramite=modelo.tipo_tramite,
         estado=EstadoExpediente(modelo.estado),
         establecimiento=modelo.establecimiento,
+        establecimiento_ids=tuple(fila.establecimiento_id for fila in modelo.establecimientos),
         objeto=modelo.objeto,
         numero_disposicion=modelo.numero_disposicion,
         creado=modelo.creado,

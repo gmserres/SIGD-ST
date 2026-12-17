@@ -11,7 +11,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.configuracion_uc_model import (
@@ -24,6 +24,10 @@ expedientes_id_sequence = Sequence("expedientes_id_seq")
 
 class ExpedienteModel(Base):
     __tablename__ = "expedientes"
+
+    establecimientos: Mapped[list["ExpedienteEstablecimientoModel"]] = relationship(
+        lazy="selectin", order_by="ExpedienteEstablecimientoModel.posicion",
+    )
     __table_args__ = (
         Index("ix_expedientes_solicitud", "solicitud_intervencion_id"),
         Index("ix_expedientes_decision", "decision_administrativa_id"),
@@ -115,3 +119,18 @@ class ExpedienteModel(Base):
         DateTime, nullable=True
     )
     motivo_desistimiento: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+
+class ExpedienteEstablecimientoModel(Base):
+    __tablename__ = "expedientes_establecimientos"
+    __table_args__ = (Index("ix_expedientes_establecimientos_establecimiento_id", "establecimiento_id"),)
+
+    expediente_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("expedientes.id", ondelete="RESTRICT"), primary_key=True,
+    )
+    establecimiento_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("establecimientos.id", ondelete="RESTRICT"), primary_key=True,
+    )
+    nombre_abreviado: Mapped[str] = mapped_column(String(120), nullable=False)
+    posicion: Mapped[int] = mapped_column(Integer, nullable=False)

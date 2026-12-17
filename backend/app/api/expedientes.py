@@ -362,7 +362,7 @@ def actualizar_expediente(expediente_id: str, data: ExpedienteUpdate):
         return expediente
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Expediente no encontrado") from exc
-    except EscrituraNumeroDisposicionLegacyDeshabilitadaError as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 

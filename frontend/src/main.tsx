@@ -1,3 +1,4 @@
+import { EstablecimientosAdmin, SelectorEstablecimiento, type Establecimiento } from './components/EstablecimientosAdmin';
 import { MesaControl, type ReferenciaMesa } from './components/MesaControl';
 import { RespaldoSuna, useVistaPng } from './components/RespaldoSuna';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -672,7 +673,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
   const [archivoSuna, setArchivoSuna] = useState<File | null>(null);
   const [duplicadoSuna, setDuplicadoSuna] = useState<SolicitudIntervencion | null>(null);
-  const [establecimientosSuna, setEstablecimientosSuna] = useState<{ id: string; nombre_abreviado: string }[]>([]);
+  const [establecimientosSuna, setEstablecimientosSuna] = useState<Establecimiento[]>([]);
   const [conflictoSuna, setConflictoSuna] = useState(false);
   const [avisoDuplicadoSuna, setAvisoDuplicadoSuna] = useState(false);
   const duplicadosAdvertidos = useRef(new Set<string>());
@@ -689,7 +690,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [numeroInterno, setNumeroInterno] = useState('');
   const [numeroGdeba, setNumeroGdeba] = useState('');
   const [idSuna, setIdSuna] = useState('45872');
-  const [establecimiento, setEstablecimiento] = useState('EP N° 2');
+  const [establecimiento, setEstablecimiento] = useState('');
+  const [establecimientoIds, setEstablecimientoIds] = useState<string[]>([]);
   const [objeto, setObjeto] = useState('Recambio total de cañerías de agua fría');
 
 
@@ -1322,7 +1324,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         procedencia: solicitudProcedencia,
         id_suna: solicitudIdSuna || null,
         fecha_ingreso: solicitudFechaIngreso,
-        establecimiento: solicitudEstablecimiento,
+        establecimiento: establecimientosSuna.find((fila) => fila.id === solicitudEstablecimiento)?.nombre_abreviado ?? '',
+        establecimiento_id: solicitudEstablecimiento,
         solicitante: solicitudSolicitante,
         motivo: solicitudMotivo,
         prioridad: solicitudPrioridad,
@@ -1332,6 +1335,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       const formulario = new FormData();
       if (esSuna && archivoSuna) {
         formulario.set('archivo', archivoSuna);
+        formulario.set('establecimiento_id', solicitudEstablecimiento);
         for (const clave of ['numero_solicitud', 'establecimiento', 'solicitante', 'motivo', 'prioridad'] as const) {
           formulario.set(clave, datos[clave]);
         }
@@ -1871,7 +1875,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     const res = await fetch(`${API_URL}/expedientes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ numero_interno: numeroInterno, numero_gdeba: numeroGdeba || null, id_suna: idSuna, establecimiento, objeto, contrataciones: contratacionesAlta }),
+      body: JSON.stringify({ numero_interno: numeroInterno, numero_gdeba: numeroGdeba || null, id_suna: idSuna, establecimiento, establecimiento_ids: establecimientoIds, objeto, contrataciones: contratacionesAlta }),
     });
 
     if (!res.ok) {
@@ -1881,6 +1885,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     const creado = await res.json();
     setContratacionesAlta([]);
+    setEstablecimientoIds([]);
     await cargarDetalle(creado);
     avisar(`Expediente ${creado.numero_interno} creado correctamente.`, 'ok');
   }
@@ -2884,7 +2889,16 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             <input value={idSuna} onChange={(e) => setIdSuna(e.target.value)} />
 
             <label>Establecimiento</label>
-            <input value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />
+            <SelectorEstablecimiento filas={establecimientosSuna.filter((fila) => !establecimientoIds.includes(fila.id))}
+              valor="" actualizar={(id) => { if (id) setEstablecimientoIds((anteriores) => [...anteriores, id]); }}
+            />
+            {establecimientoIds.length > 0 ? (
+              <ul>{establecimientoIds.map((id) => (
+                <li key={id}>{establecimientosSuna.find((fila) => fila.id === id)?.nombre_abreviado ?? 'Establecimiento no disponible'}{' '}
+                  <button type="button" onClick={() => setEstablecimientoIds((anteriores) => anteriores.filter((actual) => actual !== id))}>Quitar</button>
+                </li>
+              ))}</ul>
+            ) : <input aria-label="Descripción de establecimientos" value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />}
 
             <label>Objeto</label>
             <textarea value={objeto} onChange={(e) => setObjeto(e.target.value)} />
@@ -2987,6 +3001,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 <select
                   value={solicitudProcedencia}
                   onChange={(e) => {
+                    if (solicitudProcedencia === 'SUNA') setSolicitudEstablecimiento('');
                     setSolicitudProcedencia(e.target.value);
                     setSolicitudIdSuna('');
                     setArchivoSuna(null);
@@ -3019,15 +3034,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   readOnly={solicitudProcedencia === 'SUNA'} onChange={(e) => setSolicitudFechaIngreso(e.target.value)} />
 
                 <label htmlFor="solicitud-establecimiento">Establecimiento</label>
-                {solicitudProcedencia === 'SUNA' ? (
-                  <select id="solicitud-establecimiento" required value={solicitudEstablecimiento}
-                    onChange={(e) => setSolicitudEstablecimiento(e.target.value)}>
-                    <option value="">{establecimientosSuna.length ? 'Seleccionar establecimiento' : 'Catálogo sin establecimientos disponibles'}</option>
-                    {establecimientosSuna.map((item) =>
-                      <option key={item.id} value={item.nombre_abreviado}>{item.nombre_abreviado}</option>)}
-                  </select>
-                ) : <input id="solicitud-establecimiento" value={solicitudEstablecimiento}
-                  onChange={(e) => setSolicitudEstablecimiento(e.target.value)} />}
+                <SelectorEstablecimiento filas={establecimientosSuna} id="solicitud-establecimiento"
+                  valor={solicitudEstablecimiento} actualizar={setSolicitudEstablecimiento} obligatorio />
 
                 <label htmlFor="solicitud-solicitante">Solicitante</label>
                 <input
@@ -4443,6 +4451,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
               </div>
             </section>
 
+            {usuarioSesion.rol === 'ADMINISTRADOR' && <EstablecimientosAdmin actualizarCatalogo={() => void cargarCatalogosIntervencion()} />}
             <ProveedoresAdmin />
           </div>
         )}

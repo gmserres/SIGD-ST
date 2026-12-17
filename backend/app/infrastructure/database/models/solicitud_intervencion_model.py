@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import Date, Index, LargeBinary, String, Text, UniqueConstraint, text
+from sqlalchemy import Date, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
@@ -39,6 +39,10 @@ class SolicitudIntervencionModel(Base):
     id_suna: Mapped[str | None] = mapped_column(String(), nullable=True)
     fecha_ingreso: Mapped[date] = mapped_column(Date, nullable=False)
     establecimiento: Mapped[str] = mapped_column(String(), nullable=False)
+    establecimiento_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("establecimientos.id", name="fk_solicitud_establecimiento", ondelete="RESTRICT"),
+        index=True,
+    )
     solicitante: Mapped[str] = mapped_column(String(), nullable=False)
     motivo: Mapped[str] = mapped_column(Text, nullable=False)
     prioridad: Mapped[str] = mapped_column(String(), nullable=False)

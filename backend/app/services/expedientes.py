@@ -50,6 +50,7 @@ class ExpedienteService:
             tipo_tramite=data.tipo_tramite,
             estado=EstadoExpediente.BORRADOR,
             establecimiento=data.establecimiento,
+            establecimiento_ids=tuple(dict.fromkeys(data.establecimiento_ids)),
             objeto=data.objeto,
             numero_disposicion=data.numero_disposicion,
             creado=datetime.now(),
@@ -58,9 +59,9 @@ class ExpedienteService:
             crear_contrataciones = getattr(self._repository, "crear_contrataciones", None)
             if crear_contrataciones is None or usuario_id is None:
                 raise ValueError("No está habilitada la creación atómica de contratos para este repositorio.")
-            crear_contrataciones(expediente, data.contrataciones, usuario_id)
+            expediente = crear_contrataciones(expediente, data.contrataciones, usuario_id) or expediente
         else:
-            self._repository.guardar(expediente)
+            expediente = self._repository.guardar(expediente) or expediente
         return self._a_read(expediente)
 
     def listar(self) -> list[ExpedienteRead]:
@@ -75,6 +76,8 @@ class ExpedienteService:
     def actualizar(self, expediente_id: str, data: ExpedienteUpdate) -> ExpedienteRead:
         expediente = self._obtener_dominio(expediente_id)
         cambios = data.model_dump(exclude_unset=True)
+        if expediente.establecimiento_ids and cambios.get("establecimiento", expediente.establecimiento) != expediente.establecimiento:
+            raise ValueError("La identificación histórica de los establecimientos vinculados no se puede reemplazar.")
         if "numero_disposicion" in cambios:
             numero = cambios.pop("numero_disposicion")
             if numero != expediente.numero_disposicion:
