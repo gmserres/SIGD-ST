@@ -38,7 +38,6 @@ class ContratacionesService:
 
     @staticmethod
     def _to_read(session: Session, model: ContratacionModel) -> ContratacionRead:
-        proveedor = session.get(ProveedorModel, model.proveedor_id)
         bruto = session.scalar(bruto_op_validas_contratacion(model.id))
         bruto = Decimal(bruto)
         formalizado = session.scalar(
@@ -59,7 +58,7 @@ class ContratacionesService:
         return ContratacionRead(
             id=model.id, expediente_id=model.expediente_id, proveedor_id=model.proveedor_id,
             proveedor_cuit=model.proveedor_cuit,
-            proveedor_razon_social=proveedor.razon_social if proveedor else "Proveedor desconocido",
+            proveedor_razon_social=model.proveedor_razon_social or "Razón social histórica no registrada",
             objeto=model.objeto, importe_original=model.importe_original,
             importe_vigente=model.importe_vigente, importe_op_validas=bruto,
             importe_op_formalizadas=formalizado,
@@ -94,7 +93,7 @@ class ContratacionesService:
                 expediente_id=contrato.expediente_id,
                 proveedor_id=contrato.proveedor_id,
                 proveedor_cuit=contrato.proveedor_cuit,
-                proveedor_razon_social=proveedor.razon_social,
+                proveedor_razon_social=contrato.proveedor_razon_social or "Razón social histórica no registrada",
                 proveedor_activo=proveedor.activo,
                 estado_contratacion=contrato.estado,
             )
@@ -251,12 +250,12 @@ class ContratacionesService:
             if expediente is None:
                 raise KeyError(expediente_id)
             self._validar_abierto(expediente)
-            proveedor = session.get(ProveedorModel, data.proveedor_id)
+            proveedor = session.get(ProveedorModel, data.proveedor_id, with_for_update=True)
             if proveedor is None or not proveedor.activo:
                 raise ContratacionConflictoError("El proveedor no existe o está inactivo.")
             model = ContratacionModel(
                 id=str(uuid4()), expediente_id=expediente_id, proveedor_id=proveedor.id_proveedor,
-                proveedor_cuit=proveedor.cuit, objeto=data.objeto,
+                proveedor_cuit=proveedor.cuit, proveedor_razon_social=proveedor.razon_social, objeto=data.objeto,
                 importe_original=data.importe_contratado, importe_vigente=data.importe_contratado,
                 fecha=data.fecha, estado="VIGENTE", usuario_responsable=actor.id,
                 creada_en=datetime.now(UTC).replace(tzinfo=None),

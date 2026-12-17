@@ -32,6 +32,7 @@ export function ProveedorFormModal({
   const [razonSocial, setRazonSocial] = useState(
     proveedor?.razon_social ?? '',
   );
+  const [motivo, setMotivo] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
@@ -73,6 +74,7 @@ export function ProveedorFormModal({
       if (proveedor) {
         await onModificar(proveedor.id_proveedor, {
           razon_social: razonSocialNormalizada,
+          motivo: motivo.trim(),
         });
       } else {
         await onCrear({
@@ -142,9 +144,16 @@ export function ProveedorFormModal({
             id="proveedor-razon-social"
             ref={esEdicion ? primerCampoRef : undefined}
             value={razonSocial}
+            maxLength={255}
             autoComplete="organization"
             onChange={(evento) => setRazonSocial(evento.target.value)}
           />
+
+          {esEdicion && <>
+            <label htmlFor="proveedor-motivo-edicion">Motivo</label>
+            <textarea id="proveedor-motivo-edicion" required value={motivo}
+              onChange={(evento) => setMotivo(evento.target.value)} />
+          </>}
 
           {error && (
             <div className="notice error proveedor-form-error">
@@ -164,7 +173,7 @@ export function ProveedorFormModal({
             <button
               className="primary"
               type="submit"
-              disabled={guardando}
+              disabled={guardando || (esEdicion && !motivo.trim())}
             >
               {guardando ? 'Guardando...' : 'Guardar'}
             </button>

@@ -20,11 +20,3 @@ def a_dominio(modelo: ProveedorModel) -> Proveedor:
         razon_social=modelo.razon_social,
         activo=modelo.activo,
     )
-
-
-def actualizar_modelo(
-    modelo: ProveedorModel,
-    proveedor: Proveedor,
-) -> None:
-    modelo.razon_social = proveedor.razon_social
-    modelo.activo = proveedor.activo

@@ -4452,7 +4452,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             </section>
 
             {usuarioSesion.rol === 'ADMINISTRADOR' && <EstablecimientosAdmin actualizarCatalogo={() => void cargarCatalogosIntervencion()} />}
-            <ProveedoresAdmin />
+            <ProveedoresAdmin puedeGestionar={usuarioSesion.rol === 'ADMINISTRADOR' || usuarioSesion.rol === 'SECRETARIO_TECNICO'} />
           </div>
         )}
       </section>

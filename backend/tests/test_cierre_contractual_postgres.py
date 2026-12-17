@@ -62,7 +62,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261217_0032"
+            ).scalar_one() == "20261217_0033"
 
     @classmethod
     def tearDownClass(cls):
@@ -239,6 +239,37 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
                 "usuario": "Secretaría Técnica de prueba FC03-B-I05" if formalizada else None,
                 "registrada": self.ahora if formalizada else None,
             })
+
+    def test_maestro_no_altera_el_nombre_historico_y_bloquea_nuevas_contrataciones(self):
+        from sqlalchemy.exc import DBAPIError
+
+        from app.infrastructure.database.repositories.proveedor_postgres_repository import PostgresProveedorRepository
+        from app.schemas.contratacion import ContratacionCreate
+        from app.services.contrataciones import ContratacionConflictoError, ContratacionesService
+
+        self.crear_caso([], [])
+        contrato_service = ContratacionesService(self.factory)
+        maestro = PostgresProveedorRepository(self.factory)
+        actor = self.client.app.dependency_overrides[usuario_actual]()
+        solicitud = ContratacionCreate(proveedor_id=self.proveedor, objeto="Prueba institucional",
+                                        importe_contratado=100, fecha=self.ahora.date())
+        creado = contrato_service.crear(self.expediente, solicitud, actor)
+        maestro.modificar_razon_social(self.proveedor, "Nombre posterior", "Rectificación", actor)
+        maestro.actualizar_estado(self.proveedor, False, "Baja de prueba", actor)
+        [recuperado] = contrato_service.listar(self.expediente)
+        proveedor_op = contrato_service.proveedor_contratacion_op(self.expediente, creado.id)
+        self.assertEqual(recuperado.proveedor_razon_social, creado.proveedor_razon_social)
+        self.assertEqual(proveedor_op.proveedor_razon_social, creado.proveedor_razon_social)
+        self.assertEqual(proveedor_op.proveedor_cuit, self.cuit)
+        self.assertFalse(proveedor_op.proveedor_activo)
+        with self.assertRaises(ContratacionConflictoError):
+            contrato_service.crear(self.expediente, solicitud, actor)
+        with self.assertRaises(DBAPIError), self.connection.begin_nested():
+            self.connection.execute(text("UPDATE proveedores SET cuit='30000000007' WHERE id_proveedor=:id"),
+                                    {"id": self.proveedor})
+        with self.assertRaises(DBAPIError), self.connection.begin_nested():
+            self.connection.execute(text("DELETE FROM historial_proveedores WHERE proveedor_id=:id"),
+                                    {"id": self.proveedor})
 
     def cerrar(self):
         return self.client.post(

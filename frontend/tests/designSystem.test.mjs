@@ -40,11 +40,20 @@ const { estadoDocumento, filtrarDocumentos, importeOPComputable, puedeIncorporar
 const element = React.createElement;
 const render = (component, props, ...children) => renderToStaticMarkup(element(component, props, ...children));
 const historial = loadTypeScript('../src/utils/historial.ts');
+const fechas = loadTypeScript('../src/utils/fechas.ts');
 const { HistorialActuaciones } = loadTypeScript('../src/components/ui/HistorialActuaciones.tsx', {
   './index': ui,
   '../../utils/historial': historial,
   '../../utils/cuit': { formatearCUIT },
   '../../utils/fechas': loadTypeScript('../src/utils/fechas.ts'),
+});
+
+test('B21-I01 presenta la hora argentina del historial de proveedores con segundos y ciclo de 24 horas', () => {
+  const { formatearFechaHoraArgentina } = fechas;
+  const opciones = { segundos: true };
+  assert.equal(formatearFechaHoraArgentina('2026-12-17T21:30:44.413229Z', true, opciones), '17/12/2026, 18:30:44');
+  assert.equal(formatearFechaHoraArgentina('2026-12-18T02:05:01Z', true, opciones), '17/12/2026, 23:05:01');
+  assert.equal(formatearFechaHoraArgentina('2026-12-17T21:30:44Z', true), '17/12/2026, 18:30');
 });
 
 function actuacion(indice, cambios = {}) {

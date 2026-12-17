@@ -167,6 +167,10 @@ Registrar como mejora pendiente los mensajes de error de conexión en castellano
 
 **PRE-01-B1, B1.1 y B1.2 cerradas.** Las migraciones `20261216_0029` a `20261217_0032` incorporan el catálogo PostgreSQL, el importador controlado y las referencias por UUID en solicitudes y expedientes. La comprobación final confirmó 54 establecimientos activos, 45 urbanos y 9 rurales, un CUEE pendiente (`033AE001`), herencia del vínculo al expediente derivado, múltiples establecimientos en el alta manual y cero vínculos huérfanos o duplicados tras reiniciar el backend. El padrón fuente se conserva para carga manual según DI-001. [Validación y mejoras diferidas](PRE_01_B1_ESTABLECIMIENTOS.md)
 
+### Maestro institucional de proveedores
+
+**PRE-01-B2.1 cerrada.** El maestro PostgreSQL incorpora controles fiscales, permisos explícitos, historial administrativo y razón social histórica para nuevas contrataciones mediante la migración `20261217_0033`. La importación SICOINCE requiere vista previa y confirmación expresa. La validación del 17/12/2026 confirmó 25 altas, una actuación por proveedor y una segunda vista previa sin candidatos a alta. También comprobó la disponibilidad del proveedor importado en el selector de Fondo Compensador. El padrón real se conserva fuera de Git y la carga institucional se hará según DI-001. [Validación final y pendientes de PRE-01-B4](PRE_01_B2_1_D_VALIDACION.md)
+
 ### Alcance de SI-01
 
 - Captura SUNA 1.0.3 obtiene el PNG de la ficha. SIGD-ST recupera el ID SUNA desde el nombre del archivo, admite sufijos de descarga de Chrome y distingue el ID de origen de la numeración interna.

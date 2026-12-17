@@ -29,6 +29,7 @@ class ContratacionModel(Base):
         Uuid(as_uuid=False), ForeignKey(ProveedorModel.id_proveedor, ondelete="RESTRICT"), nullable=False
     )
     proveedor_cuit: Mapped[str] = mapped_column(String(11), nullable=False)
+    proveedor_razon_social: Mapped[str | None] = mapped_column(String(255))
     objeto: Mapped[str] = mapped_column(Text, nullable=False)
     importe_original: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     importe_vigente: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)

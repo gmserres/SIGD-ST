@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +28,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
             expire_on_commit=False,
         )
         self.repository = PostgresProveedorRepository(self.factory)
+        self.actor = SimpleNamespace(id="actor", nombre="Prueba")
 
     def tearDown(self):
         Base.metadata.drop_all(self.engine)
@@ -42,7 +44,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
     def test_guarda_y_recupera_por_id(self):
         original = self._crear()
 
-        self.repository.guardar(original)
+        self.repository.registrar(original, self.actor)
         recuperado = self.repository.obtener_por_id(
             original.id_proveedor
         )
@@ -52,7 +54,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
     def test_persiste_cuit_normalizado(self):
         proveedor = self._crear(cuit="30-71807806-3")
 
-        self.repository.guardar(proveedor)
+        self.repository.registrar(proveedor, self.actor)
 
         with self.factory() as session:
             cuit_persistido = session.scalar(
@@ -66,7 +68,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
 
     def test_obtiene_por_cuit_con_guiones(self):
         proveedor = self._crear(cuit="30718078063")
-        self.repository.guardar(proveedor)
+        self.repository.registrar(proveedor, self.actor)
 
         recuperado = self.repository.obtener_por_cuit(
             "30-71807806-3"
@@ -89,8 +91,8 @@ class ProveedorPersistenciaTest(unittest.TestCase):
             cuit="30000000007",
             razon_social="Proveedor A",
         )
-        self.repository.guardar(primero)
-        self.repository.guardar(segundo)
+        self.repository.registrar(primero, self.actor)
+        self.repository.registrar(segundo, self.actor)
 
         proveedores = self.repository.listar()
 
@@ -98,12 +100,10 @@ class ProveedorPersistenciaTest(unittest.TestCase):
 
     def test_actualiza_razon_social_y_estado_preservando_cuit(self):
         original = self._crear()
-        self.repository.guardar(original)
+        self.repository.registrar(original, self.actor)
 
-        actualizado = original.modificar_razon_social(
-            "Razón Social Actualizada"
-        ).inactivar()
-        self.repository.guardar(actualizado)
+        self.repository.modificar_razon_social(original.id_proveedor, "Razón Social Actualizada", "Prueba", self.actor)
+        self.repository.actualizar_estado(original.id_proveedor, False, "Prueba", self.actor)
 
         recuperado = self.repository.obtener_por_id(
             original.id_proveedor
@@ -118,7 +118,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
     def test_preserva_proveedor_inactivo(self):
         inactivo = self._crear().inactivar()
 
-        self.repository.guardar(inactivo)
+        self.repository.registrar(inactivo, self.actor)
 
         self.assertEqual(
             self.repository.obtener_por_id(inactivo.id_proveedor),
@@ -136,14 +136,14 @@ class ProveedorPersistenciaTest(unittest.TestCase):
                 "00000000-0000-0000-0000-000000000002"
             ),
         )
-        self.repository.guardar(primero)
+        self.repository.registrar(primero, self.actor)
 
         with self.assertRaises(IntegrityError):
-            self.repository.guardar(segundo)
+            self.repository.registrar(segundo, self.actor)
 
     def test_busca_por_razon_social_sin_distinguir_mayusculas(self):
         esperado = self._crear(razon_social="Servicios del Sur")
-        self.repository.guardar(esperado)
+        self.repository.registrar(esperado, self.actor)
 
         self.assertEqual(
             self.repository.listar(buscar="SERVICIOS"),
@@ -152,7 +152,7 @@ class ProveedorPersistenciaTest(unittest.TestCase):
 
     def test_busca_por_cuit_normalizado(self):
         esperado = self._crear()
-        self.repository.guardar(esperado)
+        self.repository.registrar(esperado, self.actor)
 
         self.assertEqual(
             self.repository.listar(buscar="30-71807806-3"),
@@ -167,8 +167,8 @@ class ProveedorPersistenciaTest(unittest.TestCase):
             ),
             cuit="30000000007",
         ).inactivar()
-        self.repository.guardar(activo)
-        self.repository.guardar(inactivo)
+        self.repository.registrar(activo, self.actor)
+        self.repository.registrar(inactivo, self.actor)
 
         self.assertEqual(
             self.repository.listar(activo=False),

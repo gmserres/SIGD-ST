@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## PRE-01-B2.1 — Maestro institucional de proveedores y SICOINCE
+
+- La migración `20261217_0033` refuerza la identidad fiscal del proveedor e incorpora historial de altas, ediciones y cambios de estado. Administrador y Secretario Técnico administran el maestro. Las nuevas contrataciones guardan la razón social histórica.
+- El importador SICOINCE valida y clasifica el CSV antes de confirmar. Las nuevas altas y sus actuaciones se guardan en una misma transacción. Las coincidencias, diferencias e inactivos se omiten. El historial muestra la hora argentina con segundos y en formato de 24 horas.
+- Validación aprobada el 17/12/2026 con 25 altas activas, persistencia después de reiniciar y una segunda vista previa sin nuevas actuaciones. El padrón privado permanece fuera de Git. [Registro de validación y mejoras diferidas](docs/PRE_01_B2_1_D_VALIDACION.md)
+
 ## PRE-01-B1 — Maestro institucional de establecimientos
 
 - Las migraciones `20261216_0029` a `20261217_0032` incorporan el catálogo PostgreSQL, la administración con baja lógica, la importación CSV en dos pasos y las referencias por UUID con abreviatura histórica. Los expedientes derivados heredan la referencia y los expedientes manuales admiten varios establecimientos.

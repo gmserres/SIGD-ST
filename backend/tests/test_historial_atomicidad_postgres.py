@@ -27,7 +27,7 @@ class HistorialAtomicidadPostgresTest(unittest.TestCase):
         self.engine = crear_motor(url, escrituras_de_prueba=True)
         with self.engine.connect() as connection:
             self.assertEqual(connection.exec_driver_sql("select current_database()").scalar_one(), "sigdst_fc03_upgrade_test")
-            self.assertEqual(connection.exec_driver_sql("select version_num from alembic_version").scalar_one(), "20261217_0032")
+            self.assertEqual(connection.exec_driver_sql("select version_num from alembic_version").scalar_one(), "20261217_0033")
         self.factory = sessionmaker(bind=self.engine, expire_on_commit=False)
         registrar_hooks_historial_transaccional()
 

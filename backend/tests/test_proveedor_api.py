@@ -22,6 +22,7 @@ from app.schemas.proveedor import (
 class ProveedorApiTest(unittest.TestCase):
     def setUp(self):
         self.service = Mock()
+        self.actor = Mock()
         self.patch = patch(
             "app.api.proveedores.proveedor_service",
             self.service,
@@ -44,7 +45,7 @@ class ProveedorApiTest(unittest.TestCase):
             ProveedorCreate(
                 cuit="30-71807806-3",
                 razon_social="Constructora del Sur S.R.L.",
-            )
+            ), self.actor,
         )
 
         self.assertEqual(respuesta.cuit, "30718078063")
@@ -59,7 +60,7 @@ class ProveedorApiTest(unittest.TestCase):
                 ProveedorCreate(
                     cuit="30-71807806-3",
                     razon_social="Proveedor",
-                )
+                ), self.actor,
             )
 
         self.assertEqual(contexto.exception.status_code, 409)
@@ -74,7 +75,7 @@ class ProveedorApiTest(unittest.TestCase):
                 ProveedorCreate(
                     cuit="invalido",
                     razon_social="Proveedor",
-                )
+                ), self.actor,
             )
 
         self.assertEqual(contexto.exception.status_code, 422)
@@ -119,7 +120,7 @@ class ProveedorApiTest(unittest.TestCase):
 
         respuesta = modificar_proveedor(
             self.proveedor.id_proveedor,
-            ProveedorUpdate(razon_social="Nueva Razon Social"),
+            ProveedorUpdate(razon_social="Nueva Razon Social", motivo="Prueba"), self.actor,
         )
 
         self.assertEqual(respuesta.razon_social, "Nueva Razon Social")
@@ -132,7 +133,7 @@ class ProveedorApiTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as contexto:
             modificar_proveedor(
                 "inexistente",
-                ProveedorUpdate(razon_social="Nueva Razon Social"),
+                ProveedorUpdate(razon_social="Nueva Razon Social", motivo="Prueba"), self.actor,
             )
 
         self.assertEqual(contexto.exception.status_code, 404)
@@ -143,7 +144,7 @@ class ProveedorApiTest(unittest.TestCase):
 
         respuesta = actualizar_estado_proveedor(
             self.proveedor.id_proveedor,
-            ProveedorEstadoUpdate(activo=False),
+            ProveedorEstadoUpdate(activo=False, motivo="Prueba"), self.actor,
         )
 
         self.assertFalse(respuesta.activo)
@@ -154,7 +155,7 @@ class ProveedorApiTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as contexto:
             actualizar_estado_proveedor(
                 "inexistente",
-                ProveedorEstadoUpdate(activo=False),
+                ProveedorEstadoUpdate(activo=False, motivo="Prueba"), self.actor,
             )
 
         self.assertEqual(contexto.exception.status_code, 404)

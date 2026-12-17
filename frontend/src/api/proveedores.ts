@@ -19,6 +19,7 @@ export type ProveedorCrear = {
 
 export type ProveedorModificar = {
   razon_social: string;
+  motivo: string;
 };
 
 function rutaProveedor(proveedorId: string): string {
@@ -73,12 +74,53 @@ export function modificarRazonSocialProveedor(
 export function cambiarEstadoProveedor(
   proveedorId: string,
   activo: boolean,
+  motivo: string,
 ): Promise<Proveedor> {
   return apiRequest<Proveedor>(
     `${rutaProveedor(proveedorId)}/estado`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ activo }),
+      body: JSON.stringify({ activo, motivo }),
     },
   );
+}
+
+export type ProveedorActuacion = {
+  accion: string;
+  registrada_en: string;
+  usuario_nombre: string;
+  valor_anterior: string | boolean | null;
+  valor_nuevo: string | boolean;
+  motivo: string | null;
+};
+
+export function historialProveedor(id: string): Promise<ProveedorActuacion[]> {
+  return apiRequest<ProveedorActuacion[]>(rutaProveedor(id) + '/historial');
+}
+export type EstadoProveedorCSV = 'nuevo' | 'sin_diferencias' | 'razon_social_distinta' |
+  'inactivo' | 'invalido' | 'duplicado' | 'incorporado';
+
+export type ImportacionProveedores = {
+  huella: string;
+  filas: {
+    fila: number;
+    cuit: string;
+    razon_social: string;
+    estado: EstadoProveedorCSV;
+    mensaje: string | null;
+    razon_social_vigente: string | null;
+  }[];
+  cantidades: Record<EstadoProveedorCSV, number>;
+  incorporadas: number;
+  omitidas: number;
+  observadas: number;
+  errores: number;
+  confirmada: boolean;
+};
+
+export function importarProveedoresCsv(archivo: File, confirmacion?: string): Promise<ImportacionProveedores> {
+  const datos = new FormData();
+  datos.append('archivo', archivo);
+  if (confirmacion !== undefined) datos.append('confirmacion', confirmacion);
+  return apiRequest<ImportacionProveedores>('/proveedores/importacion', { method: 'POST', body: datos });
 }

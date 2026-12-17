@@ -2,8 +2,8 @@ import re
 from dataclasses import dataclass, replace
 
 
-_CUIT_SIN_GUIONES = re.compile(r"^\d{11}$")
-_CUIT_CON_GUIONES = re.compile(r"^\d{2}-\d{8}-\d$")
+_CUIT_SIN_GUIONES = re.compile(r"^[0-9]{11}$")
+_CUIT_CON_GUIONES = re.compile(r"^[0-9]{2}-[0-9]{8}-[0-9]$")
 
 
 class CuitProveedorDuplicadoError(ValueError):
@@ -27,6 +27,15 @@ def normalizar_cuit(cuit: str) -> str:
     return valor.replace("-", "")
 
 
+def validar_cuit(cuit: str) -> str:
+    valor = normalizar_cuit(cuit)
+    pesos = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
+    verificador = -sum(int(digito) * peso for digito, peso in zip(valor, pesos)) % 11
+    if valor == "00000000000" or verificador != int(valor[-1]):
+        raise ValueError("El dígito verificador del CUIT es incorrecto.")
+    return valor
+
+
 def normalizar_razon_social(razon_social: str) -> str:
     if not isinstance(razon_social, str):
         raise TypeError("La razón social debe ser texto.")
@@ -34,6 +43,8 @@ def normalizar_razon_social(razon_social: str) -> str:
     valor = razon_social.strip()
     if not valor:
         raise ValueError("La razón social es obligatoria.")
+    if len(valor) > 255:
+        raise ValueError("La razón social admite hasta 255 caracteres.")
     return valor
 
 

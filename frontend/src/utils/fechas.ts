@@ -13,6 +13,7 @@ export function formatearFechaArgentina(valor: string | null | undefined): strin
 export function formatearFechaHoraArgentina(
   valor: string | null | undefined,
   fechaSinZonaEsUTC = false,
+  opciones: { segundos?: boolean } = {},
 ): string {
   if (!valor) return '—';
   if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return formatearFechaArgentina(valor);
@@ -24,6 +25,7 @@ export function formatearFechaHoraArgentina(
   return new Intl.DateTimeFormat('es-AR', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    second: opciones.segundos ? '2-digit' : undefined,
     timeZone: ZONA_ARGENTINA,
   }).format(fecha);
 }

@@ -127,12 +127,13 @@ class PostgresExpedienteRepository:
                 session.add(modelo)
                 session.flush()
                 for datos in contrataciones:
-                    proveedor = session.get(ProveedorModel, datos.proveedor_id)
+                    proveedor = session.get(ProveedorModel, datos.proveedor_id, with_for_update=True)
                     if proveedor is None or not proveedor.activo:
                         raise ValueError("Todos los proveedores de las contrataciones deben existir y estar activos.")
                     session.add(ContratacionModel(
                         id=str(uuid4()), expediente_id=expediente.id,
                         proveedor_id=proveedor.id_proveedor, proveedor_cuit=proveedor.cuit,
+                        proveedor_razon_social=proveedor.razon_social,
                         objeto=datos.objeto, importe_original=datos.importe_contratado,
                         importe_vigente=datos.importe_contratado, fecha=datos.fecha,
                         estado="VIGENTE", usuario_responsable=usuario_id, creada_en=datetime.now(UTC).replace(tzinfo=None),

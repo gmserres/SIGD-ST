@@ -7,6 +7,7 @@ import {
 } from 'react';
 import {
   cambiarEstadoProveedor,
+  historialProveedor,
   crearProveedor,
   listarProveedores,
   modificarRazonSocialProveedor,
@@ -16,7 +17,11 @@ import type {
   Proveedor,
   ProveedorCrear,
   ProveedorModificar,
+  ProveedorActuacion,
 } from '../../api/proveedores';
+import { Modal } from '../ui';
+import { ImportarProveedoresModal } from './ImportarProveedoresModal';
+import { formatearFechaHoraArgentina } from '../../utils/fechas';
 import { ProveedorFormModal } from './ProveedorFormModal';
 
 type FiltroEstado = 'todos' | 'activos' | 'inactivos';
@@ -51,7 +56,16 @@ function mostrarCuit(cuit: string): string {
   return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
 }
 
-export function ProveedoresAdmin() {
+const actuaciones: Record<string, string> = {
+  ALTA: 'Alta', CAMBIO_RAZON_SOCIAL: 'Cambio de razón social',
+  DESACTIVACION: 'Desactivación', REACTIVACION: 'Reactivación',
+};
+
+function mostrarValor(valor: string | boolean | null) {
+  return typeof valor === 'boolean' ? (valor ? 'Activo' : 'Inactivo') : valor ?? '—';
+}
+
+export function ProveedoresAdmin({ puedeGestionar }: { puedeGestionar: boolean }) {
   const consultaActual = useRef(0);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -61,7 +75,11 @@ export function ProveedoresAdmin() {
   const [busquedaAplicada, setBusquedaAplicada] = useState('');
   const [filtroEstado, setFiltroEstado] =
     useState<FiltroEstado>('todos');
+  const [importando, setImportando] = useState(false);
   const [modal, setModal] = useState<ModalProveedor>(null);
+  const [estadoPendiente, setEstadoPendiente] = useState<Proveedor | null>(null);
+  const [motivoEstado, setMotivoEstado] = useState('');
+  const [historial, setHistorial] = useState<{ proveedor: Proveedor; filas: ProveedorActuacion[] } | null>(null);
   const [cambiandoEstadoId, setCambiandoEstadoId] =
     useState<string | null>(null);
 
@@ -131,17 +149,16 @@ export function ProveedoresAdmin() {
     await cargar();
   }
 
-  async function cambiarEstado(proveedor: Proveedor) {
-    if (
-      proveedor.activo
-      && !window.confirm(
-        `¿Inactivar a ${proveedor.razon_social}? `
-        + 'El proveedor conservará su información histórica.',
-      )
-    ) {
-      return;
+  async function consultarHistorial(proveedor: Proveedor) {
+    setError('');
+    try {
+      setHistorial({ proveedor, filas: await historialProveedor(proveedor.id_proveedor) });
+    } catch (errorDesconocido) {
+      setError(mensajeError(errorDesconocido, 'No fue posible consultar el historial.'));
     }
+  }
 
+  async function cambiarEstado(proveedor: Proveedor) {
     setCambiandoEstadoId(proveedor.id_proveedor);
     setError('');
     setMensajeExito('');
@@ -150,7 +167,10 @@ export function ProveedoresAdmin() {
       await cambiarEstadoProveedor(
         proveedor.id_proveedor,
         !proveedor.activo,
+        motivoEstado.trim(),
       );
+      setEstadoPendiente(null);
+      setMotivoEstado('');
       setMensajeExito(
         proveedor.activo
           ? 'Proveedor inactivado correctamente.'
@@ -184,13 +204,15 @@ export function ProveedoresAdmin() {
               los circuitos administrativos.
             </p>
           </div>
+          {puedeGestionar && <div className="actions">
+          <button className="secondary" type="button" onClick={() => setImportando(true)}>Importar desde CSV</button>
           <button
             className="primary"
             type="button"
             onClick={() => setModal({ tipo: 'crear' })}
           >
             + Nuevo proveedor
-          </button>
+          </button></div>}
         </div>
 
         <form
@@ -273,7 +295,7 @@ export function ProveedoresAdmin() {
                   <th>Razón social</th>
                   <th>CUIT</th>
                   <th>Estado</th>
-                  <th><span className="sr-only">Acciones</span></th>
+                  {puedeGestionar && <th><span className="sr-only">Acciones</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -294,7 +316,7 @@ export function ProveedoresAdmin() {
                           {proveedor.activo ? 'Activo' : 'Inactivo'}
                         </span>
                       </td>
-                      <td>
+                      {puedeGestionar && <td>
                         <div className="proveedores-row-actions">
                           <button
                             className="link"
@@ -310,7 +332,7 @@ export function ProveedoresAdmin() {
                           <button
                             className="link"
                             type="button"
-                            onClick={() => void cambiarEstado(proveedor)}
+                            onClick={() => { setMotivoEstado(''); setEstadoPendiente(proveedor); }}
                             disabled={cambiando}
                           >
                             {cambiando
@@ -319,8 +341,11 @@ export function ProveedoresAdmin() {
                                 ? 'Inactivar'
                                 : 'Reactivar'}
                           </button>
+                          <button className="link" type="button" onClick={() => void consultarHistorial(proveedor)}>
+                            Historial
+                          </button>
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })}
@@ -330,7 +355,39 @@ export function ProveedoresAdmin() {
         )}
       </section>
 
-      {modal && (
+      {puedeGestionar && estadoPendiente && (
+        <Modal title={estadoPendiente.activo ? 'Desactivar proveedor' : 'Reactivar proveedor'} open
+          onRequestClose={() => { if (!cambiandoEstadoId) setEstadoPendiente(null); }}>
+          <p>{estadoPendiente.razon_social}</p>
+          <form onSubmit={(evento) => { evento.preventDefault(); void cambiarEstado(estadoPendiente); }}>
+            <label htmlFor="proveedor-motivo-estado">Motivo</label>
+            <textarea id="proveedor-motivo-estado" required value={motivoEstado}
+              onChange={(evento) => setMotivoEstado(evento.target.value)} />
+            {error && <p role="alert">{error}</p>}
+            <button className="primary" type="submit" disabled={!motivoEstado.trim() || Boolean(cambiandoEstadoId)}>
+              Confirmar
+            </button>
+          </form>
+        </Modal>
+      )}
+      {puedeGestionar && historial && (
+        <Modal title={`Historial de ${historial.proveedor.razon_social}`} open onRequestClose={() => setHistorial(null)}>
+          {historial.filas.length ? <table>
+            <thead><tr><th>Actuación</th><th>Fecha y hora</th><th>Responsable</th>
+              <th>Anterior</th><th>Nuevo</th><th>Motivo</th></tr></thead>
+            <tbody>{historial.filas.map((fila, indice) => (
+              <tr key={indice}><td>{actuaciones[fila.accion]}</td>
+                <td><time dateTime={fila.registrada_en}>
+                  {formatearFechaHoraArgentina(fila.registrada_en, true, { segundos: true })}
+                </time></td><td>{fila.usuario_nombre}</td>
+                <td>{mostrarValor(fila.valor_anterior)}</td><td>{mostrarValor(fila.valor_nuevo)}</td>
+                <td>{fila.motivo ?? '—'}</td></tr>
+            ))}</tbody>
+          </table> : <p>Sin actuaciones en el maestro.</p>}
+        </Modal>
+      )}
+      {puedeGestionar && importando && <ImportarProveedoresModal cerrar={() => setImportando(false)} actualizar={cargar} />}
+      {puedeGestionar && modal && (
         <ProveedorFormModal
           proveedor={modal.tipo === 'editar' ? modal.proveedor : null}
           onClose={() => setModal(null)}

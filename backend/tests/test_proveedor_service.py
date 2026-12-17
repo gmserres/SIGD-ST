@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from app.domain.proveedor import (
     CuitProveedorDuplicadoError,
@@ -17,8 +18,19 @@ class ProveedorRepositoryFake:
     def __init__(self) -> None:
         self.proveedores: dict[str, Proveedor] = {}
 
-    def guardar(self, proveedor: Proveedor) -> None:
+    def registrar(self, proveedor: Proveedor, actor) -> None:
         self.proveedores[proveedor.id_proveedor] = proveedor
+
+    def modificar_razon_social(self, proveedor_id, razon_social, motivo, actor):
+        proveedor = self.proveedores[proveedor_id].modificar_razon_social(razon_social)
+        self.proveedores[proveedor_id] = proveedor
+        return proveedor
+
+    def actualizar_estado(self, proveedor_id, activo, motivo, actor):
+        anterior = self.proveedores[proveedor_id]
+        proveedor = anterior.activar() if activo else anterior.inactivar()
+        self.proveedores[proveedor_id] = proveedor
+        return proveedor
 
     def obtener_por_id(self, proveedor_id: str) -> Proveedor | None:
         return self.proveedores.get(proveedor_id)
@@ -74,6 +86,7 @@ class ProveedorServiceTest(unittest.TestCase):
     def setUp(self):
         self.repository = ProveedorRepositoryFake()
         self.service = ProveedorService(self.repository)
+        self.actor = SimpleNamespace(id="actor", nombre="Prueba")
 
     def test_registra_normaliza_cuit_y_genera_uuid(self):
         resultado = self._registrar()
@@ -134,7 +147,7 @@ class ProveedorServiceTest(unittest.TestCase):
 
         actualizado = self.service.modificar_razon_social(
             original.id_proveedor,
-            ProveedorUpdate(razon_social="Nueva Razón Social"),
+            ProveedorUpdate(razon_social="Nueva Razón Social", motivo="Prueba"), self.actor,
         )
 
         self.assertEqual(actualizado.razon_social, "Nueva Razón Social")
@@ -146,7 +159,7 @@ class ProveedorServiceTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.service.modificar_razon_social(
                 "inexistente",
-                ProveedorUpdate(razon_social="Nueva Razón Social"),
+                ProveedorUpdate(razon_social="Nueva Razón Social", motivo="Prueba"), self.actor,
             )
 
     def test_inactiva_y_reactiva_proveedor(self):
@@ -154,11 +167,11 @@ class ProveedorServiceTest(unittest.TestCase):
 
         inactivo = self.service.actualizar_estado(
             original.id_proveedor,
-            ProveedorEstadoUpdate(activo=False),
+            ProveedorEstadoUpdate(activo=False, motivo="Prueba"), self.actor,
         )
         reactivado = self.service.actualizar_estado(
             original.id_proveedor,
-            ProveedorEstadoUpdate(activo=True),
+            ProveedorEstadoUpdate(activo=True, motivo="Prueba"), self.actor,
         )
 
         self.assertFalse(inactivo.activo)
@@ -168,7 +181,7 @@ class ProveedorServiceTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.service.actualizar_estado(
                 "inexistente",
-                ProveedorEstadoUpdate(activo=False),
+                ProveedorEstadoUpdate(activo=False, motivo="Prueba"), self.actor,
             )
 
     def test_filtra_por_estado(self):
@@ -185,5 +198,5 @@ class ProveedorServiceTest(unittest.TestCase):
             ProveedorCreate(
                 cuit="30-71807806-3",
                 razon_social="Constructora del Sur S.R.L.",
-            )
+            ), self.actor,
         )
