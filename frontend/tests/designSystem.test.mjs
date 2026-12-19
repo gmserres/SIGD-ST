@@ -21,7 +21,15 @@ function loadTypeScript(path, overrides = {}) {
 const ui = loadTypeScript('../src/components/ui/index.tsx');
 const { UserMenu } = loadTypeScript('../src/components/ui/UserMenu.tsx', { './index': ui });
 const validacionVista = loadTypeScript('../src/utils/validacionVista.ts');
-const { filtrarDisposiciones, esOPCandidata, estadoDisposicion } = loadTypeScript('../src/utils/disposicionesVista.ts');
+const identidadOP = loadTypeScript('../src/utils/identidadOP.ts');
+const { filtrarDisposiciones, esOPCandidata, estadoDisposicion } = loadTypeScript('../src/utils/disposicionesVista.ts', { './identidadOP': identidadOP });
+
+test('la búsqueda de disposiciones reconoce formatos equivalentes de la liquidación', () => {
+  const fila = { id: 'DOC-1', op: '2026-62', estado: 'EMITIDA' };
+  assert.deepEqual(filtrarDisposiciones([fila], '62/2026', ''), [fila]);
+  assert.deepEqual(filtrarDisposiciones([fila], '2026-00062', ''), [fila]);
+  assert.deepEqual(filtrarDisposiciones([fila], '2027-62', ''), []);
+});
 const { ModalDisposicion } = loadTypeScript('../src/components/disposiciones/ModalDisposicion.tsx', { '../ui': ui });
 const { TextoDisposicion } = loadTypeScript('../src/components/disposiciones/TextoDisposicion.tsx');
 const { etiquetaFondoInterviniente } = loadTypeScript('../src/utils/fondos.ts');

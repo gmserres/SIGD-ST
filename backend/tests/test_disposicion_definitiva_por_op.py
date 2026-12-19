@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app.api.expedientes import (
+    consultar_habilitacion_emision,
     emitir_disposicion_documento,
     obtener_disposicion_emitida_documento,
 )
@@ -44,6 +45,7 @@ from app.services.emision_disposicion import (
 )
 from app.services.habilitacion_disposicion import (
     ContextoEmisionDisposicion,
+    EvaluadorHabilitacionDisposicion,
     HabilitacionDisposicion,
 )
 
@@ -87,7 +89,7 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
                 self.expediente,
                 SimpleNamespace(fondo_interviniente="FONDO_COMPENSADOR"),
                 self.analisis,
-                "DOC-000001",
+                "DOC-000001", numero_liquidacion="2026-62",
             ),
         )
         self.borrador = DisposicionRead(
@@ -163,6 +165,59 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
         self.docx.generar_docx_definitivo.assert_not_called()
         self.assertEqual(self.persistence.guardadas, [])
 
+    def test_endpoint_consulta_y_emision_comparten_evaluador_normativo(self):
+        self.expediente.ejercicio = 2026
+        self.expediente.tipo_tramite = "FONDO_COMPENSADOR"
+        self.expediente.solicitud_intervencion_id = None
+        self.expediente.id_suna = "999001"
+        expediente = MagicMock()
+        expediente.obtener.return_value = self.expediente
+        documentos = MagicMock()
+        documentos.obtener_por_id.return_value = SimpleNamespace(
+            tipo="OP", estado_op="VIGENTE", liquidacion_original="2026-62", numero_op="2026-62",
+            expediente_id="EXP-1", contratacion_id="CTR-1",
+        )
+        analisis = MagicMock()
+        analisis.reconstruir_documento.return_value = self.analisis
+        evaluador = EvaluadorHabilitacionDisposicion(
+            expediente, MagicMock(), analisis, documentos, MagicMock(),
+        )
+        self.service._evaluador_habilitacion = evaluador
+        entrada = DisposicionEmitirCreate(numero_disposicion="148/2026")
+        self.analisis.articulo = "PRUEBA"
+        self.analisis.inciso = "PRUEBA"
+        self.analisis.encuadre_legal = "Escenario negativo de prueba"
+        with (
+            TemporaryDirectory() as temporal,
+            patch("app.api.expedientes.evaluador_habilitacion_disposicion", evaluador),
+            patch("app.api.expedientes.emision_disposicion_service", self.service),
+            patch("app.api.expedientes.historial_service") as historial,
+            patch("app.services.emision_disposicion.STORAGE_DIR", Path(temporal)),
+            patch("app.services.emision_disposicion.evaluar_habilitacion_proveedor_op_service.evaluar",
+                  return_value=self.habilitacion),
+        ):
+            previa = consultar_habilitacion_emision("EXP-1", "DOC-000001")
+            self.assertFalse(previa["habilitada"])
+            self.assertEqual(previa["motivos"][0].codigo, "FUNDAMENTO_INCOMPLETO")
+            with self.assertRaises(HTTPException) as rechazo:
+                emitir_disposicion_documento("EXP-1", "DOC-000001", entrada)
+            self.assertEqual(rechazo.exception.status_code, 409)
+            self.docx.generar_docx_definitivo.assert_not_called()
+            historial.registrar.assert_not_called()
+            self.assertFalse(self.persistence.guardadas)
+
+            self.analisis.articulo = "18"
+            self.analisis.inciso = "C"
+            self.analisis.encuadre_legal = "Referencia Ley 13.981 para el fixture aislado"
+            self.assertTrue(consultar_habilitacion_emision("EXP-1", "DOC-000001")["habilitada"])
+            self.docx.generar_docx_definitivo.return_value = WordDefinitivo(
+                Path(temporal) / "fixture.docx", "Texto del fixture",
+            )
+            acto = emitir_disposicion_documento("EXP-1", "DOC-000001", entrada)
+            self.assertEqual(acto.numero_liquidacion, "2026-62")
+            self.assertEqual(len(self.persistence.guardadas), 1)
+            historial.registrar.assert_called_once()
+
     def test_diferencia_de_un_centavo_bloquea_sin_generar_ni_persistir(self) -> None:
         self.analisis.documentos_comerciales[0].importe = Decimal("999.99")
         with patch(
@@ -178,6 +233,8 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             resultado = self._emitir(Path(temporal))
         guardada = self.persistence.guardadas[0]
         self.assertEqual(resultado.numero_disposicion, "148/2026")
+        self.assertEqual(guardada.numero_liquidacion, "2026-62")
+        self.assertEqual(guardada.numero_op, "2026-62")
         self.assertEqual(guardada.documento_op_id, "DOC-000001")
         self.assertEqual(guardada.control_proveedor_op_id, "CTRL-1")
         self.assertEqual(guardada.seleccion_proveedor_id, "SEL-1")
@@ -199,7 +256,7 @@ class DisposicionDefinitivaPorOPServiceTest(unittest.TestCase):
             HabilitacionDisposicion(True, ()),
             ContextoEmisionDisposicion(
                 self.expediente, None, self.analisis, "DOC-000001",
-                fondo_interviniente="FONDO_COMPENSADOR",
+                fondo_interviniente="FONDO_COMPENSADOR", numero_liquidacion="2026-62",
             ),
         )
         self.habilitacion.seleccion_proveedor_id = None
@@ -424,8 +481,8 @@ class DisposicionDefinitivaPorOPPersistenciaTest(unittest.TestCase):
                 numero_disposicion="LEGACY/2026", creado=datetime(2026, 8, 14),
             ))
             session.add_all([
-                DocumentoModel(secuencia=1, expediente_id="EXP-1", tipo="OP", nombre_archivo="op1.pdf", ruta="op1.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="OP-1", estado_op="VIGENTE"),
-                DocumentoModel(secuencia=3, expediente_id="EXP-1", tipo="OP", nombre_archivo="op3.pdf", ruta="op3.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="OP-3", estado_op="VIGENTE"),
+                DocumentoModel(secuencia=1, expediente_id="EXP-1", tipo="OP", nombre_archivo="op1.pdf", ruta="op1.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="2026-1", estado_op="VIGENTE", liquidacion_original="2026-1", liquidacion_distrito="033", liquidacion_fondo="FONDO_COMPENSADOR"),
+                DocumentoModel(secuencia=3, expediente_id="EXP-1", tipo="OP", nombre_archivo="op3.pdf", ruta="op3.pdf", fecha_carga=datetime(2026, 8, 14), numero_op="2026-3", estado_op="VIGENTE", liquidacion_original="2026-3", liquidacion_distrito="033", liquidacion_fondo="FONDO_COMPENSADOR"),
                 SeleccionProveedorModel(
                     id_seleccion=self.seleccion_id, expediente_id="EXP-1",
                     solicitud_intervencion_id=self.solicitud_id, decision_administrativa_id="00000000-0000-0000-0000-000000000401",
@@ -498,8 +555,8 @@ class DisposicionDefinitivaPorOPPersistenciaTest(unittest.TestCase):
             id_disposicion=f"00000000-0000-0000-0000-{documento:012d}",
             expediente_id="EXP-1", configuracion_uc_id="UC-1",
             numero_disposicion=f"{documento}/2026", fecha_emision=datetime(2026, 8, 14),
-            fondo_interviniente="FONDO_COMPENSADOR", numero_op=f"OP-{documento}",
-            numero_liquidacion=None, proveedor="Proveedor OP", cuit="30718078063",
+            fondo_interviniente="FONDO_COMPENSADOR", numero_op=f"2026-{documento}",
+            numero_liquidacion=f"2026-{documento}", proveedor="Proveedor OP", cuit="30718078063",
             importe=Decimal("1000"), objeto="Objeto", establecimiento="EP 1",
             valor_uc_aplicado=Decimal("1677"), cantidad_uc=Decimal("0.5963"),
             procedimiento_contratacion="Factura Conformada", norma_uc="Ley 13.981",

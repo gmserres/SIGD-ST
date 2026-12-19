@@ -42,6 +42,7 @@ class ExpedienteService:
         expediente = Expediente(
             id=self._repository.siguiente_id(),
             numero_interno=data.numero_interno,
+            ejercicio=data.ejercicio,
             numero_gdeba=data.numero_gdeba,
             solicitud_intervencion_id=data.solicitud_intervencion_id,
             decision_administrativa_id=data.decision_administrativa_id,

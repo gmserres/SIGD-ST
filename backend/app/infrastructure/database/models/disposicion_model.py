@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -87,6 +88,10 @@ class DisposicionModel(Base):
         ),
         nullable=False,
     )
+    ejercicio: Mapped[int | None]
+    ejercicio_imputacion: Mapped[int | None]
+    fecha_disposicion: Mapped[date | None] = mapped_column(Date)
+    contexto_uc: Mapped[dict | None] = mapped_column(JSON)
     numero_disposicion: Mapped[str] = mapped_column(
         String(255), nullable=False
     )

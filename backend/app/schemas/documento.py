@@ -31,6 +31,8 @@ class DocumentoRead(BaseModel):
     importe_bruto_op: Decimal | None = None
     cuit_op: str | None = None
     numero_op: str | None = None
+    liquidacion_original: str | None = None
+    sustituye_liquidacion_id: str | None = None
     estado_op: str | None = None
     motivo_invalidacion_op: str | None = None
     invalidada_en: datetime | None = None

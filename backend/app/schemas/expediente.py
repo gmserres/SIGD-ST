@@ -4,11 +4,13 @@ from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 from unicodedata import category
 
+from app.schemas.parametros import Ejercicio
 from app.domain.estados import EstadoExpediente
 from app.schemas.contratacion import ContratacionCreate
 
 
 class NumerosExpediente(BaseModel):
+    ejercicio: Ejercicio | None = None
     numero_interno: str = Field(default="", examples=["033-188/2025"])
     numero_gdeba: Optional[str] = Field(default=None)
 
@@ -48,6 +50,7 @@ class ExpedienteUpdate(BaseModel):
 
 
 class ExpedienteRead(BaseModel):
+    ejercicio: Ejercicio | None = None
     id: str
     numero_interno: str
     numero_gdeba: Optional[str]

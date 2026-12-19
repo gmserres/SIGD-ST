@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, String, Text, Uuid,
+    CheckConstraint, Date, DateTime, ForeignKey, Index, JSON, Numeric, String, Text, Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,8 @@ class ContratacionModel(Base):
     proveedor_id: Mapped[str] = mapped_column(
         Uuid(as_uuid=False), ForeignKey(ProveedorModel.id_proveedor, ondelete="RESTRICT"), nullable=False
     )
+    ejercicio: Mapped[int | None]
+    encuadre_uc: Mapped[dict | None] = mapped_column(JSON)
     proveedor_cuit: Mapped[str] = mapped_column(String(11), nullable=False)
     proveedor_razon_social: Mapped[str | None] = mapped_column(String(255))
     objeto: Mapped[str] = mapped_column(Text, nullable=False)

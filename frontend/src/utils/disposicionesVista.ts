@@ -1,3 +1,5 @@
+import { normalizarNumeroOP } from './identidadOP';
+
 export type EstadoFilaDisposicion = 'PENDIENTE' | 'BORRADOR' | 'EMITIDA' | 'FORMALIZADA' | 'CONSULTANDO' | 'NO_DISPONIBLE';
 
 export type FilaDisposicion = {
@@ -6,7 +8,7 @@ export type FilaDisposicion = {
 };
 
 export const etiquetasDisposicion: Record<EstadoFilaDisposicion, string> = {
-  PENDIENTE: 'OP sin disposición', BORRADOR: 'Borrador', EMITIDA: 'Emitida',
+  PENDIENTE: 'Liquidación sin disposición', BORRADOR: 'Borrador', EMITIDA: 'Emitida',
   FORMALIZADA: 'Formalizada', CONSULTANDO: 'Consultando…', NO_DISPONIBLE: 'Consulta no disponible',
 };
 
@@ -18,7 +20,8 @@ export function filtrarDisposiciones(filas: FilaDisposicion[], busqueda: string,
   const normalizar = (valor: string) => valor.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
   const buscar = normalizar(busqueda);
   return filas.filter((fila) => (!estado || (estado === 'BLOQUEADA' ? Boolean(fila.bloqueo) : fila.estado === estado))
-    && [fila.numero, fila.op, fila.proveedor].some((valor) => normalizar(valor || '').includes(buscar)));
+    && ([fila.numero, fila.op, fila.proveedor].some((valor) => normalizar(valor || '').includes(buscar))
+      || (fila.op && normalizarNumeroOP(fila.op) === normalizarNumeroOP(busqueda))));
 }
 
 export function esOPCandidata(doc: { estado_op?: string | null; numero_op?: string | null }) {

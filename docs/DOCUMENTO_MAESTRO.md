@@ -171,6 +171,14 @@ Registrar como mejora pendiente los mensajes de error de conexión en castellano
 
 **PRE-01-B2.1 cerrada.** El maestro PostgreSQL incorpora controles fiscales, permisos explícitos, historial administrativo y razón social histórica para nuevas contrataciones mediante la migración `20261217_0033`. La importación SICOINCE requiere vista previa y confirmación expresa. La validación del 17/12/2026 confirmó 25 altas, una actuación por proveedor y una segunda vista previa sin candidatos a alta. También comprobó la disponibilidad del proveedor importado en el selector de Fondo Compensador. El padrón real se conserva fuera de Git y la carga institucional se hará según DI-001. [Validación final y pendientes de PRE-01-B4](PRE_01_B2_1_D_VALIDACION.md)
 
+### Configuración institucional y Liquidaciones de Pago
+
+**PRE-01-B2.2-B cerrada técnica y funcionalmente.** La conformidad manual de V04 del 19/12/2026 completó la matriz V01 a V06. B22-INC-01 adopta el número de Liquidación de Pago SICOINCE como identidad del pago distrital y la revisión `20261217_0035` protege su unicidad por distrito, fondo, ejercicio y correlativo. El artículo 2° usa la identidad confirmada y el artículo 4° conserva la imputación acreditada. El cierre abarca la implementación y validación técnica y funcional en prueba. N-01 se mantiene abierta para la adecuación institucional. [Acta y matriz final](B22_CIERRE_01.md)
+
+La interfaz consulta la evaluación general antes de habilitar la emisión. La siguiente transición propuesta es aprobar el alcance y la priorización de PRE-01-B4, comenzando por las acciones contextuales de Fondo Compensador. La implementación de PRE-01-B4 queda pendiente de autorización. [Inventario de interfaz](PRE_01_B4_INVENTARIO_UX.md)
+
+DF-05 fija la fórmula institucional completa para nuevas disposiciones FC. DF-06 se validó con configuración de prueba en un clúster separado. B22-CONS-01 confirmó el archivo del caso positivo y la identidad binaria del Word. B22-CONS-02 formalizó un protocolo complementario y B22-CONS-03 verificó sus escenarios en entornos aislados. [Auditoría](B22_CONS_01_AUDITORIA.md) · [Pruebas complementarias](B22_CONS_03_RESULTADOS.md)
+
 ### Alcance de SI-01
 
 - Captura SUNA 1.0.3 obtiene el PNG de la ficha. SIGD-ST recupera el ID SUNA desde el nombre del archivo, admite sufijos de descarga de Chrome y distingue el ID de origen de la numeración interna.

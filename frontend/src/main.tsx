@@ -28,7 +28,7 @@ import { consultarArchivoDocumento, descargarArchivoDisposicion } from './api/do
 import { ApiError } from './api/apiError';
 import { authenticatedFetch as fetch } from './api/auth';
 import { respuestaDetalleVigente, suscribirRefrescoPorMutacion } from './api/mutationRefresh.mjs';
-import { formatearFechaArgentina, formatearFechaHoraArgentina } from './utils/fechas';
+import { configurarZonaHorariaInstitucional, fechaInstitucionalISO as fechaLocalISO, formatearFechaArgentina, formatearFechaHoraArgentina } from './utils/fechas';
 import { normalizarNumeroOP } from './utils/identidadOP';
 import { HistorialActuaciones } from './components/ui/HistorialActuaciones';
 import type { EventoHistorial, ReferenciaHistorial } from './utils/historial';
@@ -48,6 +48,9 @@ import { esOPCandidata, estadoDisposicion } from './utils/disposicionesVista';
 import { ProveedorActualCard } from './components/proveedores/ProveedorActualCard';
 import { ProveedoresAdmin } from './components/proveedores/ProveedoresAdmin';
 import { CompletitudExpedienteCard } from './components/expedientes/CompletitudExpedienteCard';
+import { ConfiguracionInstitucional } from './components/expedientes/ConfiguracionInstitucional';
+import { rutaConfiguracion } from './api/configuracionInstitucional';
+import type { ParametrosInstitucionales } from './api/configuracionInstitucional';
 import { ContratacionesAltaTable } from './components/expedientes/ContratacionesAltaTable';
 import { ControlEconomicoContractual, EstadoContrato } from './components/expedientes/ControlEconomicoContractual';
 import { ExpedienteEconomia } from './components/expedientes/ExpedienteEconomia';
@@ -78,11 +81,7 @@ const procedenciasDisponibles = [
   'CORREO ELECTRÓNICO',
   'OTRA',
 ];
-const fondosIntervinientesDisponibles = [
-  'FONDO_COMPENSADOR',
-  'CUFP',
-  'OTRO',
-];
+type FondoCatalogo = { codigo: string; denominacion: string; operativo: boolean };
 
 type Pantalla = 'inicio' | 'nuevo' | 'expedientes' | 'detalle' | 'solicitudes' | 'administracion';
 type TabGestionSolicitud = 'tramitacion' | 'historial';
@@ -110,6 +109,7 @@ const filtrosAvanzadosSolicitudesIniciales = {
 };
 
 type Expediente = {
+  ejercicio?: number | null;
   id: string;
   numero_interno: string;
   numero_gdeba?: string | null;
@@ -236,13 +236,14 @@ type AnalisisOP = {
   proveedor: string | null;
   cuit: string | null;
   fondo: string | null;
-  orden_pago: string | null;
   liquidacion: string | null;
+  documento_registrado?: { numero_op?: string | null } | null;
   fecha_op: string | null;
   importe_bruto: string | number | null;
   importe_neto: string | number | null;
   importe_total_retenciones?: string | number | null;
-  valor_uc: number;
+  valor_uc: number | string | null;
+  contexto_uc?: { importe_base: string; vigencia_desde: string; vigencia_hasta: string | null } | null;
   norma_uc: string;
   cantidad_uc: number | null;
   procedimiento: string | null;
@@ -267,7 +268,8 @@ function formatearCantidadUC(valor: string | number | null | undefined) {
   if (!Number.isFinite(cantidad)) return String(valor);
 
   return new Intl.NumberFormat('es-AR', {
-    maximumFractionDigits: 20,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
     useGrouping: true,
   }).format(cantidad);
 }
@@ -278,13 +280,6 @@ function formatearFechaHora(valor: string) {
 
 function formatearFecha(valor: string) {
   return formatearFechaArgentina(valor);
-}
-
-function fechaLocalISO(fecha = new Date()) {
-  const anio = fecha.getFullYear();
-  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
-  const dia = String(fecha.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
 }
 
 function normalizarTextoBusqueda(valor: unknown) {
@@ -330,7 +325,7 @@ function textoMetadata(metadatos: Record<string, string | number | boolean | nul
 
 function identidadAdministrativaOP(metadatos: Record<string, string | number | boolean | null>) {
   const numero = textoMetadata(metadatos, 'numero_op');
-  return numero ? `OP ${normalizarNumeroOP(numero)}` : 'OP sin número registrado';
+  return numero ? `Liquidación ${normalizarNumeroOP(numero)}` : 'Liquidación sin número registrado';
 }
 
 function claseEstado(estado: string) {
@@ -377,7 +372,7 @@ function IndicadorBinario({ completo }: { completo: boolean }) {
 
 function diagnosticoIA(analisis: AnalisisOP | null) {
   if (!analisis || !analisis.op_detectada) {
-    return { color: 'rojo', etiqueta: 'Sin análisis documental', riesgo: 'ALTO', porcentaje: 0, resumen: 'Todavía no hay datos suficientes para emitir un diagnóstico.', recomendacion: 'Cargar una Orden de Pago y ejecutar el análisis documental.', accion: 'Analizar documentación' };
+    return { color: 'rojo', etiqueta: 'Sin análisis documental', riesgo: 'ALTO', porcentaje: 0, resumen: 'Todavía no hay datos suficientes para emitir un diagnóstico.', recomendacion: 'Cargar una Liquidación de Pago y ejecutar el análisis documental.', accion: 'Analizar documentación' };
   }
 
   if (analisis.bloqueos_deterministicos?.length) {
@@ -388,7 +383,7 @@ function diagnosticoIA(analisis: AnalisisOP | null) {
       porcentaje: 0,
       resumen: analisis.bloqueos_deterministicos.join(' '),
       recomendacion: 'No continuar hasta resolver los bloqueos determinísticos informados por el backend.',
-      accion: 'Regularizar la OP',
+      accion: 'Regularizar la liquidación',
     };
   }
 
@@ -411,11 +406,11 @@ function diagnosticoIA(analisis: AnalisisOP | null) {
   const faltantesCriticos = analisis.faltantes.length;
 
   if (porcentaje >= 85 && faltantesCriticos <= 1) {
-    return { color: 'verde', etiqueta: 'Puede continuar', riesgo: 'BAJO', porcentaje, resumen: `He analizado la OP ${normalizarNumeroOP(analisis.orden_pago)} y no observo inconsistencias económicas relevantes.`, recomendacion: 'Puede avanzar a revisión final si la documentación respaldatoria está completa.', accion: 'Continuar trámite' };
+    return { color: 'verde', etiqueta: 'Consistencia económica', riesgo: 'BAJO', porcentaje, resumen: `Se analizó la Liquidación de Pago ${normalizarNumeroOP(analisis.documento_registrado?.numero_op ?? analisis.liquidacion)} y no observo inconsistencias económicas relevantes.`, recomendacion: 'Revisá por separado la documentación, la validación administrativa y los impedimentos de emisión.', accion: 'Revisar requisitos' };
   }
 
   if (tieneEconomia) {
-    return { color: 'amarillo', etiqueta: 'Completar documentación', riesgo: 'MEDIO', porcentaje, resumen: `He interpretado la OP ${normalizarNumeroOP(analisis.orden_pago)}. Las facturas detectadas son consistentes con el monto total, pero todavía hay documentación pendiente.`, recomendacion: 'Solicitar o cargar los faltantes antes de emitir disposición.', accion: 'Completar documentación' };
+    return { color: 'amarillo', etiqueta: 'Completar documentación', riesgo: 'MEDIO', porcentaje, resumen: `Se revisó la Liquidación de Pago ${normalizarNumeroOP(analisis.documento_registrado?.numero_op ?? analisis.liquidacion)}. Las facturas detectadas son consistentes con el monto total, pero todavía hay documentación pendiente.`, recomendacion: 'Solicitar o cargar los faltantes antes de emitir disposición.', accion: 'Completar documentación' };
   }
 
   return { color: 'rojo', etiqueta: 'Requiere revisión', riesgo: 'ALTO', porcentaje, resumen: 'No cuento con información suficiente para recomendar el avance del expediente.', recomendacion: 'Revisar la documentación cargada antes de continuar.', accion: 'Revisión documental' };
@@ -436,7 +431,7 @@ function comparacionDocumental(analisis: AnalisisOP | null) {
       totalOpCentavos: null as bigint | null,
       totalFacturasCentavos: null as bigint | null,
       diferenciaCentavos: null as bigint | null,
-      mensaje: 'No hay información suficiente para comparar OP y facturas.',
+      mensaje: 'No hay información suficiente para comparar la liquidación y las facturas.',
     };
   }
 
@@ -462,7 +457,7 @@ function comparacionDocumental(analisis: AnalisisOP | null) {
       totalOpCentavos,
       totalFacturasCentavos,
       diferenciaCentavos: 0n,
-      mensaje: 'La suma de facturas coincide con el monto total de la OP.',
+      mensaje: 'La suma de facturas coincide con el monto total de la liquidación.',
     };
   }
 
@@ -472,7 +467,7 @@ function comparacionDocumental(analisis: AnalisisOP | null) {
     totalOpCentavos,
     totalFacturasCentavos,
     diferenciaCentavos,
-    mensaje: 'La suma de facturas no coincide con el monto total de la OP.',
+    mensaje: 'La suma de facturas no coincide con el monto total de la liquidación.',
   };
 }
 
@@ -565,7 +560,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [cargandoExpedientes, setCargandoExpedientes] = useState(false);
   const [errorExpedientes, setErrorExpedientes] = useState('');
   const [seleccionado, setSeleccionado] = useState<Expediente | null>(null);
-  const [edicionNumeros, setEdicionNumeros] = useState<{ interno: string; gdeba: string } | null>(null);
+  const [edicionNumeros, setEdicionNumeros] = useState<{ interno: string; gdeba: string; ejercicio?: number } | null>(null);
   const [guardandoNumeros, setGuardandoNumeros] = useState(false);
   const [errorNumeros, setErrorNumeros] = useState('');
   const [contrataciones, setContrataciones] = useState<Contratacion[]>([]);
@@ -688,6 +683,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [solicitudPrioridad, setSolicitudPrioridad] = useState('');
 
   const [numeroInterno, setNumeroInterno] = useState('');
+  const [parametrosInstitucionales, setParametrosInstitucionales] = useState<ParametrosInstitucionales | null>(null);
+  const [catalogoFondos, setCatalogoFondos] = useState<FondoCatalogo[]>([]);
+  const [ejercicioAlta, setEjercicioAlta] = useState<number>();
+  const [ejercicioDecision, setEjercicioDecision] = useState<number>();
   const [numeroGdeba, setNumeroGdeba] = useState('');
   const [idSuna, setIdSuna] = useState('45872');
   const [establecimiento, setEstablecimiento] = useState('');
@@ -1047,6 +1046,16 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     }
 
     await Promise.all([
+      fetch(`${API_URL}${rutaConfiguracion}/parametros`).then(async (res) => {
+        if (res.ok) {
+          const parametros: ParametrosInstitucionales = await res.json();
+          configurarZonaHorariaInstitucional(parametros.zona_horaria);
+          setParametrosInstitucionales(parametros);
+        }
+      }).catch(() => setParametrosInstitucionales(null)),
+      fetch(`${API_URL}/catalogos/fondos-operativos`).then(async (res) => {
+        if (res.ok) setCatalogoFondos(await res.json());
+      }).catch(() => setCatalogoFondos([])),
       fetch(`${API_URL}/catalogos/establecimientos`)
         .then(async (res) => setEstablecimientosSuna(res.ok ? await res.json() : []))
         .catch(() => setEstablecimientosSuna([])),
@@ -1308,7 +1317,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setMensaje('');
 
     try {
-      const ejercicio = new Date().getFullYear();
+      const ejercicio = Number(fechaLocalISO().slice(0, 4));
       const patronNumeroSolicitud = new RegExp(`^SOL-${ejercicio}-(\\d{6})$`);
       const mayorCorrelativo = solicitudes.reduce((mayor, solicitud) => {
         const coincidencia = solicitud.numero_solicitud.match(patronNumeroSolicitud);
@@ -1519,6 +1528,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         body: JSON.stringify({
           numero_interno: expedienteDecisionNumeroInterno,
           numero_gdeba: expedienteDecisionNumeroGdeba || null,
+          ejercicio: ejercicioDecision,
           contrataciones: contratacionesDecision,
         }),
       });
@@ -1772,7 +1782,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       } catch {
         if (solicitudAnalisis === solicitudAnalisisActual.current) {
           setErrorAnalisis(
-            'No fue posible recuperar el análisis vigente de la Orden de Pago.',
+            'No fue posible recuperar el análisis vigente de la Liquidación de Pago.',
           );
         }
       } finally {
@@ -1813,7 +1823,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   function abrirEdicionNumeros() {
     if (!seleccionado || !puedeEditarNumeros) return;
     setErrorNumeros('');
-    setEdicionNumeros({ interno: seleccionado.numero_interno, gdeba: seleccionado.numero_gdeba || '' });
+    setEdicionNumeros({ interno: seleccionado.numero_interno, gdeba: seleccionado.numero_gdeba || '', ejercicio: seleccionado.ejercicio ?? undefined });
   }
 
   async function guardarNumeros() {
@@ -1824,7 +1834,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/datos-administrativos`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ numero_interno: edicionNumeros.interno, numero_gdeba: edicionNumeros.gdeba }),
+        body: JSON.stringify({ numero_interno: edicionNumeros.interno, numero_gdeba: edicionNumeros.gdeba, ejercicio: edicionNumeros.ejercicio }),
       });
       if (!res.ok) {
         const { detail } = await res.json();
@@ -1875,7 +1885,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     const res = await fetch(`${API_URL}/expedientes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ numero_interno: numeroInterno, numero_gdeba: numeroGdeba || null, id_suna: idSuna, establecimiento, establecimiento_ids: establecimientoIds, objeto, contrataciones: contratacionesAlta }),
+      body: JSON.stringify({ numero_interno: numeroInterno, numero_gdeba: numeroGdeba || null, id_suna: idSuna, ejercicio: ejercicioAlta, establecimiento, establecimiento_ids: establecimientoIds, objeto, contrataciones: contratacionesAlta }),
     });
 
     if (!res.ok) {
@@ -1893,21 +1903,21 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   async function subirOP() {
     if (subiendoOP || !permiteIncorporacion || !validacionAdministrativaCompleta) return;
     if (!seleccionado || !archivoOP) {
-      avisar('Seleccioná un archivo PDF de Orden de Pago.', 'error');
+      avisar('Seleccioná un archivo PDF de Liquidación de Pago.', 'error');
       return;
     }
 
     const contratosVigentes = contrataciones.filter((contratacion) => contratacion.estado === 'VIGENTE');
     if (contrataciones.length > 0 && !contratosVigentes.some(({ id }) => id === contratacionOPSeleccionada)) {
-      avisar('Seleccioná la contratación a la que corresponde esta OP.', 'error');
+      avisar('Seleccioná la contratación a la que corresponde esta liquidación.', 'error');
       return;
     }
     if (contrataciones.length > 0 && contratosVigentes.length === 0) {
-      avisar('No hay contrataciones vigentes para asociar nuevas OP.', 'error');
+      avisar('No hay contrataciones vigentes para asociar nuevas liquidaciones.', 'error');
       return;
     }
     if (contrataciones.length === 0) {
-      avisar('Registrá primero la regularización contractual antes de incorporar una nueva OP.', 'error');
+      avisar('Registrá primero la regularización contractual antes de incorporar una nueva liquidación.', 'error');
       return;
     }
 
@@ -1926,7 +1936,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         ++solicitudValidacionActual.current;
         setConsultaValidacion('ERROR');
       }
-      avisar('No se pudo confirmar la carga de la OP. Volvé a consultar el expediente.', 'error');
+      avisar('No se pudo confirmar la carga de la liquidación. Volvé a consultar el expediente.', 'error');
       return;
     } finally {
       setSubiendoOP(false);
@@ -1944,7 +1954,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     if (inputArchivoOP.current) inputArchivoOP.current.value = '';
     setContratacionOPSeleccionada(seleccionarContratoOP(contratosVigentes, ''));
     cerrarIncorporacion('op');
-    avisar('Orden de Pago cargada. Revalidá el expediente antes de emitir una disposición.', 'ok');
+    avisar('Liquidación de Pago cargada. Revalidá el expediente antes de emitir una disposición.', 'ok');
   }
 
   async function subirDocumento() {
@@ -1991,10 +2001,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       await invalidarOP(documentoId, borrador.motivo.trim());
       if (expedienteDetalleActual.current !== seleccionado.id) return;
       setInvalidacionesOP((actuales) => ({ ...actuales, [documentoId]: undefined }));
-      avisar('La OP quedó invalidada y se conserva en el historial.', 'ok');
+      avisar('La liquidación quedó invalidada y se conserva en el historial.', 'ok');
     } catch (error) {
       if (expedienteDetalleActual.current !== seleccionado.id) return;
-      avisar(error instanceof Error ? error.message : 'No fue posible invalidar la OP.', 'error');
+      avisar(error instanceof Error ? error.message : 'No fue posible invalidar la liquidación.', 'error');
     } finally {
       invalidandoOP.current.delete(documentoId);
     }
@@ -2006,12 +2016,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       const disposicion = await obtenerDisposicionOP(seleccionado.id, documentoId);
       if (expedienteDetalleActual.current !== seleccionado.id) return;
       if (disposicion) {
-        avisar('La OP tiene una Disposición emitida o formalizada. Requiere un procedimiento administrativo específico y no admite invalidación ordinaria.', 'error');
+        avisar('La liquidación tiene una Disposición emitida o formalizada. Requiere un procedimiento administrativo específico y no admite invalidación ordinaria.', 'error');
         return;
       }
       setInvalidacionesOP((actuales) => actuales[documentoId] ? actuales : { ...actuales, [documentoId]: { motivo: '', confirmado: false } });
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'No fue posible comprobar si la OP tiene Disposición.', 'error');
+      avisar(error instanceof Error ? error.message : 'No fue posible comprobar si la liquidación tiene Disposición.', 'error');
     }
   }
 
@@ -2031,14 +2041,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     if (data.modo === 'EXTRACCION_FALLIDA') {
       avisar(
-        'La Orden de Pago fue incorporada al expediente, pero no fue posible '
+        'La Liquidación de Pago fue incorporada al expediente, pero no fue posible '
           + 'extraer la información necesaria para generar la disposición.',
         'error',
       );
       return;
     }
 
-    avisar(data.op_detectada ? 'Orden de Pago analizada correctamente.' : 'No se encontró OP cargada para analizar.', data.op_detectada ? 'ok' : 'error');
+    avisar(data.op_detectada ? 'Liquidación de Pago analizada correctamente.' : 'No se encontró una Liquidación de Pago cargada para analizar.', data.op_detectada ? 'ok' : 'error');
   }
 
   async function consultarValidacion() {
@@ -2403,8 +2413,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       obligatorio: seleccionado?.tipo_tramite === 'FONDO_COMPENSADOR',
     }] : []),
     ...(seleccionado?.tipo_tramite === 'FONDO_COMPENSADOR' ? [{
-      texto: 'Contratación vigente asociada a cada OP.',
-      accion: 'Completar la contratación y vincular cada OP.',
+      texto: 'Contratación vigente asociada a cada liquidación.',
+      accion: 'Completar la contratación y vincular cada liquidación.',
       completo: contrataciones.some((contratacion) => contratacion.estado === 'VIGENTE'),
       obligatorio: true,
     }] : []),
@@ -2471,7 +2481,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     },
     {
       id: 'op',
-      texto: 'Orden de Pago',
+      texto: 'Liquidación de Pago',
       estado: etapasOPCompletas
         ? 'completed'
         : opConExtraccionFallida
@@ -2592,7 +2602,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       || (evento.entidad_origen === 'CONTRATACION' ? evento.entidad_origen_id : null)));
     const proveedorRelacionado = contrataciones.find((item) => item.id === documento?.contratacion_id)?.proveedor_razon_social;
     if (evento.documento_op_id || numeroOP || documento?.tipo === 'OP') referencias.push({
-      tipo: 'documento', id: documento?.id, etiqueta: numeroOP ? `OP ${normalizarNumeroOP(numeroOP)}` : 'OP sin número registrado',
+      tipo: 'documento', id: documento?.id, etiqueta: numeroOP ? `Liquidación ${normalizarNumeroOP(numeroOP)}` : 'Liquidación sin número registrado',
       busqueda: documento ? [documento.nombre_archivo, documento.cuit_op, proveedorRelacionado].filter(Boolean).join(' ') : undefined,
     });
     else if (documento) referencias.push({ tipo: 'documento', id: documento.id, etiqueta: documento.nombre_archivo });
@@ -2689,7 +2699,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     if (opConExtraccionFallida) {
       return {
-        descripcion: 'La Orden de Pago fue incorporada, pero requiere revisión antes de continuar.',
+        descripcion: 'La Liquidación de Pago fue incorporada, pero requiere revisión antes de continuar.',
         etiqueta: 'Revisar documentación',
         ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
@@ -2697,16 +2707,16 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     if (opAnalizadaCorrectamente) {
       return {
-        descripcion: 'Administre el control y la Disposición desde cada Orden de Pago.',
-        etiqueta: 'Ver Órdenes de Pago',
+        descripcion: 'Administre el control y la Disposición desde cada Liquidación de Pago.',
+        etiqueta: 'Ver Liquidaciones de Pago',
         ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
     }
 
     if (tieneOP) {
       return {
-        descripcion: 'La Orden de Pago fue incorporada y está pendiente de análisis.',
-        etiqueta: 'Analizar Orden de Pago',
+        descripcion: 'La Liquidación de Pago fue incorporada y está pendiente de análisis.',
+        etiqueta: 'Analizar Liquidación de Pago',
         ejecutar: () => {
           setTabDetalle('documentos');
           setMostrarAnalisis(true);
@@ -2717,8 +2727,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     if (validacionAdministrativaCompleta) {
       return {
-        descripcion: 'La validación administrativa está completa. Corresponde incorporar la Orden de Pago.',
-        etiqueta: 'Incorporar Orden de Pago',
+        descripcion: 'La validación administrativa está completa. Corresponde incorporar la Liquidación de Pago.',
+        etiqueta: 'Incorporar Liquidación de Pago',
         ejecutar: () => abrirPestanaExpediente('documentos', 'expediente-documentos'),
       };
     }
@@ -2808,7 +2818,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
           <div className="brand-institution">
             <img
               src="/branding/logo-consejo-escolar-general-alvarado.png"
-              alt="Consejo Escolar General Alvarado"
+              alt={parametrosInstitucionales?.organismo ?? "Consejo Escolar"}
             />
             <span>Secretaría Técnica</span>
           </div>
@@ -2850,7 +2860,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
           <div className="topbar-actions">
             <div className="institutional-context">
               <strong>Secretaría Técnica</strong>
-              <span>Consejo Escolar General Alvarado</span>
+              <span>{parametrosInstitucionales?.organismo ?? "Consejo Escolar"}</span>
             </div>
             <UserMenu name={usuarioSesion.nombre} role={usuarioSesion.rol} onLogout={salirConGuardia} />
           </div>
@@ -2903,7 +2913,11 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             <label>Objeto</label>
             <textarea value={objeto} onChange={(e) => setObjeto(e.target.value)} />
 
-            <ContratacionesAltaTable value={contratacionesAlta} onChange={setContratacionesAlta} />
+            <label>Ejercicio del expediente<input type="number" min={1900} max={9999}
+              value={ejercicioAlta ?? parametrosInstitucionales?.ejercicio ?? ''}
+              onChange={(evento) => setEjercicioAlta(evento.target.valueAsNumber || undefined)} /></label>
+            <ContratacionesAltaTable value={contratacionesAlta} onChange={setContratacionesAlta}
+              ejercicioExpediente={ejercicioAlta ?? parametrosInstitucionales?.ejercicio} />
 
             <button className="primary" onClick={crearExpediente} disabled={contratacionesAlta.length === 0}>Crear expediente</button>
           </section>
@@ -3459,9 +3473,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                                       ? 'Disponible para decisiones aprobatorias'
                                       : 'Seleccionar fondo'}
                                   </option>
-                                  {fondosIntervinientesDisponibles.map((fondo) => (
+                                  {catalogoFondos.map(({ codigo: fondo, denominacion, operativo }) => (
                                     <option key={fondo} value={fondo}>
-                                      {etiquetaFondoInterviniente(fondo)}
+                                      {denominacion}{!operativo ? " (sin circuito)" : ""}
                                     </option>
                                   ))}
                                 </select>
@@ -3584,7 +3598,11 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                                               onChange={(e) => setExpedienteDecisionNumeroGdeba(e.target.value)}
                                             />
 
-                                            <ContratacionesAltaTable value={contratacionesDecision} onChange={setContratacionesDecision} compact />
+                                            <label>Ejercicio del expediente<input type="number" min={1900} max={9999}
+                                              value={ejercicioDecision ?? parametrosInstitucionales?.ejercicio ?? ''}
+                                              onChange={(evento) => setEjercicioDecision(evento.target.valueAsNumber || undefined)} /></label>
+                                            <ContratacionesAltaTable value={contratacionesDecision} onChange={setContratacionesDecision}
+                                              ejercicioExpediente={ejercicioDecision ?? parametrosInstitucionales?.ejercicio} compact />
 
                                             <div className="actions">
                                               <button
@@ -3740,6 +3758,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         <input maxLength={255} value={edicionNumeros.gdeba} disabled={guardandoNumeros}
                           onChange={(e) => setEdicionNumeros({ ...edicionNumeros, gdeba: e.target.value })} />
                       </label>
+                      <label>Ejercicio del expediente
+                        <input type="number" min={1900} max={9999} value={edicionNumeros.ejercicio ?? ''}
+                          onChange={(e) => setEdicionNumeros({ ...edicionNumeros, ejercicio: e.target.valueAsNumber || undefined })} />
+                      </label>
                       {errorNumeros && <p role="alert">{errorNumeros}</p>}
                       <div className="modal-datos-acciones">
                         <Button variant="neutral" disabled={guardandoNumeros} onClick={() => setEdicionNumeros(null)}>Cancelar</Button>
@@ -3832,7 +3854,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                     </section>
                     <section className="card">
                       <CompactTable caption="Disposiciones emitidas y formalizadas">
-                        <thead><tr><th scope="col">Disposición</th><th scope="col">OP</th><th scope="col">Importe</th><th scope="col">Estado</th></tr></thead>
+                        <thead><tr><th scope="col">Disposición</th><th scope="col">Liquidación de Pago</th><th scope="col">Importe</th><th scope="col">Estado</th></tr></thead>
                         <tbody>{disposicionesEmitidas.length ? disposicionesEmitidas.map((acto) => <tr key={acto.id_disposicion}>
                           <td><button className="link e33-detail-link" type="button" onClick={() => abrirDetalleDisposicion(
                             acto.documento_op_id || idDisposicionLegacy
@@ -3866,6 +3888,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 </>,
                 contrataciones: <>
             {seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && <ControlEconomicoContractual
+              ejercicioExpediente={seleccionado.ejercicio ?? undefined}
               key={seleccionado.id}
               expedienteId={seleccionado.id}
               estadoExpediente={seleccionado.estado}
@@ -3891,10 +3914,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   <section id="expediente-documentos" className="card b1-documents expediente-scroll-target">
                     {permiteIncorporacion && <div className="b1-upload-actions ds-actions">
                       <Button id="incorporar-op" variant="primary" disabled={!validacionAdministrativaCompleta || !contratosElegiblesOP.length}
-                        onClick={() => { setMensaje(''); setIncorporacion('op'); }}>Incorporar OP</Button>
+                        onClick={() => { setMensaje(''); setIncorporacion('op'); }}>Incorporar Liquidación de Pago</Button>
                       <Button id="incorporar-documento" onClick={() => { setMensaje(''); setIncorporacion('documento'); }}>Incorporar documento</Button>
                     </div>}
-                    {permiteIncorporacion && !contratosElegiblesOP.length && <p className="muted">Para incorporar una OP, registrá una contratación vigente.</p>}
+                    {permiteIncorporacion && !contratosElegiblesOP.length && <p className="muted">Para incorporar una liquidación, registrá una contratación vigente.</p>}
                     <TablaDocumentosExpediente filas={documentos.map((doc) => {
                       const contrato = contrataciones.find((item) => item.id === doc.contratacion_id);
                       const { cuitIncompatible, acto } = contextoOperativoOP(doc);
@@ -3910,14 +3933,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                     })} historico={expedienteTerminal} onAbrir={(doc) => abrirDetalleDocumento(doc.id)} onArchivo={(doc, modo) => { void consultarArchivo(doc, modo); }} />
                   </section>
                   {permiteIncorporacion && <>
-                    <Modal title="Incorporar Orden de Pago" className="b1-modal" open={incorporacion === 'op'}
+                    <Modal title="Incorporar Liquidación de Pago" className="b1-modal" open={incorporacion === 'op'}
                       onRequestClose={() => { if (!subiendoOP) cerrarIncorporacion('op'); }}>
                       {incorporacion === 'op' && mensaje && <Notice title={mensaje} tone={mensajeTipo === 'error' ? 'danger' : 'info'} />}
                       {!validacionAdministrativaCompleta && <Notice tone="warning" title={textoValidacionAdministrativa[consultaValidacion]}>
-                        {consultaValidacion === 'PENDIENTE' ? 'Validá o revalidá el expediente para incorporar otra OP.' : 'Esperá o volvé a consultar antes de continuar.'}
+                        {consultaValidacion === 'PENDIENTE' ? 'Validá o revalidá el expediente para incorporar otra liquidación.' : 'Esperá o volvé a consultar antes de continuar.'}
                       </Notice>}
                       {!contratosElegiblesOP.length && <Notice tone="warning" title="No hay contrataciones vigentes">
-                        Registrá una contratación vigente antes de incorporar una OP.
+                        Registrá una contratación vigente antes de incorporar una liquidación.
                       </Notice>}
                       <form className="b1-upload-form" onSubmit={(event) => { event.preventDefault(); void subirOP(); }}>
                         <Field label="Contratación asociada">{(props) => <select {...props} required value={contratacionOPSeleccionada}
@@ -3929,14 +3952,14 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         </select>}</Field>
                         {contratosElegiblesOP.filter(({ id }) => id === contratacionOPSeleccionada).map((contrato) =>
                           <p key={contrato.id}>Saldo contractual actual <strong>{moneda(contrato.saldo_pendiente)}</strong></p>)}
-                        <Field label="Archivo PDF de la OP">{(props) => <input {...props} type="file" accept=".pdf"
+                        <Field label="Archivo PDF de la liquidación">{(props) => <input {...props} type="file" accept=".pdf"
                           ref={inputArchivoOP} disabled={subiendoOP} onChange={(e) => setArchivoOP(e.target.files?.[0] || null)} />}</Field>
                         <div className="ds-actions">
                           <Button variant="neutral" disabled={subiendoOP} onClick={() => cerrarIncorporacion('op')}>Cerrar</Button>
                           <Button type="submit" variant="primary" disabled={!incorporacionOPHabilitada({
                             permiso: permiteIncorporacion, validacionVigente: validacionAdministrativaCompleta, enviando: subiendoOP,
                             tieneArchivo: Boolean(archivoOP), vigentes: contratosElegiblesOP, seleccion: contratacionOPSeleccionada,
-                          })}>{subiendoOP ? 'Incorporando…' : 'Incorporar OP'}</Button>
+                          })}>{subiendoOP ? 'Incorporando…' : 'Incorporar Liquidación de Pago'}</Button>
                         </div>
                       </form>
                     </Modal>
@@ -3985,9 +4008,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                     const open = documentoDetalle === doc.id && tabDetalle === 'documentos';
                     const borradorInvalidacion = invalidacionesOP[doc.id];
                     const bloqueos = !esOP || invalida ? [] : [
-                      ...(cuitIncompatible ? ['El CUIT de la OP difiere del proveedor contratado.'] : []),
-                      ...(estadoDocumento(doc) === 'PENDIENTE_IDENTIFICACION' && !expedienteTerminal ? ['El número de OP está pendiente de identificación.'] : []),
-                      ...(!doc.contratacion_id ? ['La OP no tiene una contratación vinculada.'] : []),
+                      ...(cuitIncompatible ? ['El CUIT de la liquidación difiere del proveedor contratado.'] : []),
+                      ...(estadoDocumento(doc) === 'PENDIENTE_IDENTIFICACION' && !expedienteTerminal ? ['El número de liquidación está pendiente de identificación.'] : []),
+                      ...(!doc.contratacion_id ? ['La liquidación no tiene una contratación vinculada.'] : []),
                       ...(!expedienteTerminal && !circuitoLegacy && !validacionAdministrativaCompleta
                         ? [`${textoValidacionAdministrativa[consultaValidacion]}. La emisión está bloqueada.`] : []),
                     ];
@@ -4037,7 +4060,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                           soloLectura={soloConsulta} permiteControl={acciones.controlar} integradaEnOP
                         />
                         {acciones.invalidar && <div className="op-invalidation-area">
-                          {!borradorInvalidacion ? <Button variant="critical" onClick={() => void prepararInvalidacionOP(doc.id)}>Invalidar OP</Button>
+                          {!borradorInvalidacion ? <Button variant="critical" onClick={() => void prepararInvalidacionOP(doc.id)}>Invalidar Liquidación de Pago</Button>
                             : <div className="contract-inline-editor">
                               <Field label="Motivo obligatorio">{(props) => <textarea {...props} value={borradorInvalidacion.motivo}
                                 onChange={(event) => {
@@ -4048,7 +4071,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                                 const confirmado = event.target.checked;
                                 setInvalidacionesOP((actuales) => ({ ...actuales, [doc.id]: { ...borradorInvalidacion, confirmado } }));
                               }}>
-                                Confirmo que esta OP debe invalidarse y que quedará registrada en el historial.
+                                Confirmo que esta liquidación debe invalidarse y que quedará registrada en el historial.
                               </Checkbox>
                               <div className="ds-actions">
                                 <Button variant="neutral" onClick={() => setInvalidacionesOP((actuales) => ({ ...actuales, [doc.id]: undefined }))}>Cancelar</Button>
@@ -4068,22 +4091,22 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       {!expedienteTerminal && puedeOperarDocumentos && <Button variant="primary" onClick={analizarOP}>Ejecutar análisis</Button>}
                     </div>
                     {cargandoAnalisis ? (
-                      <p className="empty">Recuperando análisis de la Orden de Pago...</p>
+                      <p className="empty">Recuperando análisis de la Liquidación de Pago...</p>
                     ) : errorAnalisis ? (
                       <div className="warning-panel">{errorAnalisis}</div>
                     ) : !analisis ? (
                       <p className="empty">Ejecutá el análisis para ver el resumen inteligente del expediente.</p>
                     ) : !analisis.op_detectada ? (
-                      <div className="warning-panel">No existe OP cargada para analizar.</div>
+                      <div className="warning-panel">No existe una Liquidación de Pago cargada para analizar.</div>
                     ) : analisis.modo === 'EXTRACCION_FALLIDA' ? (
                       <div className="warning-panel">
                         <strong>
-                          La Orden de Pago fue incorporada al expediente, pero no fue
+                          La Liquidación de Pago fue incorporada al expediente, pero no fue
                           posible extraer la información necesaria para generar la
                           disposición.
                         </strong>
                         <p>
-                          No fue posible leer correctamente el contenido de la Orden de Pago.
+                          No fue posible leer correctamente el contenido de la Liquidación de Pago.
                         </p>
                       </div>
                     ) : (
@@ -4131,7 +4154,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                             <h4>{comparacion.estado}</h4>
                             <p>{comparacion.mensaje}</p>
                             <dl>
-                              <dt>Total OP</dt><dd>{formatearCentavosARS(comparacion.totalOpCentavos)}</dd>
+                              <dt>Total de la liquidación</dt><dd>{formatearCentavosARS(comparacion.totalOpCentavos)}</dd>
                               <dt>Total facturas</dt><dd>{formatearCentavosARS(comparacion.totalFacturasCentavos)}</dd>
                               <dt>Diferencia</dt><dd>{formatearCentavosARS(comparacion.diferenciaCentavos)}</dd>
                             </dl>
@@ -4149,13 +4172,15 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                           <div><strong>Proveedor</strong><p>{analisis.proveedor}</p></div>
                           <div><strong>CUIT</strong><p>{analisis.cuit}</p></div>
                           <div><strong>Fondo</strong><p>{analisis.fondo}</p></div>
-                          <div><strong>Liquidación</strong><p>{analisis.liquidacion || '-'}</p></div>
-                          <div><strong>OP</strong><p>{normalizarNumeroOP(analisis.orden_pago)}</p></div>
-                          <div><strong>Fecha OP</strong><p>{analisis.fecha_op ? formatearFechaArgentina(analisis.fecha_op) : '-'}</p></div>
+                          <div><strong>Liquidación de Pago</strong><p>{normalizarNumeroOP(analisis.documento_registrado?.numero_op ?? analisis.liquidacion)}</p></div>
+                          <div><strong>Fecha de emisión de la liquidación</strong><p>{analisis.fecha_op ? formatearFechaArgentina(analisis.fecha_op) : '-'}</p></div>
                           <div><strong>Importe bruto</strong><p>{moneda(analisis.importe_bruto)}</p></div>
                           <div><strong>Importe neto</strong><p>{moneda(analisis.importe_neto)}</p></div>
                           <div><strong>Total retenciones</strong><p>{moneda(analisis.importe_total_retenciones)}</p></div>
-                          <div><strong>UC</strong><p>{formatearCantidadUC(analisis.cantidad_uc)}</p></div>
+                          {analisis.contexto_uc && <div><strong>Importe contractual base</strong><p>{moneda(analisis.contexto_uc.importe_base)}</p></div>}
+                          {analisis.contexto_uc && <div><strong>Vigencia de la configuración UC</strong><p>{formatearFechaArgentina(analisis.contexto_uc.vigencia_desde)}{analisis.contexto_uc.vigencia_hasta ? ` a ${formatearFechaArgentina(analisis.contexto_uc.vigencia_hasta)}` : ' · sin fecha de fin'}</p></div>}
+                          <div><strong>Valor unitario de la UC</strong><p>{analisis.valor_uc == null ? '—' : moneda(analisis.valor_uc)}</p></div>
+                          <div><strong>Cantidad de UC</strong><p>{formatearCantidadUC(analisis.cantidad_uc)}</p></div>
                           <div><strong>Procedimiento</strong><p>{analisis.procedimiento}</p></div>
                           <div><strong>Norma</strong><p>{analisis.norma_uc}</p></div>
                         </div>
@@ -4163,7 +4188,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         <div className="subcard">
                           <h4>Checklist inteligente</h4>
                           <div className="checklist-grid">
-                            <p className={analisis.op_detectada ? 'ok' : 'warn'}><IndicadorBinario completo={analisis.op_detectada} /> OP cargada</p>
+                            <p className={analisis.op_detectada ? 'ok' : 'warn'}><IndicadorBinario completo={analisis.op_detectada} /> Liquidación cargada</p>
                             <p className={analisis.proveedor ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.proveedor)} /> Proveedor</p>
                             <p className={analisis.cuit ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.cuit)} /> CUIT</p>
                             <p className={analisis.documentos_comerciales.length ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.documentos_comerciales.length)} /> Facturas liquidadas</p>
@@ -4178,20 +4203,20 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         <div className="subcard evidence-card">
                           <h4>Evidencias verificadas</h4>
                           <p className="muted">
-                            El sistema controla si el requisito está acreditado: archivo, checklist o dato automático de la OP.
+                            El sistema controla si el requisito está acreditado: archivo, checklist o dato automático de la liquidación.
                           </p>
                           <div className="evidence-grid">
-                            <p className="ok"><CircleCheck className="inline-status-icon" aria-hidden="true" /> OP <span>PDF cargado</span></p>
-                            <p className={analisis.proveedor ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.proveedor)} /> Proveedor <span>Dato OP</span></p>
-                            <p className={analisis.cuit ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.cuit)} /> CUIT <span>Dato OP</span></p>
-                            <p className={analisis.documentos_comerciales.length ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.documentos_comerciales.length)} /> Facturas <span>{analisis.documentos_comerciales.length ? 'Detectadas en OP' : 'Archivo o checklist'}</span></p>
+                            <p className="ok"><CircleCheck className="inline-status-icon" aria-hidden="true" /> Liquidación <span>PDF cargado</span></p>
+                            <p className={analisis.proveedor ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.proveedor)} /> Proveedor <span>Dato de la liquidación</span></p>
+                            <p className={analisis.cuit ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.cuit)} /> CUIT <span>Dato de la liquidación</span></p>
+                            <p className={analisis.documentos_comerciales.length ? 'ok' : 'warn'}><IndicadorBinario completo={Boolean(analisis.documentos_comerciales.length)} /> Facturas <span>{analisis.documentos_comerciales.length ? 'Detectadas en la liquidación' : 'Archivo o checklist'}</span></p>
                             <p className={!analisis.faltantes.includes('Remito o conformidad firmada') ? 'ok' : 'warn'}><IndicadorBinario completo={!analisis.faltantes.includes('Remito o conformidad firmada')} /> Remito / conformidad <span>Archivo o checklist</span></p>
                             <p className={!analisis.faltantes.includes('Validación CAE') ? 'ok' : 'warn'}><IndicadorBinario completo={!analisis.faltantes.includes('Validación CAE')} /> CAE <span>Consulta, archivo o checklist</span></p>
                             <p className={!analisis.faltantes.includes('Certificado Fiscal ARBA') ? 'ok' : 'warn'}><IndicadorBinario completo={!analisis.faltantes.includes('Certificado Fiscal ARBA')} /> ARBA <span>Archivo o checklist</span></p>
                             <p className={!analisis.faltantes.includes('Constancia ARCA') ? 'ok' : 'warn'}><IndicadorBinario completo={!analisis.faltantes.includes('Constancia ARCA')} /> ARCA <span>Archivo o checklist</span></p>
                           </div>
                           <div className="info-note">
-                            Las retenciones son informativas: las calcula el sistema que emite la OP y no requieren carga documental separada.
+                            Las retenciones son informativas: las calcula el sistema que emite la liquidación y no requieren carga documental separada.
                           </div>
                         </div>
 
@@ -4363,7 +4388,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                     }
                     return <ModalDisposicion titulo={`Disposición${fila.numero ? ` ${fila.numero}` : ''}`} open={abierto} onCerrar={cerrarDetalle}
                       procesando={registrandoFirma || registrandoArchivo}
-                      acciones={<>{onAbrirOP && <Button data-detalle-relacionado onClick={onAbrirOP}>Ver Orden de Pago</Button>}
+                      acciones={<>{onAbrirOP && <Button data-detalle-relacionado onClick={onAbrirOP}>Ver Liquidación de Pago</Button>}
                         {acto?.ruta_docx?.trim() && <Button onClick={() => void descargarDisposicionEmitida(acto)}>Descargar Word</Button>}</>}
                       avisos={<>
                         {!acto && <Notice tone="warning" title={errorDisposicionEmitida || 'Datos de la disposición no disponibles.'} />}
@@ -4372,7 +4397,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         {mensaje && mensajeTipo === 'error' && <Notice tone="danger" title={mensaje} />}
                       </>}
                       general={<DatosDisposicion datos={[
-                        ['Número', fila.numero], ['OP vinculada', acto?.numero_op ? normalizarNumeroOP(acto.numero_op) : null], ['Proveedor', acto?.proveedor],
+                        ['Número', fila.numero], ['Liquidación vinculada', acto?.numero_op ? normalizarNumeroOP(acto.numero_op) : null], ['Proveedor', acto?.proveedor],
                         ['CUIT', acto?.cuit ? formatearCUIT(acto.cuit) : null], ['Establecimiento', acto?.establecimiento],
                         ['Fondo', acto?.fondo_interviniente ? etiquetaFondoInterviniente(acto.fondo_interviniente) : null], ['Importe bruto', acto?.importe == null ? null : moneda(acto.importe)], ['Objeto', acto?.objeto],
                         ['Fecha de emisión', acto?.fecha_emision ? formatearFechaHora(acto.fecha_emision) : null],
@@ -4451,6 +4476,12 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
               </div>
             </section>
 
+            {parametrosInstitucionales && <ConfiguracionInstitucional parametros={parametrosInstitucionales}
+              alActualizar={(parametros) => {
+                configurarZonaHorariaInstitucional(parametros.zona_horaria);
+                setParametrosInstitucionales(parametros);
+              }}
+              puedeGestionar={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion.rol)} />}
             {usuarioSesion.rol === 'ADMINISTRADOR' && <EstablecimientosAdmin actualizarCatalogo={() => void cargarCatalogosIntervencion()} />}
             <ProveedoresAdmin puedeGestionar={usuarioSesion.rol === 'ADMINISTRADOR' || usuarioSesion.rol === 'SECRETARIO_TECNICO'} />
           </div>

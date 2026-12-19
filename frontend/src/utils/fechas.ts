@@ -1,4 +1,12 @@
-const ZONA_ARGENTINA = 'America/Argentina/Buenos_Aires';
+let zonaInstitucional = 'America/Argentina/Buenos_Aires';
+
+export function configurarZonaHorariaInstitucional(zona: string) {
+  zonaInstitucional = zona;
+}
+
+export function fechaInstitucionalISO(fecha = new Date()) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: zonaInstitucional }).format(fecha);
+}
 const FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})/;
 const TIENE_ZONA = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 
@@ -26,6 +34,6 @@ export function formatearFechaHoraArgentina(
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     second: opciones.segundos ? '2-digit' : undefined,
-    timeZone: ZONA_ARGENTINA,
+    timeZone: zonaInstitucional,
   }).format(fecha);
 }

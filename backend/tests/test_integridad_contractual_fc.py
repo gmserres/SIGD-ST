@@ -14,6 +14,7 @@ from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.contratacion_model import ContratacionModel, IdentificacionOPModel
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.parametros_model import ParametrosInstitucionalesModel
 from app.infrastructure.database.models.proveedor_model import ProveedorModel
 from app.schemas.analisis_op import AnalisisOPRead
 from app.schemas.auth import UsuarioRead
@@ -24,11 +25,11 @@ from app.services.contrataciones import ContratacionConflictoError, Contratacion
 from app.infrastructure.database.repositories.expediente_postgres_repository import PostgresExpedienteRepository
 
 
-def analisis(*, cuit="20123456786", importe="50.00", numero="OP-1", razon="Proveedor SA"):
+def analisis(*, cuit="20123456786", importe="50.00", numero="2026-1", razon="Proveedor SA"):
     return AnalisisOPRead(
         expediente_id="EXP-1", documento_op_id="DOC-000001", modo="TEST", op_detectada=True,
-        proveedor=razon, cuit=cuit, fondo="FONDO_COMPENSADOR", orden_pago=numero,
-        liquidacion=None, fecha_op="2026-01-01", importe_bruto=float(importe), importe_neto=45.0,
+        proveedor=razon, cuit=cuit, fondo="FONDO_COMPENSADOR", orden_pago="OP 1/2026",
+        liquidacion=numero, fecha_op="2026-01-01", importe_bruto=float(importe), importe_neto=45.0,
         valor_uc=None, norma_uc=None, cantidad_uc=None, procedimiento=None, articulo=None,
         inciso=None, encuadre_legal=None, documentos_comerciales=[], retenciones=[],
         validaciones=[], advertencias=[], faltantes=[],
@@ -47,6 +48,11 @@ class IntegridadContractualFCTest(unittest.TestCase):
         )
         with self.factory() as session:
             session.add_all([
+                ParametrosInstitucionalesModel(
+                    id=1, ejercicio=2026, organismo="Prueba", codigo_distrito="033",
+                    distrito="Prueba", localidad="Prueba", provincia="Buenos Aires",
+                    dependencia="Prueba", moneda="ARS", zona_horaria="America/Argentina/Buenos_Aires",
+                ),
                 ExpedienteModel(
                     id="EXP-1", numero_interno="1/2026", tipo_tramite="FONDO_COMPENSADOR",
                     estado="BORRADOR", creado=datetime(2026, 1, 1),
@@ -81,6 +87,50 @@ class IntegridadContractualFCTest(unittest.TestCase):
             "EXP-1", documento_id, resultado, self.actor,
         )
 
+    def _documento_de_otro_expediente(self, fondo):
+        with self.factory.begin() as session:
+            cantidad = len(session.scalars(select(ExpedienteModel)).all())
+            expediente = f"EXP-{cantidad + 1}"
+            session.add(ExpedienteModel(
+                id=expediente, numero_interno=f"{cantidad + 1}/2026", tipo_tramite=fondo,
+                estado="BORRADOR", creado=datetime(2026, 1, 1),
+            ))
+            session.flush()
+            documento = DocumentoModel(
+                expediente_id=expediente, tipo="OP", nombre_archivo="liquidacion.pdf",
+                ruta="storage/liquidacion.pdf", fecha_carga=datetime(2026, 1, 2),
+                estado_op="PENDIENTE_IDENTIFICACION",
+            )
+            session.add(documento)
+            session.flush()
+            return expediente, documento.id
+
+    def test_unicidad_transversal_y_sustitucion_en_otro_expediente(self):
+        self._registrar_analisis("DOC-000001", analisis())
+        expediente, documento = self._documento_de_otro_expediente("FONDO_COMPENSADOR")
+        with self.assertRaisesRegex(ContratacionConflictoError, "expediente 1/2026"):
+            self.service.registrar_analisis_op(expediente, documento, analisis(numero="1/2026"), self.actor)
+
+        self.service.invalidar_op("DOC-000001", "Documento cargado por error", self.actor)
+        self.service.registrar_analisis_op(expediente, documento, analisis(numero="2026-00001"), self.actor)
+        with self.factory() as session:
+            reemplazo = session.scalar(select(DocumentoModel).where(DocumentoModel.expediente_id == expediente))
+            self.assertEqual(reemplazo.numero_op, "2026-1")
+            self.assertEqual(reemplazo.liquidacion_original, "2026-00001")
+            self.assertEqual(reemplazo.sustituye_liquidacion_secuencia, 1)
+            self.assertEqual(session.get(DocumentoModel, 1).estado_op, "INVALIDADA")
+        self.assertEqual(self.service.listar("EXP-1")[0].importe_op_validas, Decimal("0.00"))
+
+    def test_identidad_independiente_por_fondo_ejercicio_y_numero(self):
+        self._registrar_analisis("DOC-000001", analisis())
+        for fondo, numero in (
+            ("CUFP", "2026-1"), ("SAE", "2026-1"),
+            ("FONDO_COMPENSADOR", "2027-1"), ("FONDO_COMPENSADOR", "2026-2"),
+        ):
+            with self.subTest(fondo=fondo, numero=numero):
+                expediente, documento = self._documento_de_otro_expediente(fondo)
+                self.service.registrar_analisis_op(expediente, documento, analisis(numero=numero), self.actor)
+
     def test_analisis_rechaza_estados_terminales_sin_persistir_datos(self):
         for estado in ("CERRADO", "ARCHIVADO", "DESISTIDO"):
             with self.subTest(estado=estado):
@@ -109,7 +159,7 @@ class IntegridadContractualFCTest(unittest.TestCase):
             op = session.scalar(select(DocumentoModel).where(DocumentoModel.secuencia == 1))
             self.assertEqual(Decimal("50.00"), op.importe_bruto_op)
             self.assertEqual("20123456786", op.cuit_op)
-            self.assertEqual("OP-1", op.numero_op)
+            self.assertEqual("2026-1", op.numero_op)
             from app.infrastructure.database.mappers.documento_mapper import a_schema
             documento = a_schema(op)
             self.assertEqual(self.contratacion.id, documento.contratacion_id)
@@ -138,13 +188,14 @@ class IntegridadContractualFCTest(unittest.TestCase):
             session.add(DocumentoModel(
                 expediente_id="EXP-1", tipo="OP", nombre_archivo="op2.pdf",
                 ruta="storage/op2.pdf", fecha_carga=datetime(2026, 1, 3),
-                numero_op="OP-1",
+                numero_op="2026-1", liquidacion_distrito="033", liquidacion_fondo="FONDO_COMPENSADOR",
+                liquidacion_original="2026-1",
             ))
             session.commit()
         bloqueos, _ = self.service.diagnosticar_analisis_op(
             "EXP-1", "DOC-000001", analisis()
         )
-        self.assertTrue(any("ya está incorporado" in mensaje.lower() for mensaje in bloqueos))
+        self.assertTrue(any("ya está vigente" in mensaje.lower() for mensaje in bloqueos))
 
     def test_diagnostico_exige_identificacion_y_advierte_razon_social(self):
         bloqueos, advertencias = self.service.diagnosticar_analisis_op(
@@ -159,7 +210,7 @@ class IntegridadContractualFCTest(unittest.TestCase):
             documento.estado_op = "PENDIENTE_IDENTIFICACION"
             session.commit()
         bloqueos, _ = self.service.diagnosticar_analisis_op(
-            "EXP-1", "DOC-000001", analisis(numero="OP-VERIFICABLE")
+            "EXP-1", "DOC-000001", analisis(numero="2026-62")
         )
         self.assertTrue(any("regularización explícita" in mensaje for mensaje in bloqueos))
 
@@ -169,7 +220,7 @@ class IntegridadContractualFCTest(unittest.TestCase):
             session.add(DocumentoModel(
                 expediente_id="EXP-1", tipo="OP", nombre_archivo="op2.pdf", ruta="storage/op2.pdf",
                 fecha_carga=datetime(2026, 1, 3), contratacion_id=self.contratacion.id,
-                importe_bruto_op=Decimal("20"), cuit_op="20123456786", numero_op="OP-2",
+                importe_bruto_op=Decimal("20"), cuit_op="20123456786", numero_op="2026-2",
             ))
             session.commit()
         with self.assertRaises(ContratacionConflictoError):
@@ -280,7 +331,7 @@ class IntegridadContractualFCTest(unittest.TestCase):
             segunda = DocumentoModel(
                 expediente_id="EXP-1", tipo="OP", nombre_archivo="op2.pdf", ruta="storage/op2.pdf",
                 fecha_carga=datetime(2026, 1, 3), contratacion_id=otra.id,
-                importe_bruto_op=Decimal("10"), cuit_op="20123456786", numero_op="OP-2",
+                importe_bruto_op=Decimal("10"), cuit_op="20123456786", numero_op="2026-2",
             )
             session.add(segunda)
             session.flush()
@@ -312,7 +363,7 @@ class IntegridadContractualFCTest(unittest.TestCase):
                 id_disposicion="123e4567-e89b-12d3-a456-426614174001",
                 expediente_id="EXP-1", configuracion_uc_id="CONFIG-1",
                 numero_disposicion="DISP-1", fecha_emision=datetime(2026, 1, 3),
-                fondo_interviniente="FONDO_COMPENSADOR", numero_op="OP-1",
+                fondo_interviniente="FONDO_COMPENSADOR", numero_op="2026-1",
                 numero_liquidacion=None, proveedor="Proveedor SA", cuit="20123456786",
                 importe=Decimal("50"), objeto="Servicio", establecimiento="Escuela",
                 valor_uc_aplicado=Decimal("1"), cantidad_uc=Decimal("50"),
@@ -344,28 +395,29 @@ class IntegridadContractualFCTest(unittest.TestCase):
             self.assertEqual("ECONOMIA_INCONSISTENTE", cierre.estado)
             self.assertEqual("OP_SIN_IDENTIFICAR", cierre.op_pendientes[0].causa)
 
-        self._registrar_analisis("DOC-000001", analisis(numero="OP-REG-1", importe="50"))
+        self._registrar_analisis("DOC-000001", analisis(numero="2026-1", importe="50"))
         with self.factory() as session:
             op = session.get(DocumentoModel, 1)
             historial = session.scalars(select(IdentificacionOPModel)).all()
             self.assertEqual("VIGENTE", op.estado_op)
-            self.assertEqual("OP-REG-1", op.numero_op)
+            self.assertEqual("2026-1", op.numero_op)
             self.assertEqual(1, len(historial))
             self.assertEqual(self.actor.id, historial[0].usuario_id)
-            self.assertEqual("OP-REG-1", historial[0].numero_nuevo)
+            self.assertEqual("2026-1", historial[0].numero_nuevo)
 
     def test_regularizacion_manual_transcribe_desde_original_y_registra_motivo(self):
         self._registrar_analisis("DOC-000001", analisis(numero=None, importe="50"))
         documento = self.service.regularizar_identificacion_op(
             "EXP-1", "DOC-000001",
             IdentificacionOPCreate(
-                numero_op="OP-2026-0001",
+                numero_op="2026-0001",
                 motivo="Número cotejado con el documento original escaneado.",
                 verificado_documento_original=True,
             ),
             self.actor,
         )
-        self.assertEqual("OP-2026-0001", documento.numero_op)
+        self.assertEqual("2026-1", documento.numero_op)
+        self.assertEqual("2026-0001", documento.liquidacion_original)
         self.assertEqual("VIGENTE", documento.estado_op)
         with self.factory() as session:
             historial = session.scalar(select(IdentificacionOPModel))

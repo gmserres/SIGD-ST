@@ -63,7 +63,7 @@ def _event_data(model, inserted: bool, changes: dict[str, tuple[object, object]]
                     None, model.fecha_firma, "Formalización legacy")
         numeros = [
             f"{campo}: {changes[campo][0]!r} → {changes[campo][1]!r}"
-            for campo in ("numero_interno", "numero_gdeba") if campo in changes
+            for campo in ("numero_interno", "numero_gdeba", "ejercicio") if campo in changes
         ]
         if numeros:
             return ("DATOS_ADMINISTRATIVOS_ACTUALIZADOS", "EXPEDIENTE", model.id,

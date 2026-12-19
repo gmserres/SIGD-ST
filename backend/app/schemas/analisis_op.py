@@ -31,6 +31,8 @@ class AnalisisOPRead(BaseModel):
     orden_pago: Optional[str]
     liquidacion: Optional[str]
     fecha_op: Optional[str]
+    ejercicio_imputacion: int | None = None
+    contexto_uc: dict | None = None
     importe_bruto: Optional[Decimal]
     importe_neto: Optional[Decimal]
     importe_total_retenciones: Decimal | None = None

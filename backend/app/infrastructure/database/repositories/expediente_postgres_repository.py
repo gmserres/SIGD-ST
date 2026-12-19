@@ -1,4 +1,7 @@
+import re
 from uuid import UUID
+
+from app.infrastructure.database.models.parametros_model import ParametrosInstitucionalesModel
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,6 +21,12 @@ from app.infrastructure.database.establecimientos import establecimientos_activo
 from app.infrastructure.database.models.solicitud_intervencion_model import SolicitudIntervencionModel
 from app.infrastructure.database.models.contratacion_model import ContratacionModel
 from app.infrastructure.database.models.proveedor_model import ProveedorModel
+
+
+def verificar_ejercicio_numero(numero: str, ejercicio: int | None) -> None:
+    anio = re.search(r"/\s*([0-9]{4})$", numero)
+    if ejercicio is not None and anio and int(anio[1]) != ejercicio:
+        raise ValueError("El año del número manual no coincide con el ejercicio seleccionado.")
 
 
 class PostgresExpedienteRepository:
@@ -41,7 +50,7 @@ class PostgresExpedienteRepository:
         ).limit(1)):
             raise ValueError("El número interno ya está asignado a otro expediente.")
 
-    def actualizar_numeros(self, expediente_id: str, interno: str, gdeba: str | None) -> Expediente:
+    def actualizar_numeros(self, expediente_id: str, interno: str, gdeba: str | None, *, ejercicio: int | None = None) -> Expediente:
         with self._session_factory.begin() as session:
             modelo = session.scalar(select(ExpedienteModel).where(
                 ExpedienteModel.id == expediente_id
@@ -50,6 +59,9 @@ class PostgresExpedienteRepository:
                 raise KeyError(expediente_id)
             if modelo.estado != "BORRADOR":
                 raise ValueError("Sólo se pueden editar los datos administrativos en BORRADOR.")
+            if ejercicio is not None:
+                modelo.ejercicio = ejercicio
+            verificar_ejercicio_numero(interno, modelo.ejercicio)
             if interno != modelo.numero_interno:
                 self._verificar_numero(session, interno, expediente_id)
             modelo.numero_interno = interno
@@ -68,6 +80,11 @@ class PostgresExpedienteRepository:
     @staticmethod
     def _modelo_alta(session: Session, expediente: Expediente) -> ExpedienteModel:
         modelo = a_modelo(expediente)
+        if modelo.ejercicio is None:
+            parametros = session.get(ParametrosInstitucionalesModel, 1)
+            if parametros is not None and isinstance(parametros.ejercicio, int):
+                modelo.ejercicio = parametros.ejercicio
+        verificar_ejercicio_numero(modelo.numero_interno, modelo.ejercicio)
         origen = None
         if expediente.solicitud_intervencion_id:
             try:
@@ -133,7 +150,7 @@ class PostgresExpedienteRepository:
                     session.add(ContratacionModel(
                         id=str(uuid4()), expediente_id=expediente.id,
                         proveedor_id=proveedor.id_proveedor, proveedor_cuit=proveedor.cuit,
-                        proveedor_razon_social=proveedor.razon_social,
+                        proveedor_razon_social=proveedor.razon_social, ejercicio=datos.ejercicio or modelo.ejercicio,
                         objeto=datos.objeto, importe_original=datos.importe_contratado,
                         importe_vigente=datos.importe_contratado, fecha=datos.fecha,
                         estado="VIGENTE", usuario_responsable=usuario_id, creada_en=datetime.now(UTC).replace(tzinfo=None),

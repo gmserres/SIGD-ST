@@ -1,5 +1,5 @@
 type TextoBorrador = { visto: string; considerando: string; dispone: string };
-type Editable = TextoBorrador & { numero_disposicion?: string | null };
+type Editable = TextoBorrador & { numero_disposicion?: string | null; ejercicio?: number | null; ejercicio_imputacion?: number | null; fecha_disposicion?: string | null };
 type Revision = { id_borrador: string; version: number };
 
 export function mismoTextoBorrador(a: TextoBorrador | null, b: TextoBorrador | null): boolean;

@@ -62,7 +62,7 @@ export function DisposicionesExpediente({ expedienteId, revision, ordenes, emiti
       proveedor: borrador?.proveedor_definitivo_razon_social || op.proveedor, importe: op.importe_bruto_op,
       estado: borrador ? 'BORRADOR' : resultado?.error || error ? 'NO_DISPONIBLE' : resultado ? 'PENDIENTE' : 'CONSULTANDO',
       bloqueo: terminal ? undefined : op.bloqueo || (borrador?.obsoleto ? 'Borrador obsoleto'
-        : borrador?.estado_habilitacion_actual && borrador.estado_habilitacion_actual !== 'HABILITADO' ? 'OP no habilitada' : undefined),
+        : borrador?.estado_habilitacion_actual && borrador.estado_habilitacion_actual !== 'HABILITADO' ? 'Liquidación no habilitada' : undefined),
     });
   }
   const visibles = filtrarDisposiciones(filas, busqueda, estado);
@@ -82,7 +82,7 @@ export function DisposicionesExpediente({ expedienteId, revision, ordenes, emiti
       ))}
     </ul>
     <div className="d-filtros">
-      <Field label="Buscar disposición">{(props) => <input {...props} type="search" placeholder="Número, OP o proveedor"
+      <Field label="Buscar disposición">{(props) => <input {...props} type="search" placeholder="Número, liquidación o proveedor"
         value={busqueda} onChange={(event) => setBusqueda(event.target.value)} />}</Field>
       <Field label="Estado de disposición">{(props) => <select {...props} value={estado} onChange={(event) => setEstado(event.target.value)}>
         <option value="">Todos</option>
@@ -94,7 +94,7 @@ export function DisposicionesExpediente({ expedienteId, revision, ordenes, emiti
     {error && <Notice title={error} tone="danger" />}
     {errorDescarga && <Notice title={errorDescarga} tone="danger" />}
     <CompactTable caption="Disposiciones del expediente">
-      <thead><tr>{['Número', 'OP vinculada', 'Proveedor', 'Importe bruto', 'Estado', 'Acciones'].map((titulo) =>
+      <thead><tr>{['Número', 'Liquidación vinculada', 'Proveedor', 'Importe bruto', 'Estado', 'Acciones'].map((titulo) =>
         <th key={titulo} scope="col">{titulo}</th>)}</tr></thead>
       <tbody>{visibles.length ? visibles.map((fila) => <tr key={fila.id}>
         <td>{fila.numero || (fila.estado === 'BORRADOR' ? 'Sin numerar' : '—')}</td>

@@ -134,9 +134,14 @@ class PostgresEmitirDisposicionPersistence:
                         raise ContextoEmisionObsoletoError(
                             "La selección habilitante dejó de estar vigente."
                         )
-                if documento.estado_op != "VIGENTE" or not documento.numero_op:
+                if (
+                    documento.estado_op != "VIGENTE"
+                    or not documento.liquidacion_original
+                    or documento.numero_op != disposicion.numero_liquidacion
+                    or documento.numero_op != disposicion.numero_op
+                ):
                     raise ContextoEmisionObsoletoError(
-                        "La OP no tiene un número identificado y vigente; regularice su identificación antes de emitir la Disposición."
+                        "La identidad confirmada de la Liquidación de Pago cambió o dejó de estar vigente."
                     )
 
                 control = session.scalar(
@@ -229,6 +234,10 @@ class PostgresEmitirDisposicionPersistence:
                     borrador.version += 1
                     borrador.actualizado = datetime.now(timezone.utc)
                     borrador.actualizado_por = actor_id
+                if disposicion.contexto_uc is not None:
+                    if documento is None or documento.contexto_uc != disposicion.contexto_uc:
+                        raise ContextoEmisionObsoletoError("La configuración UC de la OP cambió antes de emitir.")
+                    documento.ejercicio_imputacion = disposicion.ejercicio_imputacion
                 if preparar_documento is not None:
                     disposicion = preparar_documento(disposicion)
                 modelo = a_modelo(disposicion)

@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## PRE-01-B2.2-B — B22-CIERRE-01
+
+- Cierre técnico y funcional tras la aceptación de B22-V01 a V06 y la conformidad manual de V04 del 19/12/2026. B22-INC-01 aceptada integralmente.
+- DF-05 y DF-06 validadas para el escenario de prueba. N-01 sigue abierta e independiente de este cierre.
+- Pendientes de interfaz reunidos para la aprobación de alcance de PRE-01-B4.
+
+## PRE-01-B2.2-B — B22-CONS-01
+
+- Consolidación intermedia de B22-V01 aprobada el 19/12/2026. DF-05 y DF-06 validadas en el entorno de prueba.
+- Auditoría de ambos escenarios, identidad binaria del Word archivado y registro de observaciones diferidas. B22-V02 a V06 y N-01 siguen pendientes.
+
+## PRE-01-B2.2-B — B22-COR-01
+
+- DF-05 incorpora la fórmula institucional completa del Consejo Escolar de General Alvarado. DF-06 queda documentada con respaldo normativo histórico y con la preparación manual pendiente por el solapamiento de vigencias en la base aislada.
+
+- Consulta anticipada de impedimentos de emisión y edición del borrador disponible.
+- Ajustes en próxima acción, terminología, presentación de UC, imputación y vista previa de disposiciones FC.
+- Escenario negativo conservado para revalidación. Emisión positiva manual pendiente.
+
+## PRE-01-B2.2-B — B22-INC-01 · Liquidaciones de Pago
+
+- Identificación SICOINCE y unicidad vigente por distrito, fondo, ejercicio y número mediante Alembic `20261217_0035`.
+- Trazabilidad del identificador original, la invalidación y la sustitución. Fondo Compensador utiliza «Liquidación de Pago» para el pago distrital y en el artículo 2° de las nuevas disposiciones.
+- Validación manual pendiente desde B22-V01, paso 6. N-01 sigue independiente y UX-12 queda para PRE-01-B4.
+
 ## PRE-01-B2.1 — Maestro institucional de proveedores y SICOINCE
 
 - La migración `20261217_0033` refuerza la identidad fiscal del proveedor e incorpora historial de altas, ediciones y cambios de estado. Administrador y Secretario Técnico administran el maestro. Las nuevas contrataciones guardan la razón social histórica.

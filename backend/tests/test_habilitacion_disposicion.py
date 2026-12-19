@@ -33,7 +33,7 @@ class EvaluadorHabilitacionDisposicionTest(unittest.TestCase):
         )
         self.analisis = MagicMock()
         self.analisis.analizar.return_value = SimpleNamespace(
-            orden_pago="OP-1",
+            orden_pago="OP-1", liquidacion="2026-62",
             proveedor="Proveedor",
             cuit="30-00000000-0",
             importe_bruto=1000,
@@ -150,7 +150,7 @@ class EvaluadorHabilitacionDisposicionTest(unittest.TestCase):
         self.expediente.numero_disposicion = None
         self.documentos.obtener_por_id.return_value = SimpleNamespace(
             id="DOC-1", expediente_id="EXP-1", tipo="OP",
-            estado_op="VIGENTE", numero_op="OP 990003/2026",
+            estado_op="VIGENTE", numero_op="2026-990003", liquidacion_original="2026-990003",
         )
         self.analisis.reconstruir_documento.return_value = SimpleNamespace(
             orden_pago="OP 990003/2026", importe_bruto=1500000,
@@ -170,7 +170,7 @@ class EvaluadorHabilitacionDisposicionTest(unittest.TestCase):
         self.expediente.solicitud_intervencion_id = "SOL-1"
         self.documentos.obtener_por_id.return_value = SimpleNamespace(
             id="DOC-1", expediente_id="EXP-1", tipo="OP",
-            estado_op="VIGENTE", numero_op="OP 1",
+            estado_op="VIGENTE", numero_op="2026-1", liquidacion_original="2026-1",
         )
         self.decisiones.obtener_por_id.return_value = SimpleNamespace(
             fondo_interviniente="CUFP"

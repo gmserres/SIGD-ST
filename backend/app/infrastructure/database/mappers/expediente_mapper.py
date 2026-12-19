@@ -7,6 +7,7 @@ def a_modelo(expediente: Expediente) -> ExpedienteModel:
     return ExpedienteModel(
         id=expediente.id,
         numero_interno=expediente.numero_interno,
+        ejercicio=expediente.ejercicio,
         numero_gdeba=expediente.numero_gdeba,
         solicitud_intervencion_id=expediente.solicitud_intervencion_id,
         decision_administrativa_id=expediente.decision_administrativa_id,
@@ -36,6 +37,7 @@ def a_dominio(modelo: ExpedienteModel) -> Expediente:
     return Expediente(
         id=modelo.id,
         numero_interno=modelo.numero_interno,
+        ejercicio=modelo.ejercicio,
         numero_gdeba=modelo.numero_gdeba,
         solicitud_intervencion_id=modelo.solicitud_intervencion_id,
         decision_administrativa_id=modelo.decision_administrativa_id,

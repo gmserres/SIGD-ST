@@ -8,7 +8,7 @@ from fastapi import (
     Depends,
 )
 from typing import Annotated
-from datetime import datetime
+from datetime import date, datetime
 from fastapi.responses import FileResponse, PlainTextResponse
 from pathlib import Path
 
@@ -62,6 +62,7 @@ from app.composition.proxima_accion_expediente import (
     proxima_accion_expediente_service,
 )
 from app.composition.disposicion import (
+    evaluador_habilitacion_disposicion,
     consulta_disposicion_service,
     disposicion_docx_service,
     emision_disposicion_service,
@@ -73,6 +74,7 @@ from app.application.configuracion_uc.obtener_configuracion_uc_vigente import (
 )
 from app.services.analisis_op import (
     ArchivoOPNoAnalizableError,
+    ContextoUCOPError,
     ArchivoOPNoDisponibleError,
     ConfiguracionUCNoAsociadaError,
     ConfiguracionUCHistoricaNoEncontradaError,
@@ -139,6 +141,8 @@ from app.composition.validacion import validacion_service
 from app.composition.timeline_expediente import timeline_expediente_service
 from app.services.historial import historial_service
 from app.services.parametros import parametros_institucionales_service
+from app.schemas.parametros import CierreVigenciaUC
+from app.schemas.configuracion_uc import ConfiguracionUCRegistro, ConfiguracionUCSchema
 from app.services.texto_documento import texto_documento_service
 from app.composition.finalizacion_expediente import finalizacion_expediente_service
 from app.repositories.finalizacion_expediente_persistence import (
@@ -298,8 +302,39 @@ def obtener_parametros_institucionales():
 
 
 @router.put("/administracion/parametros", response_model=ParametrosInstitucionalesRead)
-def actualizar_parametros_institucionales(data: ParametrosInstitucionalesUpdate):
-    return parametros_institucionales_service.actualizar(data)
+def actualizar_parametros_institucionales(
+    data: ParametrosInstitucionalesUpdate, actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)],
+):
+    return parametros_institucionales_service.actualizar(data, actor)
+
+
+@router.get("/administracion/configuracion/historial", dependencies=[Depends(requerir_responsable_contractual)])
+def historial_configuracion():
+    return parametros_institucionales_service.historial()
+
+
+@router.get("/administracion/uc", response_model=list[ConfiguracionUCSchema])
+def consultar_uc(fecha: date | None = None):
+    return parametros_institucionales_service.consultar_uc(fecha)
+
+
+@router.post("/administracion/uc", status_code=201, response_model=ConfiguracionUCSchema)
+def registrar_uc(data: ConfiguracionUCRegistro, actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)]):
+    try:
+        return parametros_institucionales_service.registrar_uc(data, actor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.patch("/administracion/uc/{identificador}/vigencia", response_model=ConfiguracionUCSchema)
+def cerrar_vigencia_uc(identificador: str, data: CierreVigenciaUC,
+                       actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)]):
+    try:
+        return parametros_institucionales_service.cerrar_vigencia(identificador, data, actor)
+    except KeyError as exc:
+        raise HTTPException(404, "Configuración UC inexistente.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 
@@ -374,7 +409,8 @@ def actualizar_datos_administrativos(
 ):
     try:
         expediente = expediente_repository.actualizar_numeros(
-            expediente_id, data.numero_interno, data.numero_gdeba
+            expediente_id, data.numero_interno, data.numero_gdeba,
+            **({"ejercicio": data.ejercicio} if data.ejercicio is not None else {}),
         )
         return ExpedienteRead.model_validate(expediente, from_attributes=True)
     except KeyError as exc:
@@ -550,7 +586,7 @@ def _analizar_op_o_conflicto(
                 ],
             },
         ) from exc
-    except ConfiguracionUCNoAsociadaError as exc:
+    except (ConfiguracionUCNoAsociadaError, ContextoUCOPError) as exc:
         raise HTTPException(
             status_code=409,
             detail={
@@ -689,7 +725,7 @@ def _analizar_documento_op_o_error(
                 ],
             },
         ) from exc
-    except ConfiguracionUCNoAsociadaError as exc:
+    except (ConfiguracionUCNoAsociadaError, ContextoUCOPError) as exc:
         raise HTTPException(
             status_code=409,
             detail={
@@ -764,13 +800,13 @@ def analizar_documento_op(
                 expediente_id, documento_id, analisis
             )
             _aplicar_bloqueos_deterministicos(
-                analisis, bloqueos or [str(exc)], advertencias,
+                analisis, list(dict.fromkeys([str(exc), *bloqueos])), advertencias,
             )
             raise HTTPException(
                 status_code=409,
                 detail={
                     "mensaje": "El análisis documental detectó bloqueos determinísticos.",
-                    "numero_detectado": analisis.orden_pago,
+                    "numero_detectado": analisis.liquidacion,
                     "bloqueos": analisis.bloqueos_deterministicos,
                     "advertencias": analisis.advertencias_deterministicas,
                 },
@@ -790,7 +826,7 @@ def analizar_documento_op(
         detalle=f"Documento {documento_id} | Modo {analisis.modo}",
         documento_op_id=documento_id,
     )
-    numero_identificado = (analisis.orden_pago or "").strip()
+    numero_identificado = getattr(getattr(analisis, "documento_registrado", None), "numero_op", None)
     if documento_previo and not documento_previo.numero_op and numero_identificado:
         historial_service.registrar(
             expediente_id,
@@ -921,7 +957,7 @@ def _controlar_proveedor_op_o_error(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ConfiguracionUCHistoricaNoEncontradaError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ConfiguracionUCNoAsociadaError as exc:
+    except (ConfiguracionUCNoAsociadaError, ContextoUCOPError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -955,7 +991,7 @@ def _registrar_control_proveedor_op_o_error(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ConfiguracionUCHistoricaNoEncontradaError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ConfiguracionUCNoAsociadaError as exc:
+    except (ConfiguracionUCNoAsociadaError, ContextoUCOPError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
@@ -1486,6 +1522,21 @@ def emitir_disposicion_documento(
         ),
     )
     return resultado
+
+
+@router.get("/{expediente_id}/documentos/{documento_id}/disposicion/habilitacion")
+def consultar_habilitacion_emision(expediente_id: str, documento_id: str):
+    try:
+        habilitacion, contexto = evaluador_habilitacion_disposicion.evaluar_para_emision_documento(
+            expediente_id, documento_id,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Expediente no encontrado.") from exc
+    return {
+        "habilitada": habilitacion.habilitada,
+        "motivos": habilitacion.motivos,
+        "ejercicio_imputacion_documental": getattr(contexto.analisis_op, "ejercicio_imputacion", None),
+    }
 
 
 @router.get(

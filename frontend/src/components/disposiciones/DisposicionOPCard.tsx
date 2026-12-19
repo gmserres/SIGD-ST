@@ -5,6 +5,7 @@ import { ApiError } from '../../api/apiError';
 import { consultarHabilitacionProveedorOP } from '../../api/controlProveedorOP';
 import type { HabilitacionProveedorOP } from '../../api/controlProveedorOP';
 import {
+  consultarHabilitacionEmision,
   consultarVistaPreviaWord,
   emitirDisposicionOP,
   formalizarDisposicion,
@@ -13,10 +14,11 @@ import {
   obtenerBorradorDisposicionOP,
 } from '../../api/disposiciones';
 import type {
+  HabilitacionEmision,
   DisposicionBorrador,
   DisposicionEmitida,
 } from '../../api/disposiciones';
-import { formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
+import { fechaInstitucionalISO as fechaLocalISO, formatearFechaArgentina, formatearFechaHoraArgentina } from '../../utils/fechas';
 import { normalizarNumeroOP } from '../../utils/identidadOP';
 import { accionesOP, type EstadoConsultaValidacion } from '../../api/validacionAdministrativa.mjs';
 import { cambioVersionBorrador, hayCambiosBorrador, mismoTextoBorrador } from '../../api/borradorDisposicion.mjs';
@@ -55,12 +57,6 @@ function errorMensaje(error: unknown) {
   return error instanceof Error ? error.message : 'No fue posible completar la operación.';
 }
 
-const fechaLocalISO = () => {
-  const hoy = new Date();
-  const offset = hoy.getTimezoneOffset() * 60_000;
-  return new Date(hoy.getTime() - offset).toISOString().slice(0, 10);
-};
-
 export function DisposicionOPCard({
   expedienteId,
   documentoOpId,
@@ -82,6 +78,7 @@ export function DisposicionOPCard({
   const notificarBorrador = useRef(onBorrador);
   notificarBorrador.current = onBorrador;
   const [habilitacion, setHabilitacion] = useState<HabilitacionProveedorOP | null>(null);
+  const [habilitacionEmision, setHabilitacionEmision] = useState<HabilitacionEmision | null>(null);
   const [borrador, setBorrador] = useState<DisposicionBorrador | null>(null);
   const [emitidaLocal, setEmitida] = useState<DisposicionEmitida | null>(null);
   const emitida = emitidaLocal?.estado_formalizacion === 'FORMALIZADA'
@@ -118,7 +115,10 @@ export function DisposicionOPCard({
   const puedeGuardar = Boolean(borradorEditable && !cargando && borradorGuardado.current && cambiosPendientes && !obsoleto && !conflicto);
   const vistaActual = vistaWord?.borrador === borrador && vistaWord?.numero === numero ? vistaWord : undefined;
   const consultarVista = abierto && !emitida && !cargando && !cambiosPendientes && !obsoleto && !conflicto;
-  const puedeEmitirTexto = borradorEditable && acciones.emitir && !cambiosPendientes
+  const faltanParametros = borradorGuardado.current?.ejercicio != null
+    && (!borrador?.ejercicio || !borrador.ejercicio_imputacion || !borrador.fecha_disposicion);
+  const puedeEmitirTexto = borradorEditable && acciones.emitir && !cambiosPendientes && !faltanParametros
+    && !cargando && habilitacionEmision?.habilitada === true
     && borradorGuardado.current !== null && !borradorGuardado.current.obsoleto && Boolean(vistaActual?.texto);
 
   useEffect(() => {
@@ -170,12 +170,14 @@ export function DisposicionOPCard({
     setCargando(true);
     setErrorConsulta('');
     try {
-      const [estado, consultaBorrador] = await Promise.allSettled([
+      const [estado, consultaBorrador, emision] = await Promise.allSettled([
         soloLectura ? Promise.resolve(null) : consultarHabilitacionProveedorOP(expedienteId, documentoOpId, revisionProveedor),
         obtenerBorradorDisposicionOP(expedienteId, documentoOpId),
+        soloLectura ? Promise.resolve(null) : consultarHabilitacionEmision(expedienteId, documentoOpId),
       ]);
       if (actual !== consulta.current) return;
       setHabilitacion(estado.status === 'fulfilled' ? estado.value : null);
+      setHabilitacionEmision(emision.status === 'fulfilled' ? emision.value : null);
       if (!operacionEnCurso.current && consultaBorrador.status === 'fulfilled') {
         const borradorExistente = consultaBorrador.value;
         const anterior = borradorGuardado.current;
@@ -196,6 +198,7 @@ export function DisposicionOPCard({
     } catch (errorDesconocido) {
       if (actual === consulta.current) {
         setHabilitacion(null);
+        setHabilitacionEmision(null);
         setErrorConsulta(errorMensaje(errorDesconocido));
       }
     } finally {
@@ -326,7 +329,7 @@ export function DisposicionOPCard({
       const confirmada = await emitirDisposicionOP(expedienteId, documentoOpId, normalizado, guardado);
       if (!confirmada?.id_disposicion || !confirmada.numero_disposicion
           || confirmada.expediente_id !== expedienteId || confirmada.documento_op_id !== documentoOpId) {
-        throw new Error('El backend no devolvió una confirmación de emisión para esta OP.');
+        throw new Error('El backend no devolvió una confirmación de emisión para esta liquidación.');
       }
       setEmitida(confirmada);
       onActoActualizado(confirmada);
@@ -371,13 +374,13 @@ export function DisposicionOPCard({
   const bloquesVigencia = !soloLectura && !emitida && responsable && consultaValidacion !== 'VIGENTE';
   const mostrarBloqueoOP = !soloLectura && !emitida && !cargando && (!borradorEditable && responsable);
   const estadoVisible = emitida ? formalizada ? 'Formalizada' : 'Emitida' : borrador ? 'Borrador'
-    : cargando ? 'Consultando…' : errorConsulta ? 'Consulta no disponible' : 'OP sin disposición';
+    : cargando ? 'Consultando…' : errorConsulta ? 'Consulta no disponible' : 'Liquidación sin disposición';
   const cuit = emitida ? emitida.cuit : borrador?.proveedor_definitivo_cuit || datosOP.cuit;
   const numeroOP = emitida ? emitida.numero_op : datosOP.numero;
-  return <ModalDisposicion titulo={emitida ? `Disposición ${emitida.numero_disposicion}` : 'Disposición por Orden de Pago'}
+  return <ModalDisposicion titulo={emitida ? `Disposición ${emitida.numero_disposicion}` : 'Disposición por Liquidación de Pago'}
     open={abierto} procesando={procesando} onCerrar={() => protegerSalida(onCerrar)} protegerSalidaTexto={protegerSalida}
     acciones={<>
-      {onAbrirOP && <Button disabled={procesando} data-detalle-relacionado onClick={() => protegerSalida(onAbrirOP)}>Ver Orden de Pago</Button>}
+      {onAbrirOP && <Button disabled={procesando} data-detalle-relacionado onClick={() => protegerSalida(onAbrirOP)}>Ver Liquidación de Pago</Button>}
       {emitida?.ruta_docx?.trim() && <Button onClick={() => void descargar()}><Download aria-hidden="true" />Descargar Word</Button>}
     </>}
     avisos={<>
@@ -388,8 +391,8 @@ export function DisposicionOPCard({
           : 'Emisión bloqueada. No se pudo verificar la validación administrativa.'}>
         {consultaValidacion === 'ERROR' && <Button onClick={onConsultarValidacion}>Volver a consultar</Button>}
       </Notice>}
-      {mostrarBloqueoOP && <Notice tone="warning" title={cuitIncompatible ? 'El CUIT de la OP no coincide con el proveedor contratado.'
-        : habilitacion?.mensaje || 'No se pudo confirmar la habilitación de esta OP.'}>
+      {mostrarBloqueoOP && <Notice tone="warning" title={cuitIncompatible ? 'El CUIT de la liquidación no coincide con el proveedor contratado.'
+        : habilitacion?.mensaje || 'No se pudo confirmar la habilitación de esta liquidación.'}>
         {habilitacion?.proxima_accion}
       </Notice>}
       {confirmacion && <Notice tone="success" title={confirmacion} />}
@@ -424,8 +427,8 @@ export function DisposicionOPCard({
     </>}
     general={<DatosDisposicion datos={[
       ['Número de disposición', emitida ? emitida.numero_disposicion : borrador?.numero_disposicion],
-      ['OP vinculada', numeroOP ? normalizarNumeroOP(numeroOP) : null],
-      ['Archivo de la OP', nombreArchivo],
+      ['Liquidación vinculada', numeroOP ? normalizarNumeroOP(numeroOP) : null],
+      ['Archivo de la liquidación', nombreArchivo],
       ['Proveedor', emitida ? emitida.proveedor : borrador?.proveedor_definitivo_razon_social || datosOP.proveedor],
       ['CUIT', cuit ? formatearCUIT(cuit) : null],
       ['Establecimiento', emitida ? emitida.establecimiento : datosOP.establecimiento],
@@ -433,6 +436,9 @@ export function DisposicionOPCard({
         ? etiquetaFondoInterviniente(emitida ? emitida.fondo_interviniente : datosOP.fondo) : null],
       ['Importe bruto', bruto == null ? null : formatearMonedaARS(bruto)],
       ['Estado', estadoVisible],
+      ['Ejercicio de disposición', emitida?.ejercicio?.toString()],
+      ['Ejercicio de imputación', emitida?.ejercicio_imputacion?.toString()],
+      ['Fecha de la disposición', emitida?.fecha_disposicion ? formatearFechaHoraArgentina(emitida.fecha_disposicion) : null],
       ['Fecha de emisión', emitida?.fecha_emision ? formatearFechaHoraArgentina(emitida.fecha_emision) : null],
       ...(!emitida && borradorGuardado.current ? [
         ['Última modificación', formatearFechaHoraArgentina(borradorGuardado.current.actualizado)],
@@ -467,7 +473,22 @@ export function DisposicionOPCard({
         <div className="d-editor">
           {borradorEditable && <Field label="Número de disposición">{(props) => <input {...props}
             maxLength={255}
-            disabled={procesando} value={numero} onChange={(event) => editarBorrador({ numero_disposicion: event.target.value })} placeholder="Ejemplo: 148/2026" />}</Field>}
+            disabled={procesando} value={numero} onChange={(event) => editarBorrador({ numero_disposicion: event.target.value })} placeholder="Número/año" />}</Field>}
+          {borradorEditable && borradorGuardado.current?.ejercicio != null && <>
+            <Field label="Ejercicio de la disposición">{(props) => <input {...props} type="number" min={1900} max={9999}
+              value={borrador.ejercicio ?? ''} disabled={procesando}
+              onChange={(event) => editarBorrador({ ejercicio: event.target.valueAsNumber || null })} />}</Field>
+            {habilitacionEmision && habilitacionEmision.ejercicio_imputacion_documental == null &&
+              <Notice tone="warning" title="El ejercicio de imputación presupuestaria no pudo identificarse automáticamente. Confirmalo con la documentación respaldatoria antes de emitir." />}
+            <Field label="Ejercicio de imputación presupuestaria (obligatorio para emitir)">{(props) => <input {...props} type="number" min={1900} max={9999}
+              value={borrador.ejercicio_imputacion ?? ''} disabled={procesando || habilitacionEmision?.ejercicio_imputacion_documental != null}
+              onChange={(event) => editarBorrador({ ejercicio_imputacion: event.target.valueAsNumber || null })} />}</Field>
+            <Field label="Fecha de la disposición">{(props) => <input {...props} type="date"
+              value={borrador.fecha_disposicion ?? ''} disabled={procesando}
+              onChange={(event) => editarBorrador({ fecha_disposicion: event.target.value })} />}</Field>
+            {borrador.ejercicio_imputacion && borrador.ejercicio !== borrador.ejercicio_imputacion &&
+              <Notice tone="warning" title="La disposición y la imputación de la liquidación tienen ejercicios distintos." />}
+          </>}
           {!editandoTexto && !cambiosPendientes && vistaActual?.error && <Notice tone="danger" title={vistaActual.error}>
             <Button onClick={() => { setVistaWord(undefined); setRevisionVista((revision) => revision + 1); void cargar(); }}>Reintentar vista previa</Button>
           </Notice>}
@@ -475,7 +496,13 @@ export function DisposicionOPCard({
           {!editandoTexto && !cambiosPendientes && vistaActual?.texto ? <TextoDisposicion texto={vistaActual.texto} />
             : campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5}
             disabled={procesando} value={borrador[campo]} onChange={(event) => editarBorrador({ [campo]: event.target.value })} />}</Field>
-            : <section key={campo}><h4>{campo.toUpperCase()}</h4><TextoDisposicion texto={borrador[campo]} /></section>)}
+            : <section key={campo}><TextoDisposicion texto={borrador[campo]} /></section>)}
+          {!soloLectura && !cargando && (!habilitacionEmision
+            ? <Notice tone="warning" title="No se pudo verificar la habilitación de emisión.">
+                <Button onClick={() => void cargar()}>Volver a consultar</Button>
+              </Notice>
+            : habilitacionEmision.motivos.map(({ codigo, descripcion }) =>
+              <Notice key={codigo} tone="warning" title={descripcion} />))}
         </div>
       </> : cargando ? <p role="status">Consultando borrador…</p>
         : borradorEditable ? <Button variant="primary" disabled={procesando} onClick={() => void generar()}>

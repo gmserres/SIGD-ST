@@ -46,6 +46,11 @@ def a_schema(modelo: DocumentoModel) -> DocumentoRead:
         importe_bruto_op=modelo.importe_bruto_op,
         cuit_op=modelo.cuit_op,
         numero_op=modelo.numero_op,
+        liquidacion_original=modelo.liquidacion_original,
+        sustituye_liquidacion_id=(
+            f"DOC-{modelo.sustituye_liquidacion_secuencia:06d}"
+            if modelo.sustituye_liquidacion_secuencia is not None else None
+        ),
         estado_op=modelo.estado_op,
         motivo_invalidacion_op=modelo.motivo_invalidacion_op,
         invalidada_en=modelo.invalidada_en,

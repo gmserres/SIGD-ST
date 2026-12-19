@@ -3,14 +3,15 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     Numeric,
+    JSON,
     String,
     Text,
-    Index,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,6 +25,17 @@ from app.infrastructure.database.models.expediente_model import (
 class DocumentoModel(Base):
     __tablename__ = "documentos"
     __table_args__ = (
+        CheckConstraint(
+            "(liquidacion_distrito IS NULL AND liquidacion_fondo IS NULL AND liquidacion_original IS NULL) OR "
+            "(tipo = 'OP' AND liquidacion_distrito IS NOT NULL AND liquidacion_fondo IS NOT NULL "
+            "AND liquidacion_original IS NOT NULL AND numero_op IS NOT NULL)",
+            name="ck_documentos_identidad_liquidacion_completa",
+        ),
+        CheckConstraint(
+            "liquidacion_distrito IS NULL OR "
+            "(liquidacion_distrito ~ '^[0-9]{3}$' AND numero_op ~ '^[1-9][0-9]{3}-[1-9][0-9]{0,17}$')",
+            name="ck_documentos_liquidacion_formato_canonico",
+        ).ddl_if(dialect="postgresql"),
         Index(
             "ix_documentos_expediente_fecha",
             "expediente_id",
@@ -37,6 +49,13 @@ class DocumentoModel(Base):
             unique=True,
             postgresql_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND numero_op IS NOT NULL"),
             sqlite_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND numero_op IS NOT NULL"),
+        ),
+        Index(
+            "uq_documentos_liquidacion_vigente",
+            "liquidacion_distrito", "liquidacion_fondo", "numero_op",
+            unique=True,
+            postgresql_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND liquidacion_distrito IS NOT NULL"),
+            sqlite_where=text("tipo = 'OP' AND estado_op = 'VIGENTE' AND liquidacion_distrito IS NOT NULL"),
         ),
     )
 
@@ -79,7 +98,15 @@ class DocumentoModel(Base):
     asociada_por: Mapped[str | None] = mapped_column(String(36), nullable=True)
     importe_bruto_op: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     cuit_op: Mapped[str | None] = mapped_column(String(11), nullable=True)
+    contexto_uc: Mapped[dict | None] = mapped_column(JSON)
+    ejercicio_imputacion: Mapped[int | None]
     numero_op: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    liquidacion_distrito: Mapped[str | None] = mapped_column(String(3))
+    liquidacion_fondo: Mapped[str | None] = mapped_column(String(64))
+    liquidacion_original: Mapped[str | None] = mapped_column(String(255))
+    sustituye_liquidacion_secuencia: Mapped[int | None] = mapped_column(
+        ForeignKey("documentos.secuencia", ondelete="RESTRICT"),
+    )
     estado_op: Mapped[str] = mapped_column(String(32), nullable=False, default="VIGENTE")
     motivo_invalidacion_op: Mapped[str | None] = mapped_column(Text, nullable=True)
     invalidada_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

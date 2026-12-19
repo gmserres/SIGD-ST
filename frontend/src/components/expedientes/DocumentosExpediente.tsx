@@ -13,7 +13,7 @@ const estados = {
   INVALIDADA: ['Invalidada', 'red'],
 } as const;
 
-const tipoVisible = (tipo: string) => tipo === 'OP' ? 'Orden de Pago' : tipo.replaceAll('_', ' ');
+const tipoVisible = (tipo: string) => tipo === 'OP' ? 'Liquidación de Pago' : tipo.replaceAll('_', ' ');
 
 type Consulta = 'vista' | 'descarga';
 type DocumentoDetalle = DocumentoListado & {
@@ -119,8 +119,8 @@ export function DetalleDocumentoExpediente({ documento, expedienteId, revision, 
     <dl className="e33-contract-data">
       <div><dt>Archivo original</dt><dd>{documento.nombre_archivo}</dd></div>
       <div><dt>Tipo</dt><dd>{tipoVisible(documento.tipo)}</dd></div>
-      {esOP && <div><dt>Número de OP</dt><dd>{documento.numero_op?.trim() ? normalizarNumeroOP(documento.numero_op) : ausenciaDatoOP(documento, historico)}</dd></div>}
-      {esOP && <div><dt>Importe bruto de la OP</dt><dd>{documento.importe_bruto_op == null ? ausenciaDatoOP(documento, historico) : formatearMonedaARS(documento.importe_bruto_op)}</dd></div>}
+      {esOP && <div><dt>N° de Liquidación de Pago</dt><dd>{documento.numero_op?.trim() ? normalizarNumeroOP(documento.numero_op) : ausenciaDatoOP(documento, historico)}</dd></div>}
+      {esOP && <div><dt>Importe bruto de la liquidación</dt><dd>{documento.importe_bruto_op == null ? ausenciaDatoOP(documento, historico) : formatearMonedaARS(documento.importe_bruto_op)}</dd></div>}
       {!invalida && <div><dt>Estado</dt><dd>{estados[estado][0]}</dd></div>}
       <div><dt>Incorporado</dt><dd>{formatearFechaHoraArgentina(documento.fecha_carga)}</dd></div>
       <div><dt>Tamaño</dt><dd>{tamanio}</dd></div>
@@ -131,7 +131,7 @@ export function DetalleDocumentoExpediente({ documento, expedienteId, revision, 
       <div><dt>Responsable</dt><dd>{responsableInvalidacion || 'No informado'}</dd></div>
     </dl>}
   </>;
-  const titulo = esOP ? `Orden de Pago${documento.numero_op ? ` ${normalizarNumeroOP(documento.numero_op)}` : ''}` : 'Detalle del documento';
+  const titulo = esOP ? `Liquidación de Pago${documento.numero_op ? ` ${normalizarNumeroOP(documento.numero_op)}` : ''}` : 'Detalle del documento';
 
   return <Modal title={titulo} open={open} onRequestClose={onCerrar} wide={esOP} className="b1-modal">
     <div className="b1-modal-toolbar ds-actions">
@@ -141,9 +141,9 @@ export function DetalleDocumentoExpediente({ documento, expedienteId, revision, 
       <Button variant="neutral" data-modal-initial-focus onClick={onCerrar}>Cerrar</Button>
     </div>
     {mensaje}
-    {invalida && <Notice title="OP invalidada · Excluida de los importes computables" tone="warning" />}
-    {motivos.length > 0 && <Notice title="Bloqueos de la Orden de Pago" tone="warning"><ul>{motivos.map((item) => <li key={item}>{item}</li>)}</ul></Notice>}
-    {esOP ? <Tabs label="Detalle de la Orden de Pago" active={tab} onChange={setTab} defer items={[
+    {invalida && <Notice title="Liquidación invalidada · Excluida de los importes computables" tone="warning" />}
+    {motivos.length > 0 && <Notice title="Bloqueos de la Liquidación de Pago" tone="warning"><ul>{motivos.map((item) => <li key={item}>{item}</li>)}</ul></Notice>}
+    {esOP ? <Tabs label="Detalle de la Liquidación de Pago" active={tab} onChange={setTab} defer items={[
       { id: 'general', label: 'General', content: general },
       { id: 'control', label: 'Control económico y contractual', content: invalida ? <dl className="e33-contract-data">
         <div><dt>Contratación vinculada</dt><dd>{contrato?.objeto || (documento.contratacion_id ? documento.contratacion_id : 'No registrada')}</dd></div>

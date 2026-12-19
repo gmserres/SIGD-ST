@@ -10,7 +10,8 @@ export function conciliarBorrador(visible, guardadoAnterior, guardadoActual) {
 export function hayCambiosBorrador(visible, guardado) {
   return Boolean(visible && (
     !mismoTextoBorrador(visible, guardado) ||
-    (visible.numero_disposicion ?? '') !== (guardado?.numero_disposicion ?? '')
+    ['numero_disposicion', 'ejercicio', 'ejercicio_imputacion', 'fecha_disposicion']
+      .some((campo) => (visible[campo] ?? '') !== (guardado?.[campo] ?? ''))
   ));
 }
 

@@ -1,8 +1,10 @@
+from datetime import datetime
 from decimal import Decimal
+import re
 from pathlib import Path
 
 from app.application.configuracion_uc.determinar_procedimiento_contratacion import (
-    DeterminarProcedimientoContratacion,
+    DeterminarProcedimientoContratacion, RangoProcedimientoUCNoEncontradoError,
 )
 from app.composition.documento import documento_service
 from app.domain.configuracion_uc import ConfiguracionUCId
@@ -38,6 +40,10 @@ class ConfiguracionUCNoAsociadaError(ValueError):
         )
 
 
+class ContextoUCOPError(ValueError):
+    pass
+
+
 class DocumentoOPNoEncontradoError(LookupError):
     def __init__(self, documento_id: str) -> None:
         self.documento_id = documento_id
@@ -59,7 +65,7 @@ class DocumentoNoEsOPError(ValueError):
     def __init__(self, documento_id: str) -> None:
         self.documento_id = documento_id
         super().__init__(
-            f"El Documento {documento_id} no es una Orden de Pago."
+            f"El Documento {documento_id} no es una Liquidación de Pago."
         )
 
 
@@ -67,7 +73,7 @@ class ArchivoOPNoDisponibleError(FileNotFoundError):
     def __init__(self, documento_id: str) -> None:
         self.documento_id = documento_id
         super().__init__(
-            f"El archivo físico de la OP {documento_id} no está disponible."
+            f"El archivo físico de la liquidación {documento_id} no está disponible."
         )
 
 
@@ -75,7 +81,7 @@ class ArchivoOPNoAnalizableError(ValueError):
     def __init__(self, documento_id: str) -> None:
         self.documento_id = documento_id
         super().__init__(
-            f"El archivo de la OP {documento_id} no pudo ser analizado."
+            f"El archivo de la liquidación {documento_id} no pudo ser analizado."
         )
 
 
@@ -139,6 +145,56 @@ class AnalisisOPService:
             exigir_documento_analizable=True,
         )
 
+    @staticmethod
+    def _fecha_op(valor):
+        if valor:
+            for formato in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+                try:
+                    return datetime.strptime(valor, formato).date()
+                except ValueError:
+                    continue
+        raise ContextoUCOPError("La fecha de emisión de la liquidación no pudo identificarse inequívocamente.")
+
+    @classmethod
+    def _fecha_emision_sicoince(cls, texto):
+        valores = re.findall(
+            r"(?im)^[ \t]*fecha[ \t]+(?:de[ \t]+)?emisi[oó]n[ \t:.\-]*(?:\r?\n[ \t]*)?(\d{1,2}[/-]\d{1,2}[/-]\d{4})",
+            texto,
+        )
+        fechas = {cls._fecha_op(valor) for valor in valores}
+        if len(fechas) != 1:
+            raise ContextoUCOPError("La fecha de emisión de la liquidación no pudo identificarse inequívocamente.")
+        return fechas.pop()
+
+    @staticmethod
+    def _ejercicio_imputacion(texto):
+        valores = set(re.findall(
+            r"(?im)^[ \t]*ejercicio(?:[ \t]+de[ \t]+imputaci[oó]n|[ \t]+presupuestario)?[ \t:#-]*(?:\r?\n[ \t]*)?([12][0-9]{3})\b",
+            texto,
+        ))
+        return int(valores.pop()) if len(valores) == 1 else None
+
+    def _determinar_contexto_uc(self, texto_op, monto, encuadre):
+        fecha = self._fecha_emision_sicoince(texto_op)
+        try:
+            determinacion = self._determinar_procedimiento_contratacion.ejecutar(fecha=fecha, monto=monto)
+        except RangoProcedimientoUCNoEncontradoError as exc:
+            raise ContextoUCOPError(str(exc)) from exc
+        configuracion, rango = determinacion.configuracion, determinacion.rango
+        if configuracion.estado != "VIGENTE":
+            raise ContextoUCOPError("No hay una configuración UC aprobada para la fecha de la liquidación.")
+        propuesta = dict(procedimiento=rango.procedimiento, articulo=rango.articulo,
+                         inciso=rango.inciso, fundamento=rango.referencia_normativa)
+        return dict(
+            id_configuracion=configuracion.id_configuracion, fecha_op=fecha.isoformat(),
+            valor_uc=str(configuracion.valor_uc), cantidad_uc=str(determinacion.cantidad_uc),
+            importe_base=str(monto), moneda=configuracion.moneda, resolucion=configuracion.resolucion,
+            organismo_emisor=configuracion.organismo_emisor,
+            vigencia_desde=configuracion.fecha_inicio_vigencia.isoformat(),
+            vigencia_hasta=configuracion.fecha_fin_vigencia.isoformat() if configuracion.fecha_fin_vigencia else None,
+            encuadre=encuadre or propuesta, resultado_fecha_op=propuesta,
+        )
+
     def _analizar(
         self,
         expediente_id: str,
@@ -180,8 +236,9 @@ class AnalisisOPService:
                 faltantes=["Orden de Pago"],
             )
 
+        uc_por_op = getattr(expediente, "ejercicio", None) is not None and bool(getattr(op, "contratacion_id", None))
         if (
-            not permitir_asociacion
+            not uc_por_op and not permitir_asociacion
             and expediente.configuracion_uc_id is None
         ):
             raise ConfiguracionUCNoAsociadaError(expediente_id)
@@ -211,7 +268,22 @@ class AnalisisOPService:
                 None,
             )
             determinacion = None
-            if importe_bruto is not None:
+            contexto_uc = None
+            ejercicio_imputacion = None
+            contradiccion = False
+            if uc_por_op and importe_bruto is not None:
+                from app.composition.contrataciones import contrataciones_service
+
+                monto, encuadre, contexto_uc, imputacion = contrataciones_service.contexto_normativo_op(
+                    expediente_id, op.id, op.contratacion_id,
+                )
+                ejercicio_imputacion = imputacion or self._ejercicio_imputacion(datos.texto_extraido)
+                if contexto_uc is None:
+                    if not permitir_asociacion:
+                        raise ContextoUCOPError("Analizá esta liquidación para registrar su configuración UC.")
+                    contexto_uc = self._determinar_contexto_uc(datos.texto_extraido, monto, encuadre)
+                contradiccion = contexto_uc["encuadre"] != contexto_uc["resultado_fecha_op"]
+            elif importe_bruto is not None:
                 monto = importe_bruto
                 if expediente.configuracion_uc_id is not None:
                     configuracion = (
@@ -266,7 +338,7 @@ class AnalisisOPService:
             )
 
             validaciones = [
-                "OP cargada y asociada al expediente.",
+                "Liquidación cargada y asociada al expediente.",
                 f"Texto extraído del PDF ({datos.paginas} página/s).",
             ]
 
@@ -289,7 +361,7 @@ class AnalisisOPService:
             ]
 
             if datos.cuit:
-                validaciones.append("CUIT detectado en la OP.")
+                validaciones.append("CUIT detectado en la liquidación.")
             else:
                 faltantes.append("CUIT no detectado")
 
@@ -384,7 +456,7 @@ class AnalisisOPService:
             advertencias.append("Extracción automática inicial. Requiere revisión humana.")
 
             if (
-                permitir_asociacion
+                not uc_por_op and permitir_asociacion
                 and not diferir_configuracion
                 and expediente.configuracion_uc_id is None
                 and determinacion is not None
@@ -394,11 +466,22 @@ class AnalisisOPService:
                     determinacion.configuracion.id_configuracion,
                 )
 
-            return AnalisisOPRead(
+            if contradiccion:
+                advertencias.append("La UC según la fecha de esta OP produce otro encuadre. Se conserva el procedimiento contractual registrado.")
+            resumen_uc = {}
+            if contexto_uc:
+                encuadre = contexto_uc["encuadre"]
+                resumen_uc = dict(
+                    valor_uc=Decimal(contexto_uc["valor_uc"]), norma_uc=contexto_uc["resolucion"],
+                    cantidad_uc=Decimal(contexto_uc["cantidad_uc"]), procedimiento=encuadre["procedimiento"],
+                    articulo=encuadre["articulo"], inciso=encuadre["inciso"], encuadre_legal=encuadre["fundamento"],
+                )
+            resultado = AnalisisOPRead(
                 expediente_id=expediente_id,
+                contexto_uc=contexto_uc, ejercicio_imputacion=ejercicio_imputacion,
                 configuracion_uc_candidata=(
                     determinacion.configuracion.id_configuracion
-                    if diferir_configuracion and determinacion is not None else None
+                    if not uc_por_op and diferir_configuracion and determinacion is not None else None
                 ),
                 documento_op_id=getattr(op, "id", None),
                 modo="ALFA_PDF_TEXTO",
@@ -455,6 +538,7 @@ class AnalisisOPService:
                 advertencias=advertencias,
                 faltantes=faltantes,
             )
+            return resultado.model_copy(update=resumen_uc)
 
         return AnalisisOPRead(
             expediente_id=expediente_id,
@@ -478,11 +562,11 @@ class AnalisisOPService:
             encuadre_legal=None,
             documentos_comerciales=[],
             retenciones=[],
-            validaciones=["OP cargada y asociada al expediente."],
+            validaciones=["Liquidación cargada y asociada al expediente."],
             advertencias=[
-                "No fue posible leer correctamente el contenido de la Orden de Pago."
+                "No fue posible leer correctamente el contenido de la Liquidación de Pago."
             ],
-            faltantes=["Lectura válida de la Orden de Pago"],
+            faltantes=["Lectura válida de la Liquidación de Pago"],
         )
 
     @staticmethod

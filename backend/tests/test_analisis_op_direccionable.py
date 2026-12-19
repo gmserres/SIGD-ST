@@ -255,7 +255,7 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             expediente_id="EXP-1", documento_op_id="DOC-000001",
             modo="ALFA_PDF_TEXTO", op_detectada=True,
             proveedor=None, cuit=None, fondo=None, orden_pago="OP-A",
-            liquidacion=None, fecha_op=None, importe_bruto=None,
+            liquidacion="2026-62", fecha_op=None, importe_bruto=None,
             importe_neto=None, valor_uc=None, norma_uc=None,
             cantidad_uc=None, procedimiento=None, articulo=None,
             inciso=None, encuadre_legal=None, documentos_comerciales=[],
@@ -314,7 +314,7 @@ class AnalisisOPDireccionableTest(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 analizar_documento_op("EXP-1", "DOC-000001")
         self.assertEqual(error.exception.status_code, 409)
-        self.assertEqual(error.exception.detail["numero_detectado"], "OP-A")
+        self.assertEqual(error.exception.detail["numero_detectado"], "2026-62")
         self.assertEqual(error.exception.detail["bloqueos"], ["CUIT incompatible"])
         self.assertIsNone(esperado.documento_registrado)
         historial.assert_not_called()

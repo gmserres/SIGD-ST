@@ -83,8 +83,8 @@ TITULOS_HISTORIAL = {
     "BORRADOR_DISPOSICION_ACTUALIZADO": "Borrador de disposición actualizado",
     "BORRADOR_DISPOSICION_REGENERADO": "Borrador de disposición regenerado",
     "PLANTILLA_APLICADA": "Plantilla aplicada",
-    "OP_ANALIZADA_IA": "Orden de Pago analizada",
-    "OP_IDENTIFICACION_REGULARIZADA": "Identificación de la OP regularizada",
+    "OP_ANALIZADA_IA": "Liquidación de Pago analizada",
+    "OP_IDENTIFICACION_REGULARIZADA": "Identificación de la Liquidación de Pago regularizada",
     "EXPEDIENTE_ACTUALIZADO": "Expediente actualizado",
     "EXPEDIENTE_CERRADO": "Expediente cerrado",
     "EXPEDIENTE_ARCHIVADO": "Expediente archivado",
@@ -139,7 +139,7 @@ class TimelineExpedienteService:
                     ),
                     fecha_hora=documento.fecha_carga,
                     titulo=(
-                        "Orden de Pago incorporada"
+                        "Liquidación de Pago incorporada"
                         if es_op
                         else "Documento incorporado"
                     ),
@@ -161,7 +161,7 @@ class TimelineExpedienteService:
                         ).replace(tzinfo=timezone.utc)
                         if getattr(documento, "invalidada_en", None)
                         else documento.fecha_carga,
-                        titulo="Orden de Pago invalidada",
+                        titulo="Liquidación de Pago invalidada",
                         descripcion=getattr(documento, "motivo_invalidacion_op", None),
                         usuario=(
                             fuentes.usuarios.get(getattr(documento, "invalidada_por", None))
@@ -287,11 +287,11 @@ class TimelineExpedienteService:
                 EventoTimelineExpedienteRead(
                     tipo="CONTROL_PROVEEDOR_OP",
                     fecha_hora=control.fecha_control,
-                    titulo="Control Proveedor ↔ OP",
+                    titulo="Control Proveedor ↔ Liquidación",
                     descripcion=(
                         f"{control.estado}. Seleccionado: "
                         f"{control.proveedor_razon_social_seleccionada}. "
-                        "Detectado en OP: "
+                        "Detectado en la liquidación: "
                         f"{control.razon_social_detectada or 'no informado'}."
                     ),
                     entidad_origen="CONTROL_PROVEEDOR_OP",

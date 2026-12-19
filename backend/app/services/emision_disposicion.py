@@ -1,3 +1,4 @@
+import re
 from dataclasses import asdict, replace
 from datetime import datetime
 from decimal import Decimal
@@ -11,6 +12,7 @@ from app.composition.habilitacion_proveedor_op import (
 from app.composition.seleccion_proveedor import seleccion_proveedor_repository
 from app.core.settings import STORAGE_DIR
 from app.domain.disposicion import Disposicion, normalizar_numero_disposicion
+from app.infrastructure.database.repositories.expediente_postgres_repository import verificar_ejercicio_numero
 from app.domain.habilitacion_proveedor_op import EstadoHabilitacionProveedorOP
 from app.repositories.emitir_disposicion_persistence import (
     EmitirDisposicionPersistence,
@@ -146,6 +148,22 @@ class EmisionDisposicionService:
             proveedor_presentacion = seleccion.proveedor_razon_social
 
         analisis = contexto.analisis_op
+        contexto_uc = getattr(analisis, "contexto_uc", None)
+        if isinstance(contexto_uc, dict):
+            if not (borrador.ejercicio and borrador.ejercicio_imputacion and borrador.fecha_disposicion):
+                raise EmisionDisposicionError("Confirmá el ejercicio, la fecha y la imputación presupuestaria de la liquidación.")
+            imputacion_documental = getattr(analisis, "ejercicio_imputacion", None)
+            if imputacion_documental is not None and borrador.ejercicio_imputacion != imputacion_documental:
+                raise EmisionDisposicionError("La imputación del borrador debe coincidir con la informada por la liquidación.")
+            try:
+                verificar_ejercicio_numero(numero, borrador.ejercicio)
+            except ValueError as exc:
+                raise EmisionDisposicionError(str(exc)) from exc
+            articulo_cuatro = re.search(r"(?m)^ARTÍCULO 4°[^\n]*", borrador.dispone)
+            if not articulo_cuatro or f"Ejercicio Año **{borrador.ejercicio_imputacion}**" not in articulo_cuatro[0]:
+                raise EmisionDisposicionError("El artículo 4° debe coincidir con el ejercicio de imputación confirmado.")
+        else:
+            contexto_uc = None
         comprobantes = getattr(analisis, "documentos_comerciales", None)
         if comprobantes is not None:
             comparacion = comparar_total_facturas(
@@ -154,7 +172,7 @@ class EmisionDisposicionService:
             if comparacion.estado != "CONSISTENTE":
                 raise EmisionDisposicionError(
                     f"El total de comprobantes ({formatear_moneda(comparacion.total_facturas)}) no coincide "
-                    f"con el importe bruto de la OP ({formatear_moneda(comparacion.total_op)}). "
+                    f"con el importe bruto de la liquidación ({formatear_moneda(comparacion.total_op)}). "
                     "Revise los comprobantes de la orden de pago antes de emitir."
                 )
 
@@ -190,7 +208,11 @@ class EmisionDisposicionService:
         disposicion = Disposicion(
             id_disposicion=id_disposicion,
             expediente_id=expediente_id,
-            configuracion_uc_id=expediente.configuracion_uc_id,
+            configuracion_uc_id=contexto_uc["id_configuracion"] if contexto_uc else expediente.configuracion_uc_id,
+            ejercicio=borrador.ejercicio if contexto_uc else None,
+            ejercicio_imputacion=borrador.ejercicio_imputacion if contexto_uc else None,
+            fecha_disposicion=borrador.fecha_disposicion if contexto_uc else None,
+            contexto_uc=contexto_uc,
             numero_disposicion=numero,
             fecha_emision=self._now(),
             fondo_interviniente=(
@@ -201,8 +223,8 @@ class EmisionDisposicionService:
                 )
                 or ""
             ).strip(),
-            numero_op=analisis.orden_pago,
-            numero_liquidacion=analisis.liquidacion,
+            numero_op=contexto.numero_liquidacion,
+            numero_liquidacion=contexto.numero_liquidacion,
             proveedor=proveedor_presentacion,
             cuit=habilitacion.proveedor_definitivo_cuit,
             importe=Decimal(str(analisis.importe_bruto)),

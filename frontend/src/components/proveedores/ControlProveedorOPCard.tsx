@@ -39,8 +39,8 @@ const etiquetasControl: Record<EstadoControlProveedorOP, string> = {
   SIN_SOLICITUD_ASOCIADA: 'Sin Solicitud asociada',
   CONTRATACION_NO_VERIFICABLE: 'Contratación no verificable',
   PROVEEDOR_CONTRATADO_INACTIVO: 'Proveedor contratado inactivo',
-  REQUIERE_REGULARIZACION_OP: 'CUIT de OP diferente al contratado',
-  OP_INVALIDADA: 'OP invalidada',
+  REQUIERE_REGULARIZACION_OP: 'CUIT de liquidación diferente al contratado',
+  OP_INVALIDADA: 'Liquidación invalidada',
 };
 
 const etiquetasHabilitacion:
@@ -51,10 +51,10 @@ Record<EstadoHabilitacionProveedorOP, string> = {
   REQUIERE_NUEVO_CONTROL: 'Requiere nuevo control',
   PROVEEDOR_NO_VERIFICABLE: 'Revisión requerida',
   SIN_SOLICITUD_ASOCIADA: 'Sin Solicitud asociada',
-  CONTRATACION_NO_VERIFICABLE: 'Vincular OP a contratación',
+  CONTRATACION_NO_VERIFICABLE: 'Vincular liquidación a contratación',
   PROVEEDOR_CONTRATADO_INACTIVO: 'Proveedor contratado inactivo',
-  REQUIERE_REGULARIZACION_OP: 'Regularizar la OP',
-  OP_INVALIDADA: 'OP invalidada',
+  REQUIERE_REGULARIZACION_OP: 'Regularizar la liquidación',
+  OP_INVALIDADA: 'Liquidación invalidada',
 };
 
 function claseEstado(
@@ -173,7 +173,7 @@ export function ControlProveedorOPCard({
       setHabilitacion(null);
       setErrorHabilitacion(mensajeError(
         resultadoHabilitacion.reason,
-        'No fue posible evaluar la habilitación de esta OP.',
+        'No fue posible evaluar la habilitación de esta liquidación.',
       ));
     }
 
@@ -235,13 +235,13 @@ export function ControlProveedorOPCard({
     'REQUIERE_REASIGNACION_PROVEEDOR'
     ? habilitacion.proveedor_op_en_maestro === false
       ? (
-        'El proveedor informado por la OP no existe en el Maestro de '
+        'El proveedor informado por la liquidación no existe en el Maestro de '
         + 'Proveedores. Regístrelo desde Administración y vuelva a '
-        + 'consultar esta OP.'
+        + 'consultar esta liquidación.'
       )
       : habilitacion.proveedor_op_activo === false
         ? (
-          'El proveedor informado por la OP existe en el Maestro, pero '
+          'El proveedor informado por la liquidación existe en el Maestro, pero '
           + 'está inactivo. Reactívelo desde Administración antes de '
           + 'regularizar la selección.'
         )
@@ -253,8 +253,8 @@ export function ControlProveedorOPCard({
       tabIndex={integradaEnOP ? -1 : undefined} aria-label={integradaEnOP ? 'Control administrativo del proveedor' : undefined}>
       <div className="control-proveedor-op-heading">
         <div>
-          <span className="eyebrow">Proveedor de la OP</span>
-          <strong>{integradaEnOP ? 'Control Proveedor ↔ OP' : nombreArchivo}</strong>
+          <span className="eyebrow">Proveedor de la liquidación</span>
+          <strong>{integradaEnOP ? 'Control Proveedor ↔ Liquidación' : nombreArchivo}</strong>
           <small>{integradaEnOP ? 'Control e habilitación F5' : documentoOpId}</small>
         </div>
         {habilitacion && (
@@ -293,7 +293,7 @@ export function ControlProveedorOPCard({
                   </small>
                 </div>
                 <div>
-                  <span>Detectado en OP</span>
+                  <span>Detectado en la liquidación</span>
                   <strong>
                     {mostrarRazonSocial(
                       control.razon_social_detectada,

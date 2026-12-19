@@ -23,6 +23,7 @@ class ContextoEmisionDisposicion:
     analisis_op: Any | None
     documento_op_id: str | None = None
     fondo_interviniente: str | None = None
+    numero_liquidacion: str | None = None
 
 
 class EvaluadorHabilitacionDisposicion:
@@ -89,7 +90,7 @@ class EvaluadorHabilitacionDisposicion:
             motivos.append(
                 MotivoNoHabilitacion(
                     "SIN_OP",
-                    "El Expediente no posee una Orden de Pago asociada.",
+                    "El Expediente no posee una Liquidación de Pago asociada.",
                 )
             )
 
@@ -128,7 +129,7 @@ class EvaluadorHabilitacionDisposicion:
                 valor is None
                 or (isinstance(valor, str) and not valor.strip())
                 for valor in (
-                    getattr(analisis, "orden_pago", None),
+                    getattr(analisis, "liquidacion", None),
                     getattr(analisis, "proveedor", None),
                     getattr(analisis, "cuit", None),
                     getattr(analisis, "importe_bruto", None),
@@ -141,7 +142,7 @@ class EvaluadorHabilitacionDisposicion:
                 motivos.append(
                     MotivoNoHabilitacion(
                         "OP_NO_APTA",
-                        "La Orden de Pago no permite obtener los datos "
+                        "La Liquidación de Pago no permite obtener los datos "
                         "necesarios para emitir.",
                     )
                 )
@@ -198,19 +199,25 @@ class EvaluadorHabilitacionDisposicion:
         if documento is None:
             documento_valido = False
             motivos.append(MotivoNoHabilitacion(
-                "SIN_OP", "La Orden de Pago solicitada no existe."
+                "SIN_OP", "La Liquidación de Pago solicitada no existe."
             ))
         elif documento.expediente_id != expediente_id:
             documento_valido = False
             motivos.append(MotivoNoHabilitacion(
                 "OP_AJENA",
-                "La Orden de Pago no pertenece al Expediente.",
+                "La Liquidación de Pago no pertenece al Expediente.",
             ))
         elif documento.tipo.upper() != "OP":
             documento_valido = False
             motivos.append(MotivoNoHabilitacion(
                 "DOCUMENTO_NO_ES_OP",
-                "El documento solicitado no es una Orden de Pago.",
+                "El documento solicitado no es una Liquidación de Pago.",
+            ))
+        elif documento.estado_op != "VIGENTE" or not documento.liquidacion_original:
+            documento_valido = False
+            motivos.append(MotivoNoHabilitacion(
+                "LIQUIDACION_NO_IDENTIFICADA",
+                "La Liquidación de Pago debe estar identificada y vigente.",
             ))
 
         decision = None
@@ -245,22 +252,32 @@ class EvaluadorHabilitacionDisposicion:
                         "FONDO_INTERVINIENTE_INCOMPATIBLE",
                         "La Decisión asociada indica un Fondo Interviniente distinto del tipo de trámite Fondo Compensador.",
                     ))
-        if not expediente.configuracion_uc_id:
+        uc_por_op = getattr(expediente, "ejercicio", None) is not None and bool(getattr(documento, "contratacion_id", None))
+        if not uc_por_op and not expediente.configuracion_uc_id:
             datos_insuficientes = True
 
         analisis = None
-        if documento_valido and expediente.configuracion_uc_id:
+        if documento_valido and (uc_por_op or expediente.configuracion_uc_id):
             try:
                 analisis = self._analisis_op.reconstruir_documento(
                     expediente_id, documento_op_id
                 )
-            except (FileNotFoundError, ValueError):
+            except (FileNotFoundError, LookupError, ValueError) as exc:
                 analisis = None
+                if uc_por_op:
+                    motivos.append(MotivoNoHabilitacion("UC_OP_NO_DISPONIBLE", str(exc)))
+            if uc_por_op and analisis is not None and (
+                analisis.procedimiento != "Factura Conformada" or (analisis.articulo or "").strip() != "18"
+                or (analisis.inciso or "").strip().upper() != "C"
+                or "13.981" not in (analisis.encuadre_legal or "")
+            ):
+                motivos.append(MotivoNoHabilitacion(
+                    "FUNDAMENTO_INCOMPLETO", "El procedimiento carece de fundamento documental aprobado para emitir en Fondo Compensador.",
+                ))
             if analisis is None or any(
                 valor is None
                 or (isinstance(valor, str) and not valor.strip())
                 for valor in (
-                    getattr(analisis, "orden_pago", None),
                     getattr(analisis, "importe_bruto", None),
                     getattr(analisis, "valor_uc", None),
                     getattr(analisis, "cantidad_uc", None),
@@ -270,7 +287,7 @@ class EvaluadorHabilitacionDisposicion:
             ):
                 motivos.append(MotivoNoHabilitacion(
                     "OP_NO_APTA",
-                    "La Orden de Pago no permite obtener los datos necesarios para emitir.",
+                    "La Liquidación de Pago no permite obtener los datos necesarios para emitir.",
                 ))
 
         if datos_insuficientes:
@@ -287,6 +304,7 @@ class EvaluadorHabilitacionDisposicion:
             decision=decision,
             analisis_op=analisis,
             documento_op_id=documento_op_id,
+            numero_liquidacion=documento.numero_op if documento_valido else None,
             fondo_interviniente=(
                 decision.fondo_interviniente
                 if decision is not None

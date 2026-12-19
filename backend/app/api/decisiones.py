@@ -100,6 +100,7 @@ def crear_expediente_desde_decision(
         numero_interno=data.numero_interno,
         numero_gdeba=data.numero_gdeba,
         tipo_tramite=data.tipo_tramite,
+        ejercicio=data.ejercicio,
         solicitud_intervencion_id=solicitud.id_solicitud,
         decision_administrativa_id=decision.id_decision,
         id_suna=solicitud.id_suna,

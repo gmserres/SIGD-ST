@@ -62,7 +62,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261217_0033"
+            ).scalar_one() == "20261217_0035"
 
     @classmethod
     def tearDownClass(cls):
@@ -467,12 +467,13 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
 
         self.crear_caso(contratos, [])
         contrato = self.contrataciones[0]
-        numero_op = f"E5-{self.token[:10]}"
+        numero_op = f"2026-{int(self.token[:12], 16)}"
         secuencia = self.connection.execute(text("""
             insert into documentos (expediente_id,tipo,nombre_archivo,ruta,fecha_carga,
-                                    estado_op,contratacion_id,importe_bruto_op,cuit_op,numero_op)
+                                    estado_op,contratacion_id,importe_bruto_op,cuit_op,numero_op,
+                                    liquidacion_distrito,liquidacion_fondo,liquidacion_original)
             values (:id,'OP','OP ficticia E5.pdf','ficticio/op-e5.pdf',:fecha,
-                    'VIGENTE',:contrato,:importe,:cuit,:numero)
+                    'VIGENTE',:contrato,:importe,:cuit,:numero,'033','FONDO_COMPENSADOR',:numero)
             returning secuencia
         """), {"id": self.expediente, "fecha": self.ahora, "contrato": contrato,
                "cuit": self.cuit, "numero": numero_op, "importe": importe}).scalar_one()
@@ -503,7 +504,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             id_disposicion=str(uuid4()), expediente_id=self.expediente,
             configuracion_uc_id=self.configuracion, numero_disposicion=f"E5/{self.token[:10]}",
             fecha_emision=self.ahora, fondo_interviniente="FONDO_COMPENSADOR",
-            numero_op=numero_op, numero_liquidacion=None, proveedor="Proveedor ficticio",
+            numero_op=numero_op, numero_liquidacion=numero_op, proveedor="Proveedor ficticio",
             cuit=self.cuit, importe=Decimal(importe), objeto="Objeto", establecimiento="EP",
             valor_uc_aplicado=Decimal(1), cantidad_uc=Decimal(100),
             procedimiento_contratacion="Factura conformada", norma_uc="Norma ficticia",

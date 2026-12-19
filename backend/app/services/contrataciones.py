@@ -1,6 +1,5 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
-import re
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -8,11 +7,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.infrastructure.database.persistence.acumulado_contractual import bruto_op_validas_contratacion
 from app.domain.finalizacion_expediente import ESTADOS_TERMINALES_ORDINARIOS, ExpedienteTerminalError
+from app.domain.liquidacion_pago import normalizar_liquidacion
+from app.infrastructure.database.models.decision_administrativa_model import DecisionAdministrativaModel
 from app.domain.proveedor import normalizar_cuit
 from app.infrastructure.database.models.contratacion_model import (
     ContratacionModel, IdentificacionOPModel, ModificacionContractualModel,
 )
 from app.infrastructure.database.models.disposicion_model import DisposicionModel
+from app.infrastructure.database.models.configuracion_uc_model import ConfiguracionUCModel
+from app.infrastructure.database.models.parametros_model import ParametrosInstitucionalesModel
 from app.infrastructure.database.models.documento_model import DocumentoModel
 from app.infrastructure.database.models.expediente_model import ExpedienteModel
 from app.infrastructure.database.models.proveedor_model import ProveedorModel
@@ -56,7 +59,7 @@ class ContratacionesService:
         saldo = model.importe_vigente - bruto
         porcentaje = (bruto * Decimal("100") / model.importe_vigente) if model.importe_vigente else Decimal("0")
         return ContratacionRead(
-            id=model.id, expediente_id=model.expediente_id, proveedor_id=model.proveedor_id,
+            id=model.id, expediente_id=model.expediente_id, proveedor_id=model.proveedor_id, ejercicio=model.ejercicio,
             proveedor_cuit=model.proveedor_cuit,
             proveedor_razon_social=model.proveedor_razon_social or "Razón social histórica no registrada",
             objeto=model.objeto, importe_original=model.importe_original,
@@ -97,6 +100,14 @@ class ContratacionesService:
                 proveedor_activo=proveedor.activo,
                 estado_contratacion=contrato.estado,
             )
+
+    def contexto_normativo_op(self, expediente_id, documento_id, contratacion_id):
+        with self._factory() as session:
+            contrato = session.get(ContratacionModel, contratacion_id)
+            documento = session.get(DocumentoModel, int(documento_id.removeprefix("DOC-")))
+            if contrato is None or documento is None or contrato.expediente_id != expediente_id:
+                raise ContratacionConflictoError("La OP no tiene una contratación aplicable.")
+            return contrato.importe_vigente, contrato.encuadre_uc, documento.contexto_uc, documento.ejercicio_imputacion
 
     def objeto_contratacion(self, expediente_id: str, contratacion_id: str) -> str | None:
         with self._factory() as session:
@@ -182,29 +193,26 @@ class ContratacionesService:
                 bloqueos.append(
                     "La OP está pendiente de regularización explícita de su número desde el documento original."
                 )
-            numero = self._normalizar_numero_op(analisis.orden_pago) or documento.numero_op
+            numero = (documento.numero_op if documento.liquidacion_original else
+                      normalizar_liquidacion(getattr(analisis, "liquidacion", None)))
             if not numero:
                 bloqueos.append("La OP no tiene número confiable; debe regularizarse desde el documento original.")
-            elif session.scalar(select(DocumentoModel.secuencia).where(
-                DocumentoModel.expediente_id == expediente_id,
-                DocumentoModel.tipo == "OP",
-                DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
-                DocumentoModel.numero_op == numero,
-                DocumentoModel.secuencia != secuencia,
-            ).limit(1)) is not None:
-                bloqueos.append("El número de OP ya está incorporado en el expediente.")
+            else:
+                duplicada = self._duplicada_liquidacion(session, expediente, documento, numero)
+                if duplicada:
+                    bloqueos.append(duplicada)
             importe = getattr(analisis, "importe_bruto", None)
             cuit_raw = getattr(analisis, "cuit", None)
             cuit = None
             if importe is None or importe <= 0:
-                bloqueos.append("El importe bruto de la OP no es válido.")
+                bloqueos.append("El importe bruto de la liquidación no es válido.")
             if not cuit_raw:
-                bloqueos.append("No se identificó un CUIT válido en la OP.")
+                bloqueos.append("No se identificó un CUIT válido en la liquidación.")
             else:
                 try:
                     cuit = normalizar_cuit(cuit_raw)
                 except (TypeError, ValueError):
-                    bloqueos.append("El CUIT extraído de la OP no es válido.")
+                    bloqueos.append("El CUIT extraído de la liquidación no es válido.")
             if not documento.contratacion_id:
                 bloqueos.append("La OP no está asociada a una contratación vigente.")
                 return (bloqueos, advertencias)
@@ -216,7 +224,7 @@ class ContratacionesService:
                 bloqueos.append("La contratación asociada no existe o no está vigente.")
                 return (bloqueos, advertencias)
             if cuit and cuit != normalizar_cuit(contrato.proveedor_cuit):
-                bloqueos.append("El CUIT de la OP no coincide con el proveedor contratado.")
+                bloqueos.append("El CUIT de la liquidación no coincide con el proveedor contratado.")
             if importe is not None and importe > 0:
                 acumulado_otras = session.scalar(select(func.coalesce(func.sum(
                     DocumentoModel.importe_bruto_op
@@ -240,7 +248,7 @@ class ContratacionesService:
                 != " ".join(proveedor.razon_social.strip().casefold().split())
             ):
                 advertencias.append(
-                    "La razón social de la OP difiere de la del proveedor contratado; el CUIT coincide."
+                    "La razón social de la liquidación difiere de la del proveedor contratado; el CUIT coincide."
                 )
         return (bloqueos, advertencias)
 
@@ -256,6 +264,7 @@ class ContratacionesService:
             model = ContratacionModel(
                 id=str(uuid4()), expediente_id=expediente_id, proveedor_id=proveedor.id_proveedor,
                 proveedor_cuit=proveedor.cuit, proveedor_razon_social=proveedor.razon_social, objeto=data.objeto,
+                ejercicio=data.ejercicio or expediente.ejercicio,
                 importe_original=data.importe_contratado, importe_vigente=data.importe_contratado,
                 fecha=data.fecha, estado="VIGENTE", usuario_responsable=actor.id,
                 creada_en=datetime.now(UTC).replace(tzinfo=None),
@@ -330,6 +339,10 @@ class ContratacionesService:
                 raise ContratacionConflictoError("La OP tiene una disposición emitida; su invalidación requiere un procedimiento administrativo específico.")
             if documento.estado_op == "INVALIDADA":
                 raise ContratacionConflictoError("La OP ya está invalidada.")
+            if documento.liquidacion_distrito:
+                self._bloquear_liquidacion(
+                    session, documento.liquidacion_distrito, documento.liquidacion_fondo, documento.numero_op,
+                )
             documento.estado_op = "INVALIDADA"
             documento.motivo_invalidacion_op = motivo
             documento.invalidada_en = datetime.now(UTC).replace(tzinfo=None)
@@ -379,15 +392,15 @@ class ContratacionesService:
             importe = getattr(analisis, "importe_bruto", None)
             cuit_raw = getattr(analisis, "cuit", None)
             if importe is None or importe <= 0 or not cuit_raw:
-                raise ContratacionConflictoError("El análisis de la OP debe obtener un CUIT y un importe bruto válidos.")
+                raise ContratacionConflictoError("El análisis de la liquidación debe obtener un CUIT y un importe bruto válidos.")
             try:
                 cuit = normalizar_cuit(cuit_raw)
             except (TypeError, ValueError) as exc:
-                raise ContratacionConflictoError("El CUIT extraído de la OP no es válido.") from exc
+                raise ContratacionConflictoError("El CUIT extraído de la liquidación no es válido.") from exc
             if cuit != normalizar_cuit(contratacion.proveedor_cuit):
-                raise ContratacionConflictoError("El CUIT de la OP no coincide con el proveedor contratado.")
+                raise ContratacionConflictoError("El CUIT de la liquidación no coincide con el proveedor contratado.")
             bruto = Decimal(str(importe)).quantize(Decimal("0.01"))
-            numero = self._normalizar_numero_op(getattr(analisis, "orden_pago", None))
+            numero = normalizar_liquidacion(getattr(analisis, "liquidacion", None))
             if not numero:
                 documento.cuit_op = cuit
                 documento.importe_bruto_op = bruto
@@ -396,12 +409,6 @@ class ContratacionesService:
                 raise ContratacionConflictoError(
                     "No se identificó un número de OP confiable; queda pendiente y no se asocia ni acumula."
                 )
-            if session.scalar(select(DocumentoModel.secuencia).where(
-                DocumentoModel.expediente_id == expediente_id,
-                DocumentoModel.tipo == "OP", DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
-                DocumentoModel.numero_op == numero, DocumentoModel.secuencia != secuencia,
-            ).limit(1)) is not None:
-                raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
             acumulado = session.scalar(bruto_op_validas_contratacion(contratacion.id)) or Decimal("0")
             if Decimal(acumulado) + bruto > contratacion.importe_vigente:
                 raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
@@ -411,14 +418,14 @@ class ContratacionesService:
             documento.cuit_op = cuit
             documento.importe_bruto_op = bruto
             self._registrar_cambio_numero(session, documento, numero, actor, "REGULARIZACION_HISTORICA")
-            documento.numero_op = numero
+            self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
             documento.estado_op = "VIGENTE"
             self._asociar_configuracion_analizada(expediente, analisis)
             proveedor = session.get(ProveedorModel, contratacion.proveedor_id)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             warning = None
             if proveedor and razon_op and " ".join(razon_op.split()) != " ".join(proveedor.razon_social.strip().casefold().split()):
-                warning = "La razón social de la OP difiere de la del proveedor contratado; el CUIT coincide."
+                warning = "La razón social de la liquidación difiere de la del proveedor contratado; el CUIT coincide."
             session.commit()
             return warning
 
@@ -426,7 +433,7 @@ class ContratacionesService:
         self, expediente_id: str, documento_id: str, analisis: AnalisisOPRead,
         actor: UsuarioRead | None = None,
     ) -> str | None:
-        """Valida y persiste los datos económicos extraídos de la OP de forma serializada."""
+        """Valida y persiste los datos económicos extraídos de la liquidación de forma serializada."""
         try:
             secuencia = int(documento_id.removeprefix("DOC-"))
         except ValueError as exc:
@@ -453,26 +460,23 @@ class ContratacionesService:
             try:
                 cuit = normalizar_cuit(cuit_analisis)
             except (TypeError, ValueError) as exc:
-                raise ContratacionConflictoError("El CUIT extraído de la OP no es válido.") from exc
+                raise ContratacionConflictoError("El CUIT extraído de la liquidación no es válido.") from exc
             bruto = Decimal(str(importe_bruto)).quantize(Decimal("0.01"))
-            numero_extraido = self._normalizar_numero_op(getattr(analisis, "orden_pago", None))
-            numero = numero_extraido or documento.numero_op
+            numero_extraido = normalizar_liquidacion(getattr(analisis, "liquidacion", None))
+            numero = documento.numero_op if documento.liquidacion_original else numero_extraido
+            if documento.liquidacion_original and numero_extraido and numero_extraido != numero:
+                raise ContratacionConflictoError("El PDF difiere de la Liquidación de Pago confirmada.")
             identificacion_pendiente = numero is None
             if not documento.contratacion_id:
                 # Historical cases retain their own OP values without deriving a contract.
                 if session.scalar(select(ContratacionModel.id).where(ContratacionModel.expediente_id == expediente_id).limit(1)):
                     raise ContratacionConflictoError("La OP no está asociada a una contratación.")
-                if numero_extraido and session.scalar(select(DocumentoModel.secuencia).where(
-                    DocumentoModel.expediente_id == expediente_id,
-                    DocumentoModel.tipo == "OP", DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
-                    DocumentoModel.numero_op == numero_extraido, DocumentoModel.secuencia != secuencia,
-                ).limit(1)) is not None:
-                    raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
                 documento.cuit_op = cuit
                 documento.importe_bruto_op = bruto
                 if numero_extraido:
                     self._registrar_cambio_numero(session, documento, numero_extraido, actor, "ANALISIS_OP")
-                documento.numero_op = numero
+                if numero and not documento.liquidacion_original:
+                    self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
                 documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
                 self._asociar_configuracion_analizada(expediente, analisis)
                 session.commit()
@@ -485,17 +489,7 @@ class ContratacionesService:
             if contratacion is None:
                 raise ContratacionConflictoError("La contratación vinculada no está vigente.")
             if cuit != normalizar_cuit(contratacion.proveedor_cuit):
-                raise ContratacionConflictoError("El CUIT de la OP no coincide con el proveedor contratado.")
-            if numero_extraido:
-                duplicada = session.scalar(select(DocumentoModel.secuencia).where(
-                    DocumentoModel.expediente_id == expediente_id,
-                    DocumentoModel.tipo == "OP",
-                    DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
-                    DocumentoModel.numero_op == numero_extraido,
-                    DocumentoModel.secuencia != secuencia,
-                ).limit(1))
-                if duplicada is not None:
-                    raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
+                raise ContratacionConflictoError("El CUIT de la liquidación no coincide con el proveedor contratado.")
             acumulado_otras = session.scalar(bruto_op_validas_contratacion(contratacion.id).where(DocumentoModel.secuencia != secuencia)) or Decimal("0")
             if not identificacion_pendiente and Decimal(acumulado_otras) + bruto > contratacion.importe_vigente:
                 raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
@@ -503,14 +497,40 @@ class ContratacionesService:
             documento.importe_bruto_op = bruto
             if numero_extraido:
                 self._registrar_cambio_numero(session, documento, numero_extraido, actor, "ANALISIS_OP")
-            documento.numero_op = numero
+            if numero and not documento.liquidacion_original:
+                self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
             documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
-            self._asociar_configuracion_analizada(expediente, analisis)
+            contexto_uc = getattr(analisis, "contexto_uc", None)
+            if contexto_uc:
+                if documento.contexto_uc is None:
+                    session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+                    uc = session.get(ConfiguracionUCModel, contexto_uc["id_configuracion"])
+                    fecha_op = date.fromisoformat(contexto_uc["fecha_op"])
+                    if (uc is None or uc.estado != "VIGENTE" or uc.fecha_inicio_vigencia > fecha_op
+                            or (uc.fecha_fin_vigencia and uc.fecha_fin_vigencia < fecha_op)
+                            or Decimal(contexto_uc["importe_base"]) != contratacion.importe_vigente):
+                        raise ContratacionConflictoError("La UC o el importe contractual cambiaron. Volvé a analizar la OP.")
+                    if contratacion.encuadre_uc is None:
+                        contratacion.encuadre_uc = contexto_uc["encuadre"]
+                    encuadre = contratacion.encuadre_uc
+                    if encuadre != contexto_uc["encuadre"]:
+                        contexto_uc = {**contexto_uc, "encuadre": encuadre}
+                        analisis.contexto_uc = contexto_uc
+                        analisis.procedimiento = encuadre["procedimiento"]
+                        analisis.articulo = encuadre["articulo"]
+                        analisis.inciso = encuadre["inciso"]
+                        analisis.encuadre_legal = encuadre["fundamento"]
+                        analisis.advertencias.append("Se conserva el encuadre ya registrado por otra OP de esta contratación.")
+                    documento.contexto_uc = contexto_uc
+                if documento.ejercicio_imputacion is None:
+                    documento.ejercicio_imputacion = analisis.ejercicio_imputacion
+            else:
+                self._asociar_configuracion_analizada(expediente, analisis)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             razon_contratada = session.get(ProveedorModel, contratacion.proveedor_id)
             warning = self._advertencia_identificacion(identificacion_pendiente)
             if razon_op and razon_contratada and " ".join(razon_op.split()) != " ".join(razon_contratada.razon_social.strip().casefold().split()):
-                razon_warning = "La razón social de la OP difiere de la del proveedor contratado; el CUIT coincide."
+                razon_warning = "La razón social de la liquidación difiere de la del proveedor contratado; el CUIT coincide."
                 warning = f"{warning} {razon_warning}" if warning else razon_warning
             session.commit()
             return warning
@@ -540,7 +560,7 @@ class ContratacionesService:
             return
         if actor is None:
             raise ContratacionConflictoError(
-                "Se requiere usuario autenticado para registrar la identificación de la OP."
+                "Se requiere usuario autenticado para registrar la identificación de la liquidación."
             )
         session.add(IdentificacionOPModel(
             id=str(uuid4()), documento_secuencia=documento.secuencia,
@@ -555,18 +575,63 @@ class ContratacionesService:
         ))
 
     @staticmethod
-    def _normalizar_numero_op(value: str | None) -> str | None:
-        if value is None:
-            return None
-        numero = " ".join(value.strip().split())
-        normalizado = numero.casefold()
-        if (
-            not numero
-            or not any(character.isdigit() for character in numero)
-            or re.search(r"no\s+(se\s+)?(identific|detect)|sin\s+n[uú]mero|desconocid|s\s*/\s*n", normalizado)
-        ):
-            return None
-        return numero
+    def _ambito_liquidacion(session, expediente):
+        parametros = session.get(ParametrosInstitucionalesModel, 1)
+        decision = (
+            session.get(DecisionAdministrativaModel, expediente.decision_administrativa_id)
+            if expediente.decision_administrativa_id else None
+        )
+        fondo = (decision.fondo_interviniente if decision else None) or expediente.tipo_tramite
+        return parametros.codigo_distrito if parametros else None, fondo
+
+    @staticmethod
+    def _liquidaciones_del_ambito(distrito, fondo, numero, documento):
+        return select(DocumentoModel).where(
+            DocumentoModel.liquidacion_distrito == distrito,
+            DocumentoModel.liquidacion_fondo == fondo,
+            DocumentoModel.numero_op == numero,
+            DocumentoModel.tipo == "OP",
+            DocumentoModel.secuencia != documento.secuencia,
+        )
+
+    def _duplicada_liquidacion(self, session, expediente, documento, numero):
+        distrito, fondo = self._ambito_liquidacion(session, expediente)
+        if distrito is None:
+            return "Configurá el distrito institucional antes de identificar la Liquidación de Pago."
+        consulta = self._liquidaciones_del_ambito(distrito, fondo, numero, documento)
+        vigente = session.scalar(consulta.where(DocumentoModel.estado_op == "VIGENTE"))
+        if vigente:
+            anterior = session.scalar(select(ExpedienteModel.numero_interno).where(
+                ExpedienteModel.id == vigente.expediente_id,
+            ))
+            return f"La Liquidación de Pago {numero} ya está vigente en el expediente {anterior}."
+        return None
+
+    @staticmethod
+    def _bloquear_liquidacion(session, distrito, fondo, numero):
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(select(func.pg_advisory_xact_lock(
+                func.hashtextextended(f"liquidacion:{distrito}:{fondo}:{numero}", 0),
+            )))
+
+    def _fijar_liquidacion(self, session, expediente, documento, numero, original):
+        distrito, fondo = self._ambito_liquidacion(session, expediente)
+        if distrito is None:
+            raise ContratacionConflictoError("Configurá el distrito institucional antes de identificar la Liquidación de Pago.")
+        # Serializa altas e invalidaciones del mismo identificador entre expedientes.
+        self._bloquear_liquidacion(session, distrito, fondo, numero)
+        duplicada = self._duplicada_liquidacion(session, expediente, documento, numero)
+        if duplicada:
+            raise ContratacionConflictoError(duplicada)
+        invalidadas = self._liquidaciones_del_ambito(distrito, fondo, numero, documento).where(
+            DocumentoModel.estado_op == "INVALIDADA",
+        ).order_by(DocumentoModel.invalidada_en.desc(), DocumentoModel.secuencia.desc())
+        anterior = session.scalar(invalidadas.limit(1))
+        documento.sustituye_liquidacion_secuencia = anterior.secuencia if anterior else None
+        documento.numero_op = numero
+        documento.liquidacion_original = original
+        documento.liquidacion_distrito = distrito
+        documento.liquidacion_fondo = fondo
 
     def regularizar_identificacion_op(
         self, expediente_id: str, documento_id: str,
@@ -576,7 +641,7 @@ class ContratacionesService:
             secuencia = int(documento_id.removeprefix("DOC-"))
         except ValueError as exc:
             raise KeyError(documento_id) from exc
-        numero = self._normalizar_numero_op(data.numero_op)
+        numero = normalizar_liquidacion(data.numero_op)
         if numero is None:
             raise ContratacionConflictoError("El número no es verificable; transcriba el identificador visible en el documento original.")
         with self._factory() as session:
@@ -595,7 +660,7 @@ class ContratacionesService:
                 raise KeyError(documento_id)
             if documento.estado_op == "INVALIDADA":
                 raise ContratacionConflictoError("No se puede identificar una OP invalidada.")
-            if documento.numero_op:
+            if documento.liquidacion_original:
                 raise ContratacionConflictoError("La OP ya tiene un número; las correcciones de una identificación existente requieren revisión específica.")
             if session.scalar(select(DisposicionModel.id_disposicion).where(
                 DisposicionModel.documento_op_secuencia == secuencia,
@@ -603,15 +668,6 @@ class ContratacionesService:
                 raise ContratacionConflictoError("La OP tiene una Disposición emitida; no se puede modificar su identificación por el circuito ordinario.")
             if documento.importe_bruto_op is None or documento.importe_bruto_op <= 0 or not documento.cuit_op:
                 raise ContratacionConflictoError("Primero analice la OP y obtenga un bruto positivo y un CUIT verificable.")
-            duplicada = session.scalar(select(DocumentoModel.secuencia).where(
-                DocumentoModel.expediente_id == expediente_id,
-                DocumentoModel.tipo == "OP",
-                DocumentoModel.estado_op.in_(("VIGENTE", "PENDIENTE_IDENTIFICACION")),
-                DocumentoModel.numero_op == numero,
-                DocumentoModel.secuencia != secuencia,
-            ).limit(1))
-            if duplicada is not None:
-                raise ContratacionConflictoError("El número de Orden de Pago ya está incorporado en el expediente.")
             if documento.contratacion_id:
                 contratacion = session.scalar(select(ContratacionModel).where(
                     ContratacionModel.id == documento.contratacion_id,
@@ -621,7 +677,7 @@ class ContratacionesService:
                 if contratacion is None:
                     raise ContratacionConflictoError("La contratación asociada no está vigente.")
                 if normalizar_cuit(documento.cuit_op) != normalizar_cuit(contratacion.proveedor_cuit):
-                    raise ContratacionConflictoError("El CUIT de la OP no coincide con el proveedor contratado.")
+                    raise ContratacionConflictoError("El CUIT de la liquidación no coincide con el proveedor contratado.")
                 acumulado = session.scalar(bruto_op_validas_contratacion(contratacion.id).where(DocumentoModel.secuencia != secuencia)) or Decimal("0")
                 if Decimal(acumulado) + documento.importe_bruto_op > contratacion.importe_vigente:
                     raise ContratacionConflictoError("El bruto acumulado de OP supera el importe vigente contratado.")
@@ -632,7 +688,7 @@ class ContratacionesService:
             self._registrar_cambio_numero(
                 session, documento, numero, actor, "TRANSCRIPCION_VERIFICADA", data.motivo,
             )
-            documento.numero_op = numero
+            self._fijar_liquidacion(session, expediente, documento, numero, data.numero_op)
             documento.estado_op = "VIGENTE"
             session.commit()
             return documento_a_schema(documento)

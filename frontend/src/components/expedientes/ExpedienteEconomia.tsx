@@ -36,8 +36,8 @@ export function ExpedienteEconomia({ expedienteId, revision, aplica, etapas, chi
   return <>
     <EconomicIndicators items={[
       { id: 'contratado', label: 'Total contratado vigente', value: importe(economia?.importe_contratado, economia?.tiene_contrataciones_registradas) },
-      { id: 'incorporadas', label: 'OP válidas incorporadas', value: importe(economia?.importe_op_validas) },
-      { id: 'formalizadas', label: 'OP formalizadas', value: importe(economia?.importe_op_formalizadas) },
+      { id: 'incorporadas', label: 'Liquidaciones válidas incorporadas', value: importe(economia?.importe_op_validas) },
+      { id: 'formalizadas', label: 'Liquidaciones formalizadas', value: importe(economia?.importe_op_formalizadas) },
       { id: 'saldo', label: 'Saldo contractual pendiente', value: importe(economia?.saldo_pendiente, economia?.tiene_contrataciones_registradas) },
     ]} />
     <div className="e32-execution">

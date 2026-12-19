@@ -45,6 +45,10 @@ class Disposicion:
     proveedor_definitivo_id: str | None = None
     proveedor_definitivo_cuit: str | None = None
     proveedor_definitivo_razon_social: str | None = None
+    ejercicio: int | None = None
+    ejercicio_imputacion: int | None = None
+    fecha_disposicion: date | None = None
+    contexto_uc: dict | None = None
     fecha_formalizacion: date | None = None
     usuario_registro_formalizacion: str | None = None
     registrado_formalizacion_en: datetime | None = None

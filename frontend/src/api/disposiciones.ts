@@ -1,6 +1,21 @@
 import { ApiError, apiRequest, apiRequestCompartida } from './apiError';
 
+export type HabilitacionEmision = {
+  habilitada: boolean;
+  motivos: { codigo: string; descripcion: string }[];
+  ejercicio_imputacion_documental: number | null;
+};
+
+export function consultarHabilitacionEmision(expedienteId: string, documentoId: string) {
+  return apiRequest<HabilitacionEmision>(
+    `/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documentoId)}/disposicion/habilitacion`,
+  );
+}
+
 export type DisposicionBorrador = {
+  ejercicio?: number | null;
+  ejercicio_imputacion?: number | null;
+  fecha_disposicion?: string | null;
   id_borrador: string;
   version: number;
   modificado_manualmente: boolean;
@@ -25,6 +40,9 @@ export type DisposicionBorrador = {
 };
 
 export type DisposicionEmitida = {
+  ejercicio?: number | null;
+  ejercicio_imputacion?: number | null;
+  fecha_disposicion?: string | null;
   contratacion_id?: string | null;
   id_disposicion: string;
   expediente_id: string;
@@ -119,11 +137,13 @@ export function generarBorradorDisposicionOP(
 export function guardarBorradorDisposicionOP(
   expedienteId: string,
   documentoOpId: string,
-  { visto, considerando, dispone, version, numero_disposicion }: DisposicionBorrador,
+  { visto, considerando, dispone, version, numero_disposicion, ejercicio, ejercicio_imputacion, fecha_disposicion }: DisposicionBorrador,
 ): Promise<DisposicionBorrador> {
   return apiRequest(`${ruta(expedienteId, documentoOpId)}/borrador`, {
     method: 'PUT',
-    body: JSON.stringify({ visto, considerando, dispone, version, numero_disposicion: numero_disposicion?.trim() || null }),
+    body: JSON.stringify({ visto, considerando, dispone, version, numero_disposicion: numero_disposicion?.trim() || null,
+      ejercicio: ejercicio ?? undefined, ejercicio_imputacion: ejercicio_imputacion ?? undefined,
+      fecha_disposicion: fecha_disposicion || undefined }),
   });
 }
 

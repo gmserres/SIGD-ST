@@ -186,7 +186,7 @@ export function CompletitudExpedienteCard({ expediente, revision, pendientesAdmi
     {error && <div className="notice error">{error}</div>}
     {!cargando && cierre && cierre.cantidad_op > 0 && <>
       {(regularizacionContractualPendiente || (economia && !economia.tiene_contrataciones_registradas)) && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> El cierre requiere contratos registrados; no se infiere el monto desde las OP.</div>}
-      <div className="completitud-metricas"><span><strong>{cierre.cantidad_op}</strong> Órdenes de Pago</span><span><strong>{cierre.disposiciones_emitidas}</strong> Disposiciones emitidas</span><span><strong>{cierre.disposiciones_formalizadas}</strong> Formalizadas</span></div>
+      <div className="completitud-metricas"><span><strong>{cierre.cantidad_op}</strong> Liquidaciones de Pago</span><span><strong>{cierre.disposiciones_emitidas}</strong> Disposiciones emitidas</span><span><strong>{cierre.disposiciones_formalizadas}</strong> Formalizadas</span></div>
       {cierre.contrataciones_pendientes.length > 0 && <div className="notice warning" aria-live="polite">
         <strong>Contrataciones parcialmente ejecutadas</strong>
         <ul>{cierre.contrataciones_pendientes.map((contrato) => <li key={contrato.contratacion_id}>
@@ -202,11 +202,11 @@ export function CompletitudExpedienteCard({ expediente, revision, pendientesAdmi
       {cierre.habilitado && <Button variant="primary" type="button" onClick={() => setModo('cierre')}>Cerrar expediente</Button>}
     </>}
     {!cargando && cierre?.cantidad_op === 0 && desistimiento && <>
-      <p><strong>Sin Órdenes de Pago registradas.</strong></p><p>{desistimiento.mensaje}</p>
+      <p><strong>Sin Liquidaciones de Pago registradas.</strong></p><p>{desistimiento.mensaje}</p>
       {desistimiento.habilitado && <Button variant="secondary" type="button" onClick={() => setModo('desistimiento')}>Desistir expediente</Button>}
     </>}
     {modo && <div className="completitud-confirmacion">
-      <p>{modo === 'cierre' ? 'Confirmo que la contratación o intervención correspondiente a este Expediente se encuentra completa y que no se esperan nuevas Órdenes de Pago. Al cerrar el Expediente se bloquearán nuevas actuaciones administrativas.' : 'Confirme que la intervención no será ejecutada y que este Expediente no posee Órdenes de Pago. El Expediente quedará desistido y no admitirá nuevas actuaciones administrativas.'}</p>
+      <p>{modo === 'cierre' ? 'Confirmo que la contratación o intervención correspondiente a este Expediente se encuentra completa y que no se esperan nuevas Liquidaciones de Pago. Al cerrar el Expediente se bloquearán nuevas actuaciones administrativas.' : 'Confirme que la intervención no será ejecutada y que este Expediente no posee Liquidaciones de Pago. El Expediente quedará desistido y no admitirá nuevas actuaciones administrativas.'}</p>
       <label>Fecha<input type="date" max={hoy()} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
       {modo === 'desistimiento' && <label>Motivo<textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} required /></label>}
       {modo === 'cierre' && <Checkbox checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)}>Confirmo la completitud y que no se esperan nuevas OP.</Checkbox>}

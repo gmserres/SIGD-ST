@@ -1,10 +1,12 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+from app.schemas.parametros import Ejercicio
 from pydantic import BaseModel, Field, field_validator
 
 
 class ContratacionCreate(BaseModel):
+    ejercicio: Ejercicio | None = None
     proveedor_id: str
     objeto: str = Field(min_length=1, max_length=4000)
     importe_contratado: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
@@ -101,6 +103,7 @@ class ModificacionContractualRead(BaseModel):
 
 
 class ContratacionRead(BaseModel):
+    ejercicio: Ejercicio | None = None
     id: str
     expediente_id: str
     proveedor_id: str

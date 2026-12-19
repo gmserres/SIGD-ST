@@ -23,7 +23,7 @@ class WordInstitucionalFCTest(TestCase):
             considerando="CONSIDERANDO:\nFundamento de prueba.\n"
                          "| Factura | Fecha | Importe |\n| --- | --- | ---: |\n"
                          "| FAC[B]00001-00000001 | 01/10/2026 | $ 100,00 |",
-            dispone="Por ello,\nEL CUERPO DE CONSEJEROS ESCOLARES\nDISPONE\n"
+            dispone="Por ello,\nEL CUERPO DE CONSEJEROS ESCOLARES DEL DISTRITO DE GENERAL ALVARADO\nDISPONE\n"
                     "ARTÍCULO 1°. Aprobar.\nARTÍCULO 2°. Autorizar.\n"
                     "| Concepto | Detalle |\n| --- | ---: |\n"
                     "| Importe bruto | $ 100,00 |\n| **Monto Neto a Pagar** | **$ 90,00** |\n"
@@ -64,11 +64,15 @@ class WordInstitucionalFCTest(TestCase):
         self.assertEqual(textos.count("EXPEDIENTE: PRUEBA-WORD"), 1)
 
     def test_espaciado_exterior_y_paginacion_de_bloques(self):
+        encabezado = "EL CUERPO DE CONSEJEROS ESCOLARES DEL DISTRITO DE GENERAL ALVARADO"
+        plantilla = Path(__file__).resolve().parents[2] / "storage/templates/disposicion_fc_v2026.md"
+        self.assertIn(f"\n{encabezado}\nDISPONE\n", plantilla.read_text(encoding="utf-8"))
         doc = self.servicio.construir_documento(self.borrador, self.expediente)
+        self.assertEqual(self.servicio._texto_del_word(doc).count(encabezado), 1)
         parrafos = {p.text: p.paragraph_format for p in doc.paragraphs}
         bloques = {
             "CONSIDERANDO:": (12, 12, True),
-            "EL CUERPO DE CONSEJEROS ESCOLARES": (12, 0, True),
+            encabezado: (12, 0, True),
             "DISPONE": (0, 12, True),
             "DISPOSICIÓN N° ____/____": (12, 0, True),
             "EXPEDIENTE: PRUEBA-WORD": (0, 12, False),

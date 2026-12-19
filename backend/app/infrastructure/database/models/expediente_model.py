@@ -67,6 +67,7 @@ class ExpedienteModel(Base):
         autoincrement=True,
     )
     id: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    ejercicio: Mapped[int | None]
     numero_interno: Mapped[str] = mapped_column(String(255), nullable=False)
     numero_gdeba: Mapped[str | None] = mapped_column(String(255), nullable=True)
     solicitud_intervencion_id: Mapped[str | None] = mapped_column(

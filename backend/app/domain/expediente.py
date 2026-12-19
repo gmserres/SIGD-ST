@@ -36,3 +36,4 @@ class Expediente:
     registrado_desistimiento_en: datetime | None = None
     motivo_desistimiento: str | None = None
     establecimiento_ids: tuple[str, ...] = ()
+    ejercicio: int | None = None

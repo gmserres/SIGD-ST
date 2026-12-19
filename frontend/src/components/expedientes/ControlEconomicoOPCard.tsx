@@ -24,7 +24,7 @@ type Analisis = {
   op_detectada: boolean;
   proveedor: string | null;
   cuit: string | null;
-  orden_pago: string | null;
+  liquidacion: string | null;
   importe_bruto: string | number | null;
   advertencias: string[];
   documento_registrado?: DocumentoOP | null;
@@ -83,7 +83,7 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
     } catch (err) {
       const detalle = err instanceof ApiError ? err.detail as { bloqueos?: string[]; numero_detectado?: string } | null : null;
       const motivos = Array.isArray(detalle?.bloqueos) ? detalle.bloqueos.join(' ') : '';
-      setError([err instanceof Error ? err.message : 'No fue posible analizar la Orden de Pago.',
+      setError([err instanceof Error ? err.message : 'No fue posible analizar la Liquidación de Pago.',
         detalle?.numero_detectado ? `Número detectado sin registrar: ${detalle.numero_detectado}.` : '', motivos].filter(Boolean).join(' '));
     } finally { operacion.current = false; setCargando(false); }
   }
@@ -100,15 +100,15 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
       });
       setNumeroOPVerificado(''); setMotivoIdentificacion(''); setConfirmoOriginal(false);
       onDocumentoRegistrado(registrado);
-    } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible regularizar el número de OP.'); }
+    } catch (err) { setError(err instanceof Error ? err.message : 'No fue posible regularizar el número de liquidación.'); }
     finally { operacion.current = false; setCargando(false); }
   }
 
-  return <section className="contract-op-card" aria-label="Control económico de la Orden de Pago">
-    <div className="contract-op-heading"><strong>Vinculación contractual de la OP</strong>{documento.estado_op === 'INVALIDADA' ? <span className="badge red">Invalidada</span> : documento.estado_op === 'PENDIENTE_IDENTIFICACION' ? <span className="badge yellow">Identificación pendiente</span> : cuitCoincide ? <span className="badge green">OP vigente</span> : <span className="badge red">CUIT distinto</span>}</div>
+  return <section className="contract-op-card" aria-label="Control económico de la Liquidación de Pago">
+    <div className="contract-op-heading"><strong>Vinculación contractual de la liquidación</strong>{documento.estado_op === 'INVALIDADA' ? <span className="badge red">Invalidada</span> : documento.estado_op === 'PENDIENTE_IDENTIFICACION' ? <span className="badge yellow">Identificación pendiente</span> : cuitCoincide ? <span className="badge green">Liquidación vigente</span> : <span className="badge red">CUIT distinto</span>}</div>
     {documento.estado_op === 'PENDIENTE_IDENTIFICACION' && <>
-      <div className="notice warning">{historico ? 'Número de OP no registrado. El documento no integra el acumulado.'
-        : 'No se identificó un número confiable. Esta OP no integra el acumulado y no puede generar Disposición hasta regularizarla.'}</div>
+      <div className="notice warning">{historico ? 'N° de Liquidación de Pago no registrado. El documento no integra el acumulado.'
+        : 'No se identificó un número confiable. Esta liquidación no integra el acumulado y no puede generar Disposición hasta regularizarla.'}</div>
       {!soloLectura && puedeGestionarContratos && <div className="contract-op-association-form">
         <label>Número leído en el documento original
           <input value={numeroOPVerificado} onChange={(event) => setNumeroOPVerificado(event.target.value)} maxLength={255} />
@@ -121,34 +121,34 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
       </div>}
     </>}
     {!contrato ? <>
-      <div className="notice warning">{documento.contratacion_id ? 'La contratación asociada no está vigente o no pudo recuperarse.' : 'OP histórica sin contratación asociada; no se deduce un importe contratado desde este documento.'}</div>
+      <div className="notice warning">{documento.contratacion_id ? 'La contratación asociada no está vigente o no pudo recuperarse.' : 'Liquidación histórica sin contratación asociada; no se deduce un importe contratado desde este documento.'}</div>
       {!documento.contratacion_id && contratosActivos.length > 0 && puedeGestionarContratos && !soloLectura && documento.estado_op !== 'INVALIDADA' && <div className="contract-op-association-form">
-        <label>Regularizar asociación de esta OP
+        <label>Regularizar asociación de esta liquidación
           <select value={contratacionSeleccionada} onChange={(event) => setContratacionSeleccionada(event.target.value)}>
             <option value="">Seleccionar contratación</option>
             {contratosActivos.map((item) => <option key={item.id} value={item.id}>{item.proveedor_razon_social} · CUIT {formatearCUIT(item.proveedor_cuit)} · {item.objeto} · {dinero(item.importe_vigente)}</option>)}
           </select>
         </label>
         <p className="muted">La asociación analiza nuevamente el documento y el backend verifica CUIT, bruto, duplicidad y saldo. El importe contratado se registra por separado.</p>
-        <Button variant="secondary" type="button" disabled={cargando || !contratacionSeleccionada} onClick={() => void asociarHistorica()}>{cargando ? 'Validando…' : 'Analizar y asociar OP'}</Button>
+        <Button variant="secondary" type="button" disabled={cargando || !contratacionSeleccionada} onClick={() => void asociarHistorica()}>{cargando ? 'Validando…' : 'Analizar y asociar liquidación'}</Button>
       </div>}
     </> : <>
       <div className="contract-op-details">
         <div><span>Proveedor contratado</span><strong>{contrato.proveedor_razon_social}</strong></div>
         <div><span>CUIT contratado</span><strong>{formatearCUIT(contrato.proveedor_cuit)}</strong></div>
-        <div><span>CUIT extraído de la OP</span><strong>{cuitOp ? formatearCUIT(cuitOp) : historico ? 'No registrado' : 'Pendiente de análisis'}</strong></div>
-        <div><span>Importe bruto de la OP</span><strong>{bruto == null ? historico ? 'No registrado' : 'Pendiente de análisis' : dinero(bruto)}</strong></div>
+        <div><span>CUIT extraído de la liquidación</span><strong>{cuitOp ? formatearCUIT(cuitOp) : historico ? 'No registrado' : 'Pendiente de análisis'}</strong></div>
+        <div><span>Importe bruto de la liquidación</span><strong>{bruto == null ? historico ? 'No registrado' : 'Pendiente de análisis' : dinero(bruto)}</strong></div>
         <div><span>Importe vigente contratado</span><strong>{dinero(contrato.importe_vigente)}</strong></div>
-        <div><span>OP válidas acumuladas a la fecha</span><strong>{dinero(contrato.importe_op_validas)}</strong></div>
+        <div><span>Liquidaciones válidas acumuladas a la fecha</span><strong>{dinero(contrato.importe_op_validas)}</strong></div>
         <div><span>Saldo contractual actual</span><strong>{dinero(contrato.saldo_pendiente)}</strong></div>
       </div>
-      {cuitOp && !cuitCoincide && <div className="notice error" role="alert"><TriangleAlert />El CUIT de la OP difiere del proveedor contratado. El backend impide continuar.</div>}
+      {cuitOp && !cuitCoincide && <div className="notice error" role="alert"><TriangleAlert />El CUIT de la liquidación difiere del proveedor contratado. El backend impide continuar.</div>}
       {analisis?.advertencias.map((warning) => <div key={warning} className="notice warning"><TriangleAlert />{warning}</div>)}
-      {analisis?.proveedor && cuitCoincide && analisis.proveedor.trim().toLocaleLowerCase('es') !== contrato.proveedor_razon_social.trim().toLocaleLowerCase('es') && <div className="notice warning">La razón social de la OP difiere; el CUIT coincide.</div>}
-      {documento.numero_op && <p className="muted">Número de OP registrado: {normalizarNumeroOP(documento.numero_op)}</p>}
-      {analisis?.orden_pago && <p className="muted">Número detectado en el PDF: {normalizarNumeroOP(analisis.orden_pago)}</p>}
+      {analisis?.proveedor && cuitCoincide && analisis.proveedor.trim().toLocaleLowerCase('es') !== contrato.proveedor_razon_social.trim().toLocaleLowerCase('es') && <div className="notice warning">La razón social de la liquidación difiere; el CUIT coincide.</div>}
+      {documento.numero_op && <p className="muted">N° de Liquidación de Pago registrado: {normalizarNumeroOP(documento.numero_op)}</p>}
+      {analisis?.liquidacion && <p className="muted">Número detectado en el PDF: {normalizarNumeroOP(analisis.liquidacion)}</p>}
       {documento.asociada_en && <small className="muted">Asociada el {formatearFechaHoraArgentina(documento.asociada_en, true)} por {usuarioAsociacion || documento.asociada_por || 'usuario no informado'}.</small>}
-      {contrato.estado === 'VIGENTE' && permiteAnalisis && cuitCoincide && documento.estado_op !== 'INVALIDADA' && !soloLectura && <Button variant="secondary" type="button" disabled={cargando} onClick={() => void analizar()}><ScanSearch size={15} />{cargando ? 'Analizando…' : documento.importe_bruto_op == null ? 'Analizar y validar CUIT e importe' : 'Reanalizar OP'}</Button>}
+      {contrato.estado === 'VIGENTE' && permiteAnalisis && cuitCoincide && documento.estado_op !== 'INVALIDADA' && !soloLectura && <Button variant="secondary" type="button" disabled={cargando} onClick={() => void analizar()}><ScanSearch size={15} />{cargando ? 'Analizando…' : documento.importe_bruto_op == null ? 'Analizar y validar CUIT e importe' : 'Reanalizar liquidación'}</Button>}
       {documento.importe_bruto_op != null && cuitCoincide && <p className="contract-op-valid"><CircleCheck size={15} />Bruto y CUIT guardados y validados en el backend.</p>}
     </>}
     {error && <div className="notice error" role="alert">{error}</div>}

@@ -87,6 +87,20 @@ class ProximaAccionExpedienteTest(unittest.TestCase):
         self.configurar_op(EstadoHabilitacionProveedorOP.REQUIERE_NUEVO_CONTROL)
         self.assertEqual(self.derivar().codigo, Codigo.CONTROLAR_PROVEEDOR)
 
+    def test_liquidacion_pasa_de_analisis_a_identificacion_control_y_borrador(self):
+        documento = SimpleNamespace(id="DOC-1", tipo="OP", estado_op="PENDIENTE_IDENTIFICACION")
+        self.documentos.listar_por_expediente.return_value = [documento]
+        self.assertEqual(self.derivar().etiqueta, "Analizar Liquidación de Pago")
+        documento.cuit_op = "20168983647"
+        documento.importe_bruto_op = 1
+        self.assertEqual(self.derivar().etiqueta, "Identificar Liquidación de Pago")
+        self.habilitaciones.evaluar.assert_not_called()
+        documento.estado_op = "VIGENTE"
+        self.habilitaciones.evaluar.return_value = self.habilitacion(EstadoHabilitacionProveedorOP.REQUIERE_NUEVO_CONTROL)
+        self.assertEqual(self.derivar().codigo, Codigo.CONTROLAR_PROVEEDOR)
+        self.habilitaciones.evaluar.return_value = self.habilitacion(EstadoHabilitacionProveedorOP.HABILITADO)
+        self.assertEqual(self.derivar().codigo, Codigo.PREPARAR_DISPOSICION)
+
     def test_cuit_diferente_requiere_regularizar(self):
         self.configurar_op(EstadoHabilitacionProveedorOP.REQUIERE_REASIGNACION_PROVEEDOR)
         self.assertEqual(self.derivar().codigo, Codigo.REGULARIZAR_PROVEEDOR)

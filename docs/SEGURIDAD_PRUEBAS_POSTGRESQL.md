@@ -1,5 +1,7 @@
 # Ejecución segura de pruebas PostgreSQL
 
+Para preparar un entorno backend limpio con Python 3.12, instalar `backend/requirements-test.txt`. Incluye HTTPX para TestClient, ReportLab para los PDF sintéticos de B22 y los datos de zona horaria utilizados en Windows.
+
 ## Destino permitido
 
 Las pruebas backend sólo admiten PostgreSQL local con el rol `sigdst_fc03_test` y la base `sigdst_fc03_upgrade_test`. Esta base está reservada a pruebas con escrituras y es independiente de `sigdst_fc03_fresh_test`, que conserva FC03-A. La base operativa `sigdst` y `sigdst_fc03_fresh_test` se rechazan como destino de la suite.

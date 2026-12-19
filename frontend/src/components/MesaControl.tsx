@@ -141,7 +141,7 @@ export function MesaControl({ visible, abrir, etiquetaEstado, restaurarPosicion 
         <form className="mesa-filtros" onSubmit={(e) => { e.preventDefault(); aplicar('buscar', edicionBusqueda.trim()); }}>
           <div className="mesa-busqueda">
             <label>Buscar
-              <input type="search" value={edicionBusqueda} maxLength={180} placeholder="Número, ID SUNA, establecimiento o motivo"
+              <input type="search" value={edicionBusqueda} maxLength={180} placeholder="Número, ID SUNA, liquidación, establecimiento o motivo"
                 onChange={(e) => setEdicionBusqueda(e.target.value)} />
             </label>
             <Button type="submit">Buscar</Button>

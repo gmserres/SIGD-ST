@@ -16,6 +16,7 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
     numero_disposicion:null,visto:'Visto inicial',considerando:'Considerando inicial',dispone:'Texto inicial',obsoleto:false
   });
   let saved=draft(), put=0, regen=0, emitted=0, fail=false;
+  let bloqueoNormativo=true;
   let lastPut, lastEmit, lastRegen, act=null;
   await page.route('**/e5b-fixture',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><body><div id="root"></div><script type="module">await import("/tests/fixtures/disposicionE5B.tsx");</script></body></html>'}));
   await page.route('**/src/api/config.ts', r=>r.fulfill({
@@ -32,6 +33,10 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
     const respuesta=(json,status=200)=>r.fulfill({status,json,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'GET,PUT,POST,OPTIONS','access-control-allow-headers':'*'}});
     if(method==='OPTIONS') return respuesta({});
     if(path.endsWith('/habilitacion-proveedor')) return respuesta({estado:'HABILITADO'});
+    if(path.endsWith('/disposicion/habilitacion')) return respuesta({
+      habilitada:!bloqueoNormativo, ejercicio_imputacion_documental:null,
+      motivos:bloqueoNormativo ? [{codigo:'FUNDAMENTO_INCOMPLETO',descripcion:'Fundamento documental incompleto'}] : [],
+    });
     if(path.endsWith('/vista-previa')) return saved.obsoleto ? respuesta({detail:{mensaje:'Cambiaron los datos de origen.'}},409) : respuesta({...saved,texto:'Vista del Word'});
     if(path.endsWith('/borrador') && method==='GET') return respuesta(saved);
     if(path.endsWith('/borrador') && method==='PUT') {
@@ -65,14 +70,18 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
   await numero.waitFor();
   assert.equal(regen,0);
   const guardar=button('Guardar borrador'), emitir=button('Emitir Disposición');
+  await text('Fundamento documental incompleto').waitFor();
   assert(await guardar.isDisabled());
   await numero.fill('148/2026');
   assert(await guardar.isEnabled());
   await guardar.evaluate(e=>{e.click();e.click()});
   await wait(()=>text('Borrador guardado.').isVisible());
+  assert(await emitir.isDisabled());
+  assert.equal(emitted,0);
   assert.equal(put,1); assert.equal(lastPut.version,1); assert.equal(lastPut.numero_disposicion,'148/2026');
   assert(await guardar.isDisabled());
   await button('Cerrar').click();
+  bloqueoNormativo=false;
   await button('Volver a la disposición').click();
   await wait(async ()=>await numero.inputValue() === '148/2026');
   assert.equal(regen,0);

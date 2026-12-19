@@ -1,6 +1,7 @@
 import { apiRequest, apiRequestCompartida } from './apiError';
 
 export type ContratacionInput = {
+  ejercicio?: number | null;
   proveedor_id: string;
   objeto: string;
   importe_contratado: string;
@@ -8,6 +9,7 @@ export type ContratacionInput = {
 };
 
 export type Contratacion = {
+  ejercicio?: number | null;
   id: string;
   expediente_id: string;
   proveedor_id: string;
@@ -81,7 +83,7 @@ export const asociarOPHistorica = (expedienteId: string, documentoId: string, co
     op_detectada: boolean;
     proveedor: string | null;
     cuit: string | null;
-    orden_pago: string | null;
+    liquidacion: string | null;
     importe_bruto: string | number | null;
     advertencias: string[];
   }>(`/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documentoId)}/asociacion-contractual`, {

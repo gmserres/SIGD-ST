@@ -84,30 +84,40 @@ class ProximaAccionExpedienteService:
         }
 
         for op in ops:
+            if op.id not in disposiciones_por_op and getattr(op, "estado_op", None) == "PENDIENTE_IDENTIFICACION":
+                analizada = getattr(op, "importe_bruto_op", None) is not None and bool(getattr(op, "cuit_op", None))
+                candidatas.append(_Candidata(
+                    2, Codigo.REVISAR_DOCUMENTACION_OP,
+                    "Identificar Liquidación de Pago" if analizada else "Analizar Liquidación de Pago",
+                    "Confirmar el número a partir del documento original."
+                    if analizada else "Analizar el documento antes de controlar al proveedor.",
+                    op.id,
+                ))
+                continue
             habilitacion = self._habilitaciones.evaluar(expediente.id, op.id)
             estado_habilitacion = habilitacion.estado
             if estado_habilitacion == EstadoHabilitacionProveedorOP.REQUIERE_REASIGNACION_PROVEEDOR:
-                candidatas.append(_Candidata(2, Codigo.REGULARIZAR_PROVEEDOR, "Regularizar proveedor", "Resolver la discrepancia entre el proveedor seleccionado y el identificado en la OP.", op.id))
+                candidatas.append(_Candidata(2, Codigo.REGULARIZAR_PROVEEDOR, "Regularizar proveedor", "Resolver la discrepancia entre el proveedor seleccionado y el identificado en la liquidación.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.REQUIERE_NUEVO_CONTROL:
-                candidatas.append(_Candidata(3, Codigo.CONTROLAR_PROVEEDOR, "Controlar proveedor", "Ejecutar el control administrativo del proveedor para la OP.", op.id))
+                candidatas.append(_Candidata(3, Codigo.CONTROLAR_PROVEEDOR, "Controlar proveedor", "Ejecutar el control administrativo del proveedor para la liquidación.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.PROVEEDOR_NO_VERIFICABLE:
-                candidatas.append(_Candidata(5, Codigo.REVISAR_DOCUMENTACION_OP, "Revisar documentación de la OP", "La OP no permite identificar confiablemente al proveedor.", op.id))
+                candidatas.append(_Candidata(5, Codigo.REVISAR_DOCUMENTACION_OP, "Revisar documentación de la liquidación", "La liquidación no permite identificar confiablemente al proveedor.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.REQUIERE_SELECCION_PROVEEDOR:
                 candidatas.append(_Candidata(4, Codigo.SELECCIONAR_PROVEEDOR, "Seleccionar proveedor", "Registrar el proveedor previsto para este Expediente.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.SIN_SOLICITUD_ASOCIADA:
                 candidatas.append(_Candidata(4, Codigo.COMPLETAR_PREPARACION, "Completar preparación", "Resolver la asociación administrativa del Expediente.", op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE:
-                candidatas.append(_Candidata(4, Codigo.VINCULAR_OP_CONTRATACION, "Vincular OP a contratación", habilitacion.mensaje, op.id))
+                candidatas.append(_Candidata(4, Codigo.VINCULAR_OP_CONTRATACION, "Vincular liquidación a contratación", habilitacion.mensaje, op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.PROVEEDOR_CONTRATADO_INACTIVO:
                 candidatas.append(_Candidata(4, Codigo.REVISAR_DOCUMENTACION_OP, "Regularizar proveedor contratado", habilitacion.mensaje, op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.REQUIERE_REGULARIZACION_OP:
-                candidatas.append(_Candidata(2, Codigo.REVISAR_DOCUMENTACION_OP, "Revisar proveedor de la OP", habilitacion.mensaje, op.id))
+                candidatas.append(_Candidata(2, Codigo.REVISAR_DOCUMENTACION_OP, "Revisar proveedor de la liquidación", habilitacion.mensaje, op.id))
             elif estado_habilitacion == EstadoHabilitacionProveedorOP.HABILITADO:
                 disposicion = disposiciones_por_op.get(op.id)
                 if disposicion is None:
-                    candidatas.append(_Candidata(6, Codigo.PREPARAR_DISPOSICION, "Preparar Disposición", "Generar y emitir la Disposición correspondiente a la OP.", op.id))
+                    candidatas.append(_Candidata(6, Codigo.PREPARAR_DISPOSICION, "Preparar Disposición", "Preparar el borrador y consultar los requisitos de emisión.", op.id))
                 elif disposicion.fecha_formalizacion is None:
-                    candidatas.append(_Candidata(7, Codigo.REGISTRAR_FORMALIZACION, "Registrar formalización", "Registrar la formalización de la Disposición correspondiente a la OP.", op.id))
+                    candidatas.append(_Candidata(7, Codigo.REGISTRAR_FORMALIZACION, "Registrar formalización", "Registrar la formalización de la Disposición correspondiente a la liquidación.", op.id))
 
         if candidatas:
             elegida = min(candidatas, key=lambda candidata: (candidata.prioridad, candidata.documento_op_id or ""))
@@ -129,7 +139,7 @@ class ProximaAccionExpedienteService:
                     5,
                     Codigo.INCORPORAR_OP,
                     "Incorporar siguiente Orden de Pago",
-                    "Las OP existentes están formalizadas, pero hay saldo contractual vigente pendiente de ejecutar.",
+                    "Las liquidaciones existentes están formalizadas, pero hay saldo contractual vigente pendiente de ejecutar.",
                 ))
             if cierre.estado == EstadoHabilitacionCierre.ECONOMIA_INCONSISTENTE:
                 return self._respuesta(expediente.id, _Candidata(
@@ -157,7 +167,7 @@ class ProximaAccionExpedienteService:
                 return self._respuesta(expediente.id, _Candidata(1, Codigo.COMPLETAR_PREPARACION, "Completar preparación", "Completar los datos administrativos requeridos del Expediente."))
             return self._respuesta(expediente.id, _Candidata(1, Codigo.COMPLETAR_VALIDACION, "Completar validación", "Completar y registrar la validación administrativa."))
 
-        return self._respuesta(expediente.id, _Candidata(5, Codigo.INCORPORAR_OP, "Incorporar Orden de Pago", "La validación está vigente; corresponde incorporar una Orden de Pago."))
+        return self._respuesta(expediente.id, _Candidata(5, Codigo.INCORPORAR_OP, "Incorporar Liquidación de Pago", "La validación está vigente; corresponde incorporar una Liquidación de Pago."))
 
     @staticmethod
     def _es_legacy(expediente: ExpedienteRead, disposiciones) -> bool:

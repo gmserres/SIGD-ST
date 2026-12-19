@@ -191,9 +191,13 @@ class DisposicionDocxService:
     def _agregar_parrafo(self, doc: Document, texto: str, formatos, *, identificacion=False, considerando=False) -> None:
         p = doc.add_paragraph()
         limpio = texto.replace("**", "")
-        titulo = limpio.upper() in {"CONSIDERANDO:", "DISPONE", "EL CUERPO DE CONSEJEROS ESCOLARES"}
+        es_cuerpo_consejeros = limpio.upper() in {
+            "EL CUERPO DE CONSEJEROS ESCOLARES",
+            "EL CUERPO DE CONSEJEROS ESCOLARES DEL DISTRITO DE GENERAL ALVARADO",
+        }
+        titulo = es_cuerpo_consejeros or limpio.upper() in {"CONSIDERANDO:", "DISPONE"}
         articulo = ARTICULO.match(limpio)
-        rol = ("identificacion" if identificacion else "fecha" if limpio.startswith("Miramar,")
+        rol = ("identificacion" if identificacion else "fecha" if re.fullmatch(r".+?, .+?, [0-9]{1,2} de [a-z]+ de [0-9]{4}", limpio, re.IGNORECASE)
                else "titulo" if titulo else "articulo" if articulo else "cuerpo")
         p._p.insert(0, deepcopy(formatos[rol]))
         formato = p.paragraph_format
@@ -203,7 +207,7 @@ class DisposicionDocxService:
         if titulo or identificacion:
             formato.keep_together = True
             formato.space_before = Pt(0 if limpio.upper() == "DISPONE" or (identificacion and not es_inicio_identificacion) else 12)
-            formato.space_after = Pt(0 if limpio.upper() == "EL CUERPO DE CONSEJEROS ESCOLARES" or es_inicio_identificacion else 12)
+            formato.space_after = Pt(0 if es_cuerpo_consejeros or es_inicio_identificacion else 12)
             if es_inicio_identificacion:
                 formato.keep_with_next = True
         elif considerando:

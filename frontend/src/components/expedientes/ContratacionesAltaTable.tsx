@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { fechaInstitucionalISO as fechaHoy } from '../../utils/fechas';
 import { listarProveedores } from '../../api/proveedores';
 import type { Proveedor } from '../../api/proveedores';
 import type { ContratacionInput } from '../../api/contrataciones';
@@ -10,18 +11,15 @@ type Props = {
   onChange: (rows: ContratacionInput[]) => void;
   disabled?: boolean;
   compact?: boolean;
+  ejercicioExpediente?: number;
 };
 
-const fechaHoy = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-};
 
 const filaVacia = (): ContratacionInput => ({
   proveedor_id: '', objeto: '', importe_contratado: '', fecha: fechaHoy(),
 });
 
-export function ContratacionesAltaTable({ value, onChange, disabled = false, compact = false }: Props) {
+export function ContratacionesAltaTable({ value, onChange, disabled = false, compact = false, ejercicioExpediente }: Props) {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [busqueda, setBusqueda] = useState('');
   const [error, setError] = useState('');
@@ -59,9 +57,9 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
       {error && <div className="notice error" role="alert">{error}</div>}
       <div className="contract-table-wrap">
         <table className="contract-table">
-          <thead><tr><th>Proveedor</th><th>CUIT</th><th>Objeto de la contratación</th><th>Importe contratado</th>{!compact && <th>Fecha</th>}<th>Acciones</th></tr></thead>
+          <thead><tr><th>Proveedor</th><th>CUIT</th><th>Objeto de la contratación</th><th>Importe contratado</th>{!compact && <th>Fecha</th>}<th>Ejercicio</th><th>Acciones</th></tr></thead>
           <tbody>
-            {value.length === 0 && <tr><td colSpan={compact ? 5 : 6} className="empty-cell">Agregá al menos una contratación para crear el expediente.</td></tr>}
+            {value.length === 0 && <tr><td colSpan={compact ? 6 : 7} className="empty-cell">Agregá al menos una contratación para crear el expediente.</td></tr>}
             {value.map((row, index) => {
               const selected = proveedores.find((provider) => provider.id_proveedor === row.proveedor_id);
               const options = selected && !visibles.some((provider) => provider.id_proveedor === selected.id_proveedor) ? [selected, ...visibles] : visibles;
@@ -74,6 +72,12 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
                 <td><input aria-label={`Objeto de contratación ${index + 1}`} value={row.objeto} disabled={disabled} required maxLength={4000} onChange={(event) => cambiar(index, { objeto: event.target.value })} placeholder="Objeto contratado" /></td>
                 <td><input aria-label={`Importe contratado ${index + 1}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={row.importe_contratado} disabled={disabled} required onChange={(event) => cambiar(index, { importe_contratado: event.target.value })} placeholder="0,00" /></td>
                 {!compact && <td><input aria-label={`Fecha de contratación ${index + 1}`} type="date" value={row.fecha} disabled={disabled} required onChange={(event) => cambiar(index, { fecha: event.target.value })} /></td>}
+                <td><input type="number" min={1900} max={9999} aria-label={`Ejercicio de contratación ${index + 1}`}
+                  value={row.ejercicio ?? ''} placeholder={ejercicioExpediente?.toString()} disabled={disabled}
+                  onChange={(event) => cambiar(index, { ejercicio: event.target.valueAsNumber || null })} />
+                  {row.ejercicio && ejercicioExpediente && row.ejercicio !== ejercicioExpediente &&
+                    <small>Distinto del ejercicio del expediente</small>}
+                </td>
                 <td><button className="icon-button danger" type="button" aria-label={`Quitar contratación ${index + 1}`} title="Quitar contratación" disabled={disabled} onClick={() => quitar(index)}><Trash2 size={16} /></button></td>
               </tr>;
             })}

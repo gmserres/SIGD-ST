@@ -260,7 +260,8 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
         )
         self.servicio.generar_borrador("EXP-1", "DOC-000001")
         variables = self.mocks["renderizar"].call_args.args[1]
-        self.assertEqual(variables["ORDEN_PAGO"], "OP-A")
+        self.assertEqual(variables["LIQUIDACION"], "2026-62")
+        self.assertNotIn("ORDEN_PAGO", variables)
         self.assertEqual(variables["PROVEEDOR"], "Proveedor A")
         self.assertIn("100", variables["IMPORTE"])
         self.assertEqual(variables["PROCEDIMIENTO"], "Procedimiento A")
@@ -480,7 +481,7 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
                     )],
                     retenciones=extraer_retenciones(op),
                 )
-                with patch.object(self.servicio, "_datos_op_documento", return_value=datos_op):
+                with patch.object(self.servicio, "_datos_op_documento", return_value=(datos_op, "2026-62")):
                     borrador = self.servicio.generar_borrador(
                         "EXP-1", "DOC-000001", regenerar=True,
                     )
@@ -589,7 +590,7 @@ class BorradorDisposicionDireccionadoTest(unittest.TestCase):
             id=documento_id,
             expediente_id="EXP-1",
             tipo="OP",
-            ruta="ruta-inexistente.pdf",
+            ruta="ruta-inexistente.pdf", numero_op="2026-62",
         )
 
     @staticmethod

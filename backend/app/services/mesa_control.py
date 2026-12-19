@@ -8,6 +8,7 @@ from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.domain.estados import EstadoExpediente
+from app.domain.liquidacion_pago import normalizar_liquidacion
 from app.infrastructure.database.models.decision_administrativa_model import DecisionAdministrativaModel as Decision
 from app.infrastructure.database.models.disposicion_model import DisposicionModel as Disposicion
 from app.infrastructure.database.models.documento_model import DocumentoModel as Documento
@@ -59,6 +60,7 @@ class MesaControlService:
         alertas: list[tuple[tuple, AlertaMesa]] = []
         total = 0
         termino = normalizar(buscar)
+        numero_liquidacion = normalizar_liquidacion(buscar)
 
         def clave(tarea: TrabajoMesa):
             dias = tarea.antiguedad if orden == "recientes" else -tarea.antiguedad
@@ -78,6 +80,10 @@ class MesaControlService:
 
         def trabajos(session: Session):
             nonlocal total
+            expedientes_con_liquidacion = set(session.scalars(select(Documento.expediente_id).where(
+                Documento.tipo == "OP", Documento.estado_op == "VIGENTE",
+                Documento.liquidacion_distrito.is_not(None), Documento.numero_op == numero_liquidacion,
+            ))) if numero_liquidacion else set()
             for tarea, categorias in self._trabajos(session, hoy):
                 conteos.update(categorias)
                 acciones[tarea.accion_codigo] = min(
@@ -102,7 +108,7 @@ class MesaControlService:
                     continue
                 if accion and accion != tarea.accion_codigo:
                     continue
-                if termino and not any(termino in normalizar(valor or "") for valor in (
+                if termino and tarea.id not in expedientes_con_liquidacion and not any(termino in normalizar(valor or "") for valor in (
                     tarea.numero, tarea.id_suna, tarea.establecimiento, tarea.concepto,
                 )):
                     continue

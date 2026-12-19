@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import date, datetime
 from hashlib import sha256
 import json
 from decimal import Decimal
@@ -43,6 +43,7 @@ from app.infrastructure.database.repositories.borrador_disposicion_postgres impo
 from app.infrastructure.database.session import crear_fabrica_sesiones, crear_motor
 from app.repositories.borrador_disposicion_repository import ConflictoBorradorDisposicionError
 from app.services.parametros import parametros_institucionales_service
+from app.infrastructure.database.repositories.expediente_postgres_repository import verificar_ejercicio_numero
 from app.services.template_engine import (
     dividir_disposicion,
     formatear_moneda,
@@ -112,7 +113,7 @@ class DisposicionService:
                 raise ConflictoBorradorDisposicionError("Indicá la versión vigente del borrador para regenerarlo.")
             if anterior.modificado_manualmente and not confirmar_reemplazo:
                 raise ConflictoBorradorDisposicionError("Confirmá el reemplazo de las modificaciones manuales.")
-        borrador = self._preparar_borrador(expediente_id, documento_op_id, habilitacion)
+        borrador = self._preparar_borrador(expediente_id, documento_op_id, habilitacion, anterior)
         if self._repositorio is not None:
             if anterior is not None:
                 borrador.numero_disposicion = anterior.numero_disposicion
@@ -125,7 +126,7 @@ class DisposicionService:
         historial_service.registrar(expediente_id, "BORRADOR_DISPOSICION_GENERADO", documento_op_id=documento_op_id)
         return borrador
 
-    def _preparar_borrador(self, expediente_id, documento_op_id, habilitacion):
+    def _preparar_borrador(self, expediente_id, documento_op_id, habilitacion, anterior=None):
         analisis = analisis_op_service.reconstruir_documento(
             expediente_id, documento_op_id
         )
@@ -149,7 +150,7 @@ class DisposicionService:
         )
         checklist = checklist_fisico_service.obtener(expediente_id)
         checklist_fisico = checklist is not None
-        datos_op = self._datos_op_documento(
+        datos_op, numero_liquidacion = self._datos_op_documento(
             expediente_id, documento_op_id
         )
         proveedor_presentacion = (
@@ -167,6 +168,13 @@ class DisposicionService:
             contrataciones_service.objeto_contratacion(expediente_id, contratacion_id)
             if contratacion_id else expediente.objeto
         )
+        contexto_uc = getattr(analisis, "contexto_uc", None)
+        parametros = parametros_institucionales_service.obtener() if contexto_uc else None
+        ejercicio = (getattr(anterior, "ejercicio", None) or parametros.ejercicio) if parametros else None
+        fecha_disposicion = (
+            getattr(anterior, "fecha_disposicion", None) or date.fromisoformat(contexto_uc["fecha_op"])
+        ) if contexto_uc else None
+        imputacion = getattr(analisis, "ejercicio_imputacion", None) or getattr(anterior, "ejercicio_imputacion", None)
         plantilla = template_engine.cargar(self._plantilla_fc)
         variables = self._construir_variables(
             expediente,
@@ -174,11 +182,15 @@ class DisposicionService:
             datos_op,
             proveedor=proveedor_presentacion,
             cuit=habilitacion.proveedor_definitivo_cuit,
-            concepto_pago=concepto_pago,
+            concepto_pago=concepto_pago, parametros=parametros, fecha_disposicion=fecha_disposicion,
+            imputacion=imputacion,
+            numero_liquidacion=numero_liquidacion,
         )
         render = template_engine.renderizar(plantilla, variables)
         visto, considerando, dispone = dividir_disposicion(render.contenido)
         variables_origen = dict(variables)
+        # El formato de presentación no cambia la identidad del proveedor ni la vigencia del borrador.
+        variables_origen["CUIT"] = habilitacion.proveedor_definitivo_cuit or analisis.cuit or "CUIT PENDIENTE"
         if not analisis.fecha_op:
             variables_origen.pop("FECHA", None)
         huella = sha256(json.dumps(
@@ -199,6 +211,12 @@ class DisposicionService:
         ]
         if render.variables_faltantes:
             observaciones.append("Variables pendientes: " + ", ".join(render.variables_faltantes))
+        if contexto_uc:
+            observaciones.extend(getattr(analisis, "advertencias", []) or [])
+            if imputacion is None:
+                observaciones.append("Confirmá el ejercicio de imputación presupuestaria de la OP antes de emitir.")
+            if len({a for a in (ejercicio, imputacion, getattr(expediente, "ejercicio", None)) if a is not None}) > 1:
+                observaciones.append("El expediente, la disposición o la imputación corresponden a ejercicios diferentes.")
         if checklist_fisico:
             observaciones.append("La documentación física fue acreditada mediante checklist de validación.")
         if validado_observado:
@@ -220,7 +238,8 @@ class DisposicionService:
             ),
             estado_habilitacion_actual=habilitacion.estado,
             obsoleto=False,
-            numero_disposicion=numero,
+            numero_disposicion=numero, ejercicio=ejercicio, fecha_disposicion=fecha_disposicion,
+            ejercicio_imputacion=imputacion,
             estado="BORRADOR_PLANTILLA",
             visto=visto,
             considerando=considerando,
@@ -244,10 +263,38 @@ class DisposicionService:
             cambios["numero_disposicion"] = normalizar_numero_disposicion(cambios["numero_disposicion"])
         if any(cambios.get(campo, "") is None for campo in ("visto", "considerando", "dispone")):
             raise ValueError("Las secciones del borrador no pueden ser nulas.")
+        campos_contexto = {"ejercicio", "ejercicio_imputacion", "fecha_disposicion"}
+        if any(campo in cambios and cambios[campo] is None for campo in campos_contexto):
+            raise ValueError("La fecha y los ejercicios informados no pueden quedar vacíos.")
+        cambios = {campo: valor for campo, valor in cambios.items() if getattr(borrador, campo) != valor}
+        candidato = borrador.model_copy(update=cambios)
+        verificar_ejercicio_numero(candidato.numero_disposicion or "", candidato.ejercicio)
+        if campos_contexto & cambios.keys():
+            habilitacion = self._evaluar_habilitacion(expediente_id, documento_op_id)
+            plantilla = self._preparar_borrador(expediente_id, documento_op_id, habilitacion, candidato)
+            if plantilla.ejercicio_imputacion != candidato.ejercicio_imputacion:
+                raise ValueError("El ejercicio de imputación debe coincidir con el informado por la liquidación.")
+            if "fecha_disposicion" in cambios:
+                linea, separador, resto = candidato.visto.partition("\n")
+                linea_actualizada = plantilla.visto.split("\n", 1)[0]
+                if re.search(r"\d{1,2} de \w+ de \d{4}\.?$", linea.strip(), re.IGNORECASE):
+                    cambios["visto"] = linea_actualizada + separador + resto
+                else:
+                    cambios["visto"] = linea_actualizada + "\n" + candidato.visto
+            if "ejercicio_imputacion" in cambios:
+                dispone, cantidad = re.subn(
+                    r"(Ejercicio Año \*\*)(?:[0-9]{4}|pendiente de confirmar)(\*\*)",
+                    lambda hallado: f"{hallado[1]}{candidato.ejercicio_imputacion}{hallado[2]}",
+                    candidato.dispone,
+                )
+                if cantidad != 1:
+                    raise ValueError("El artículo 4° necesita una única referencia al ejercicio de imputación.")
+                cambios["dispone"] = dispone
+            cambios["huella_origen"] = plantilla.huella_origen
+            cambios["observaciones_ia"] = plantilla.observaciones_ia
         if self._repositorio is not None:
             if data.version != borrador.version:
                 raise ConflictoBorradorDisposicionError("Indicá la versión vigente del borrador para guardar.")
-            cambios = {campo: valor for campo, valor in cambios.items() if getattr(borrador, campo) != valor}
             if not cambios:
                 return borrador
             return self._repositorio.guardar(
@@ -309,7 +356,7 @@ class DisposicionService:
         if self._repositorio is None or vigente.obsoleto or vigente.estado == "EMITIDO":
             return vigente
         try:
-            actual = self._preparar_borrador(borrador.expediente_id, borrador.documento_op_id, habilitacion)
+            actual = self._preparar_borrador(borrador.expediente_id, borrador.documento_op_id, habilitacion, borrador)
         except (ValueError, LookupError, OSError):
             return vigente.model_copy(update={"obsoleto": True})
         return vigente.model_copy(update={"obsoleto": vigente.huella_origen != actual.huella_origen})
@@ -365,9 +412,8 @@ class DisposicionService:
         if documento.tipo.upper() != "OP":
             raise DocumentoNoEsOPError(documento_op_id)
         ruta = Path(__file__).resolve().parents[3] / documento.ruta
-        if not ruta.exists():
-            return None
-        return extraer_datos_op_desde_pdf(ruta)
+        datos = extraer_datos_op_desde_pdf(ruta) if ruta.exists() else None
+        return datos, documento.numero_op
 
     def _construir_variables(
         self,
@@ -378,11 +424,13 @@ class DisposicionService:
         proveedor: str | None = None,
         cuit: str | None = None,
         concepto_pago: str | None = None,
+        parametros=None, fecha_disposicion=None, imputacion=None, numero_liquidacion=None,
     ) -> dict[str, str]:
-        parametros = parametros_institucionales_service.obtener()
         importe_bruto = analisis.importe_bruto
-        fecha = self._fecha_larga(analisis.fecha_op)
-        ejercicio = str(parametros.ejercicio)
+        fecha = self._fecha_larga(fecha_disposicion.strftime("%d/%m/%Y") if fecha_disposicion else analisis.fecha_op)
+        ejercicio = str(imputacion or "pendiente de confirmar")
+        localidad = parametros.localidad if parametros else "Miramar"
+        distrito = parametros.distrito if parametros else "General Alvarado"
         facturas = datos_op.facturas if datos_op else analisis.documentos_comerciales
         retenciones = datos_op.retenciones if datos_op else analisis.retenciones
         texto_op = datos_op.texto_extraido if datos_op else ""
@@ -409,14 +457,13 @@ class DisposicionService:
             if valor
         ) or "artículo pendiente de parametrización"
 
+        cuit_documental = cuit or analisis.cuit or "CUIT PENDIENTE"
+        if re.fullmatch(r"[0-9]{11}", cuit_documental):
+            cuit_documental = f"{cuit_documental[:2]}-{cuit_documental[2:10]}-{cuit_documental[10:]}"
         return {
             "FECHA": fecha,
-            "ORDEN_PAGO": (
-                getattr(analisis, "orden_pago", None) or "OP pendiente"
-            ),
             "LIQUIDACION": (
-                getattr(analisis, "liquidacion", None)
-                or "Liquidación pendiente"
+                numero_liquidacion or "Liquidación pendiente"
             ),
             "ID_SUNA": expediente.id_suna or "ID SUNA pendiente",
             "EXPEDIENTE": expediente.numero_interno,
@@ -426,11 +473,7 @@ class DisposicionService:
                 if proveedor is not None
                 else analisis.proveedor or "PROVEEDOR PENDIENTE"
             ),
-            "CUIT": (
-                cuit
-                if cuit is not None
-                else analisis.cuit or "CUIT PENDIENTE"
-            ),
+            "CUIT": cuit_documental,
             "IMPORTE": formatear_moneda(importe_bruto),
             "IMPORTE_LETRAS": numero_a_letras(importe_bruto),
             "UC": formatear_numero(analisis.cantidad_uc, 2),
@@ -454,6 +497,8 @@ class DisposicionService:
             ),
             "FONDO": fondo,
             "EJERCICIO": ejercicio,
+            "LOCALIDAD": localidad,
+            "DISTRITO": distrito,
         }
 
     def _tabla_facturas(self, facturas) -> str:

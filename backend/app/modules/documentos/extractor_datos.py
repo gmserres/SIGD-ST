@@ -189,8 +189,19 @@ def extraer_orden_pago(texto: str) -> str | None:
 
 
 def extraer_liquidacion(texto: str) -> str | None:
-    match = re.search(r"Liquidaci[oó]n\s+de\s+Pago\s+Nro\.?\s*[:.\- ]*(\d{4}-\d+)", texto, flags=re.IGNORECASE)
-    return match.group(1) if match else None
+    from app.domain.liquidacion_pago import normalizar_liquidacion
+
+    rotulos = list(re.finditer(r"Liquidaci[oó]n\s+de\s+Pago\s+Nro\.?[ \t]*:?[ \t]*", texto, re.IGNORECASE))
+    valores = {}
+    for rotulo in rotulos:
+        valor = re.match(
+            r"(?:\r?\n[ \t]*)?([0-9]+[ \t]*[-/][ \t]*[0-9]+)(?=[ \t]*(?:$|[\r\n])|[ \t]+[A-Za-zÁÉÍÓÚ])",
+            texto[rotulo.end():],
+        )
+        if not valor or not (canonico := normalizar_liquidacion(valor[1])):
+            return None
+        valores.setdefault(canonico, valor[1])
+    return next(iter(valores.values())) if len(valores) == 1 else None
 
 
 def extraer_fondo(texto: str) -> str | None:

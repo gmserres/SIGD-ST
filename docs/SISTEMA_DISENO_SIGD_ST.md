@@ -121,7 +121,7 @@ La revisión de navegador usó datos y API simulados, a 1920 × 1080 y 1366 × 7
 
 - Aplicar el membrete, las imágenes, los márgenes, la tipografía y el interlineado del maestro aprobado mediante `storage/templates/disposicion_fc_presentacion.docx`. Reservar ese archivo para estilos y recursos de presentación. Los datos del acto, proveedor y pago se incorporan al generar cada documento.
 - Mantener el cuerpo justificado y la identificación de los cinco artículos en negrita, con igual alineación y sin sangría de primera línea. Aplicar 12 pt posteriores a lugar y fecha, 6 pt posteriores a los párrafos del CONSIDERANDO y 8 pt entre artículos. La tabla del artículo 2° forma parte de ese artículo.
-- Aplicar 12 pt exteriores a «CONSIDERANDO:», «EL CUERPO DE CONSEJEROS ESCOLARES / DISPONE» y «DISPOSICIÓN N° / EXPEDIENTE». Mantener juntas las líneas de cada bloque mediante propiedades de párrafo, sin separación interior ni líneas vacías para simular espaciado.
+- Aplicar 12 pt exteriores a «CONSIDERANDO:», «EL CUERPO DE CONSEJEROS ESCOLARES DEL DISTRITO DE GENERAL ALVARADO / DISPONE» y «DISPOSICIÓN N° / EXPEDIENTE». Mantener juntas las líneas de cada bloque mediante propiedades de párrafo, sin separación interior ni líneas vacías para simular espaciado.
 - Usar tablas nativas. En comprobantes, alinear los importes a la derecha, repetir la cabecera si la tabla continúa y mostrar siempre TOTAL en negrita con línea superior fina. En el artículo 2°, usar una tabla sin bordes visibles con el neto en negrita de 14 pt.
 - Permitir que el contenido determine el número de páginas. La revisión en Word confirmó dos páginas para cada uno de los cuatro modelos aprobados, con el artículo 2° y su tabla en la misma página y la identificación final agrupada.
 

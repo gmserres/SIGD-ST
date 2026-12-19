@@ -22,11 +22,11 @@ RESULTADOS_DECISION_TEMPORALES = [
     "Solicitar información adicional",
 ]
 
-FONDOS_INTERVINIENTES_TEMPORALES = [
-    "FONDO_COMPENSADOR",
-    "CUFP",
-    "OTRO",
-]
+FONDOS_INTERVINIENTES = (
+    {"codigo": "FONDO_COMPENSADOR", "denominacion": "Fondo Compensador", "operativo": True},
+    {"codigo": "CUFP", "denominacion": "CUFP", "operativo": False},
+    {"codigo": "OTRO", "denominacion": "Otro", "operativo": False},
+)
 
 administracion = [Depends(requerir_administrador)]
 
@@ -87,4 +87,9 @@ def listar_resultados_decision():
 
 @router.get("/fondos-intervinientes", response_model=list[str])
 def listar_fondos_intervinientes():
-    return FONDOS_INTERVINIENTES_TEMPORALES
+    return [fondo["codigo"] for fondo in FONDOS_INTERVINIENTES]
+
+
+@router.get("/fondos-operativos")
+def listar_catalogo_fondos():
+    return FONDOS_INTERVINIENTES
