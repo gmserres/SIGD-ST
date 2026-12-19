@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .venv/
 .env
+backend/.env.test
+backend/.venv-py312/
 
 # Node
 node_modules/
@@ -17,3 +19,12 @@ dist/
 # Storage
 storage/expedientes/*
 !storage/expedientes/.gitkeep
+backend/storage/
+
+# Local test output and generated validation documents
+/tmp/
+/backend/UsersUsuarioDocumentsSIGD-ST_Prueba_Funcional_FC03_A/
+*.log
+*.bak
+*.backup
+*.dump

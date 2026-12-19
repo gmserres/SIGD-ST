@@ -1,0 +1,13 @@
+# PRE-01-B2.1-C · Importación de proveedores desde SICOINCE
+
+En **Administración → Proveedores → Importar desde CSV**, Administrador y Secretario Técnico pueden seleccionar el reporte original de SICOINCE, revisar sus filas y confirmar el lote. El importador lee UTF-8, admite BOM, reconoce los encabezados `Cuit` y `Razon Social` separados por punto y coma e ignora filas completamente vacías. El límite es de 2 MiB y 5000 filas de datos por lote. La revisión aplica la validación matemática de CUIT y las reglas de razón social del maestro.
+
+La vista previa es de solo lectura. Se distinguen proveedores nuevos, coincidencias exactas, diferencias de razón social, proveedores inactivos, filas inválidas y CUIT repetidos en el archivo. Las filas inválidas y los duplicados bloquean la confirmación. Las diferencias y los inactivos se omiten y quedan para el circuito de edición o reactivación. También se omiten las coincidencias exactas. El catálogo y el selector operativo muestran los nuevos proveedores activos después de la confirmación.
+
+La confirmación vuelve a procesar el archivo y exige la huella SHA-256 del lote revisado. PostgreSQL utiliza la restricción única de CUIT durante la escritura y excluye los conflictos concurrentes del conjunto efectivamente incorporado. Cada alta y su actuación se guardan en la misma transacción. La actuación conserva responsable, fecha, razón social y el origen «Importación CSV SICOINCE» junto con la huella del lote. Una repetición omite los proveedores ya registrados. No se requirieron migraciones ni una tabla adicional de auditoría.
+
+El archivo institucional se conserva fuera del repositorio y separado de los fixtures. La comprobación local del archivo original identificó 25 filas válidas, ninguna repetición interna y una fila vacía final. Esta comprobación fue de formato y validación fiscal matemática, sin cargar el padrón. Las categorías que dependen de la base se determinarán en la vista previa del operador.
+
+La regresión verificó formato, caracteres especiales, errores, permisos, vista previa, omisiones, atomicidad, concurrencia, repetición y disponibilidad en el selector con datos sintéticos. Se ejecutaron 722 pruebas backend con PostgreSQL en `sigdst_fc03_upgrade_test`, 75 pruebas frontend, typecheck, build y un escenario Chrome para la vista previa, confirmación, permisos y selector. El backend de validación manual se mantuvo en `sigdst_fc03_fresh_test` con la revisión `20261217_0033`. DI-001 sigue vigente y no hay carga automática del padrón.
+
+La etapa quedó consolidada con la validación funcional y técnica del 17/12/2026. [Registro de cierre y pendientes de PRE-01-B4](PRE_01_B2_1_D_VALIDACION.md)

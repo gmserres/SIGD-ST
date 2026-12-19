@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 import fitz
@@ -11,13 +12,13 @@ class FacturaExtraida:
     letra: str
     numero: str
     fecha: str
-    importe: float
+    importe: Decimal
 
 
 @dataclass
 class RetencionExtraidaDato:
     concepto: str
-    importe: float
+    importe: Decimal
 
 
 @dataclass
@@ -30,10 +31,10 @@ class DatosOPExtraidos:
     liquidacion: str | None
     proveedor: str | None
     fondo: str | None
-    monto_total_facturas: float | None
-    monto_neto_pagar: float | None
-    importe_pago: float | None
-    importe_probable: float | None
+    monto_total_facturas: Decimal | None
+    monto_neto_pagar: Decimal | None
+    importe_pago: Decimal | None
+    importe_probable: Decimal | None
     importe_contexto: str | None
     facturas: list[FacturaExtraida]
     retenciones: list[RetencionExtraidaDato]
@@ -70,28 +71,76 @@ def extraer_texto_pdf(ruta: Path) -> tuple[str, int, list[str]]:
     return texto_total, paginas, advertencias
 
 
-def normalizar_importe(valor: str) -> float | None:
-    limpio = valor.replace("$", "").replace(" ", "").strip()
+_TOKEN_MONETARIO = r"(?<!\d)(?:\d[\d., ]*\d|\d)(?!\d)"
 
-    if "," in limpio:
-        limpio = limpio.replace(".", "").replace(",", ".")
+
+def normalizar_importe(valor: str) -> Decimal | None:
+    """Parsea montos sin float y sin confundir decimal canónico con formato AR."""
+    limpio = re.sub(r"[\s\u00a0\u202f$]", "", valor).strip()
+    if not limpio or not re.fullmatch(r"\d[\d.,]*", limpio):
+        return None
+
+    coma = limpio.rfind(",")
+    punto = limpio.rfind(".")
+    separador_decimal: str | None = None
+    separador_miles: str | None = None
+
+    if coma >= 0 and punto >= 0:
+        separador_decimal = "," if coma > punto else "."
+        separador_miles = "." if separador_decimal == "," else ","
+    elif coma >= 0:
+        cola = len(limpio) - coma - 1
+        if cola in (1, 2):
+            separador_decimal = ","
+        elif cola == 3 and re.fullmatch(r"\d{1,3}(?:,\d{3})+", limpio):
+            separador_miles = ","
+        else:
+            return None
+    elif punto >= 0:
+        cola = len(limpio) - punto - 1
+        if cola in (1, 2) and not re.fullmatch(r"\d{1,3}(?:\.\d{3})+", limpio):
+            separador_decimal = "."
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", limpio):
+            separador_miles = "."
+        else:
+            return None
+
+    if separador_decimal:
+        entero, fraccion = limpio.rsplit(separador_decimal, 1)
+        if not fraccion.isdigit() or len(fraccion) not in (1, 2):
+            return None
+        if separador_miles:
+            grupos = entero.split(separador_miles)
+            if not grupos[0].isdigit() or not 1 <= len(grupos[0]) <= 3:
+                return None
+            if any(len(grupo) != 3 or not grupo.isdigit() for grupo in grupos[1:]):
+                return None
+            entero = "".join(grupos)
+        elif not entero.isdigit():
+            return None
+        canonico = f"{entero}.{fraccion.ljust(2, '0')}"
+    elif separador_miles:
+        grupos = limpio.split(separador_miles)
+        if not grupos[0].isdigit() or not 1 <= len(grupos[0]) <= 3:
+            return None
+        if any(len(grupo) != 3 or not grupo.isdigit() for grupo in grupos[1:]):
+            return None
+        canonico = "".join(grupos)
     else:
-        limpio = limpio.replace(",", "")
+        canonico = limpio
 
     try:
-        numero = round(float(limpio), 2)
-    except ValueError:
+        numero = Decimal(canonico).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
         return None
-
-    if numero <= 0 or numero > 1_000_000_000:
+    if numero <= 0 or numero > Decimal("1000000000"):
         return None
-
     return numero
 
 
-def extraer_importe_por_etiqueta(texto: str, etiquetas: list[str]) -> tuple[float | None, str | None]:
+def extraer_importe_por_etiqueta(texto: str, etiquetas: list[str]) -> tuple[Decimal | None, str | None]:
     for etiqueta in etiquetas:
-        patron = rf"{etiqueta}\s*[:.\- ]*(?:\.|\s)*\$?\s*([0-9]{{1,3}}(?:[.\s][0-9]{{3}})*(?:,[0-9]{{2}})|[0-9]+(?:\.[0-9]{{2}})?)"
+        patron = rf"{etiqueta}\s*[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})"
         match = re.search(patron, texto, flags=re.IGNORECASE)
         if match:
             valor = normalizar_importe(match.group(1))
@@ -140,8 +189,19 @@ def extraer_orden_pago(texto: str) -> str | None:
 
 
 def extraer_liquidacion(texto: str) -> str | None:
-    match = re.search(r"Liquidaci[oó]n\s+de\s+Pago\s+Nro\.?\s*[:.\- ]*(\d{4}-\d+)", texto, flags=re.IGNORECASE)
-    return match.group(1) if match else None
+    from app.domain.liquidacion_pago import normalizar_liquidacion
+
+    rotulos = list(re.finditer(r"Liquidaci[oó]n\s+de\s+Pago\s+Nro\.?[ \t]*:?[ \t]*", texto, re.IGNORECASE))
+    valores = {}
+    for rotulo in rotulos:
+        valor = re.match(
+            r"(?:\r?\n[ \t]*)?([0-9]+[ \t]*[-/][ \t]*[0-9]+)(?=[ \t]*(?:$|[\r\n])|[ \t]+[A-Za-zÁÉÍÓÚ])",
+            texto[rotulo.end():],
+        )
+        if not valor or not (canonico := normalizar_liquidacion(valor[1])):
+            return None
+        valores.setdefault(canonico, valor[1])
+    return next(iter(valores.values())) if len(valores) == 1 else None
 
 
 def extraer_fondo(texto: str) -> str | None:
@@ -215,11 +275,11 @@ def extraer_proveedor(texto: str, cuit: str | None) -> str | None:
 def extraer_retenciones(texto: str) -> list[RetencionExtraidaDato]:
     retenciones: list[RetencionExtraidaDato] = []
     patrones = [
-        (r"Retenci[oó]n\s+Ganancias\s*[:.\- ]*(?:\.|\s)*\$?\s*([0-9.]+,[0-9]{2})", "Retención Ganancias"),
-        (r"Retenci[oó]n\s+Ingresos\s+Brutos\s*[:.\- ]*(?:\.|\s)*\$?\s*([0-9.]+,[0-9]{2})", "Retención Ingresos Brutos"),
-        (r"Retenci[oó]n\s+Iva\s+a\s+Inscriptos\s*[:.\- ]*(?:\.|\s)*\$?\s*([0-9.]+,[0-9]{2})", "Retención IVA a Inscriptos"),
-        (r"Retenci[oó]n\s+IVA\s*[:.\- ]*(?:\.|\s)*\$?\s*([0-9.]+,[0-9]{2})", "Retención IVA"),
-        (r"Retenci[oó]n\s+SUSS.*?[:.\- ]*(?:\.|\s)*\$?\s*([0-9.]+,[0-9]{2})", "Retención SUSS"),
+        (rf"Retenci[oó]n\s+Ganancias\s*[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})", "Retención Ganancias"),
+        (rf"Retenci[oó]n\s+Ingresos\s+Brutos\s*[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})", "Retención Ingresos Brutos"),
+        (rf"Retenci[oó]n\s+Iva\s+a\s+Inscriptos\s*[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})", "Retención IVA a Inscriptos"),
+        (rf"Retenci[oó]n\s+IVA\s*[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})", "Retención IVA"),
+        (rf"Retenci[oó]n\s+SUSS.*?[:.\- ]*(?:\.|\s)*\$?\s*({_TOKEN_MONETARIO})", "Retención SUSS"),
     ]
 
     for patron, concepto in patrones:
@@ -236,25 +296,28 @@ def extraer_facturas_liquidadas(texto: str) -> list[FacturaExtraida]:
     facturas: list[FacturaExtraida] = []
 
     patron = re.compile(
-        r"(FAC\[[A-Z]\]\d{5}-\d{8})\s+(\d{1,2}/\d{1,2}/\d{4})\s+\$?\s*([0-9.]+,[0-9]{2})",
+        rf"(FAC|N\.?\s*[CD]\.?|NOTA\s+DE\s+(?:CR[EÉ]DITO|D[EÉ]BITO))\s*\[([A-Z])\]\s*(\d{{5}}-\d{{8}})"
+        rf"\s+(\d{{1,2}}/\d{{1,2}}/\d{{4}})[ \t\r\n]+([+\-−]?)\s*\$?\s*([+\-−]?)\s*({_TOKEN_MONETARIO})",
         flags=re.IGNORECASE,
     )
 
     for match in patron.finditer(texto):
-        codigo = match.group(1)
-        fecha = match.group(2)
-        importe = normalizar_importe(match.group(3))
+        codigo, letra, numero, fecha, signo, signo_tras_moneda, monto = match.groups()
+        importe = normalizar_importe(monto)
         if importe is None:
             continue
 
-        letra_match = re.search(r"FAC\[([A-Z])\]", codigo, flags=re.IGNORECASE)
-        numero_match = re.search(r"\](\d{5}-\d{8})", codigo)
+        clave = re.sub(r"[.\s]", "", codigo).upper()
+        credito = clave == "NC" or clave.startswith("NOTADEC")
+        tipo = "Nota de crédito" if credito else "Factura" if clave == "FAC" else "Nota de débito"
+        if credito or any(s in ("-", "−") for s in (signo, signo_tras_moneda)):
+            importe = -abs(importe)
 
         facturas.append(
             FacturaExtraida(
-                tipo="Factura",
-                letra=letra_match.group(1).upper() if letra_match else "",
-                numero=numero_match.group(1) if numero_match else codigo,
+                tipo=tipo,
+                letra=letra.upper(),
+                numero=numero,
                 fecha=fecha,
                 importe=importe,
             )

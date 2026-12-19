@@ -1,30 +1,112 @@
-from app.schemas.parametros import ParametrosInstitucionalesRead, ParametrosInstitucionalesUpdate
+from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from app.composition.expediente import session_factory
+from app.domain.configuracion_uc import ConfiguracionUC, RangoProcedimientoUC, validar_vigencias_no_superpuestas
+from app.infrastructure.database.mappers.configuracion_uc_mapper import a_dominio, a_modelo
+from app.infrastructure.database.models.configuracion_uc_model import ConfiguracionUCModel
+from app.infrastructure.database.models.documento_model import DocumentoModel
+from app.infrastructure.database.models.expediente_model import ExpedienteModel
+from app.infrastructure.database.models.parametros_model import HistorialConfiguracionModel, ParametrosInstitucionalesModel
+from app.schemas.configuracion_uc import ConfiguracionUCSchema
+from app.schemas.parametros import ParametrosInstitucionalesRead
+
+
+def registrar_parametro(session, accion, actor, motivo, anterior, nuevo):
+    session.add(HistorialConfiguracionModel(
+        accion=accion, usuario_id=actor.id, registrada_en=datetime.now(UTC), motivo=motivo,
+        anterior=anterior, nuevo=nuevo,
+    ))
 
 
 class ParametrosInstitucionalesService:
-    def __init__(self) -> None:
-        self._parametros = ParametrosInstitucionalesRead(
-            ejercicio=2025,
-            valor_uc=1677.0,
-            norma_uc="RESO-2024-32-GDEBA-OPCGP",
-            fecha_vigencia_uc="01/01/2025",
-            distrito="GENERAL ALVARADO",
-            localidad="Miramar",
-            organismo="Consejo Escolar de Gral. Alvarado",
-            proxima_disposicion=185,
+    def __init__(self, fabrica):
+        self._fabrica = fabrica
+
+    def obtener(self):
+        with self._fabrica() as session:
+            return ParametrosInstitucionalesRead.model_validate(session.get(ParametrosInstitucionalesModel, 1))
+
+    def actualizar(self, data, actor):
+        with self._fabrica.begin() as session:
+            fila = session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+            anterior = ParametrosInstitucionalesRead.model_validate(fila).model_dump()
+            nuevo = data.model_dump(exclude={"motivo"})
+            if anterior != nuevo:
+                for campo, valor in nuevo.items():
+                    setattr(fila, campo, valor)
+                registrar_parametro(session, "PARAMETROS", actor, data.motivo, anterior, nuevo)
+            return ParametrosInstitucionalesRead(**nuevo)
+
+    def historial(self):
+        with self._fabrica() as session:
+            return [
+                dict(accion=h.accion, usuario_id=h.usuario_id, registrada_en=h.registrada_en,
+                     motivo=h.motivo, anterior=h.anterior, nuevo=h.nuevo)
+                for h in session.scalars(select(HistorialConfiguracionModel).order_by(HistorialConfiguracionModel.id.desc()))
+            ]
+
+    @staticmethod
+    def _modelos_uc(session):
+        return session.scalars(select(ConfiguracionUCModel).options(
+            selectinload(ConfiguracionUCModel.rangos)
+        ).order_by(ConfiguracionUCModel.fecha_inicio_vigencia)).all()
+
+    def consultar_uc(self, fecha=None):
+        with self._fabrica() as session:
+            return [
+                ConfiguracionUCSchema.model_validate(a_dominio(fila))
+                for fila in self._modelos_uc(session)
+                if fecha is None or (fila.estado == "VIGENTE" and fila.fecha_inicio_vigencia <= fecha
+                    and (fila.fecha_fin_vigencia is None or fecha <= fila.fecha_fin_vigencia))
+            ]
+
+    def registrar_uc(self, data, actor):
+        identificador = str(uuid4())
+        rangos = tuple(RangoProcedimientoUC(
+            id_rango=str(uuid4()), configuracion_uc_id=identificador, **rango.model_dump(),
+        ) for rango in data.rangos)
+        configuracion = ConfiguracionUC(
+            id_configuracion=identificador, estado="VIGENTE", rangos=rangos,
+            **data.model_dump(exclude={"rangos", "motivo"}),
         )
+        with self._fabrica.begin() as session:
+            session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+            validar_vigencias_no_superpuestas(configuracion, [a_dominio(f) for f in self._modelos_uc(session)])
+            session.add(a_modelo(configuracion))
+            resultado = ConfiguracionUCSchema.model_validate(configuracion)
+            registrar_parametro(session, "ALTA_UC", actor, data.motivo, None, resultado.model_dump(mode="json"))
+            return resultado
 
-    def obtener(self) -> ParametrosInstitucionalesRead:
-        return self._parametros
+    def cerrar_vigencia(self, identificador, data, actor):
+        with self._fabrica.begin() as session:
+            session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+            modelos = self._modelos_uc(session)
+            fila = next((f for f in modelos if f.id_configuracion == identificador), None)
+            if fila is None:
+                raise KeyError(identificador)
+            anterior = a_dominio(fila)
+            nueva = replace(anterior, fecha_fin_vigencia=data.fecha_fin_vigencia)
+            if anterior == nueva:
+                return ConfiguracionUCSchema.model_validate(anterior)
+            referencias_legacy = session.scalar(select(ExpedienteModel.id).where(
+                ExpedienteModel.configuracion_uc_id == identificador,
+            ).limit(1))
+            contextos = session.scalars(select(DocumentoModel.contexto_uc).where(
+                DocumentoModel.contexto_uc["id_configuracion"].as_string() == identificador,
+            ))
+            if referencias_legacy or any(c["fecha_op"] > data.fecha_fin_vigencia.isoformat() for c in contextos):
+                raise ValueError("El cierre de vigencia alteraría una configuración ya aplicada.")
+            validar_vigencias_no_superpuestas(nueva, [a_dominio(f) for f in modelos])
+            fila.fecha_fin_vigencia = nueva.fecha_fin_vigencia
+            resultado = ConfiguracionUCSchema.model_validate(nueva)
+            registrar_parametro(session, "VIGENCIA_UC", actor, data.motivo,
+                ConfiguracionUCSchema.model_validate(anterior).model_dump(mode="json"), resultado.model_dump(mode="json"))
+            return resultado
 
-    def actualizar(self, data: ParametrosInstitucionalesUpdate) -> ParametrosInstitucionalesRead:
-        self._parametros = self._parametros.model_copy(update=data.model_dump(exclude_unset=True))
-        return self._parametros
 
-    def consumir_numero_disposicion(self) -> str:
-        numero = self._parametros.proxima_disposicion
-        self._parametros = self._parametros.model_copy(update={"proxima_disposicion": numero + 1})
-        return f"{numero}/{self._parametros.ejercicio}"
-
-
-parametros_institucionales_service = ParametrosInstitucionalesService()
+parametros_institucionales_service = ParametrosInstitucionalesService(session_factory)
