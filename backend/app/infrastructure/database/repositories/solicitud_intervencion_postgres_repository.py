@@ -149,5 +149,8 @@ class PostgresSolicitudIntervencionRepository:
                     == estado.lower()
                 )
 
-            modelos = session.scalars(consulta).all()
+            modelos = session.scalars(consulta.order_by(
+                SolicitudIntervencionModel.creado.desc().nulls_last(),
+                SolicitudIntervencionModel.id_solicitud.desc(),
+            )).all()
             return [a_dominio(modelo) for modelo in modelos]

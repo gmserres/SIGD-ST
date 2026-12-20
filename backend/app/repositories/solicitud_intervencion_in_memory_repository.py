@@ -70,7 +70,7 @@ class InMemorySolicitudIntervencionRepository:
         establecimiento: str | None = None,
         estado: str | None = None,
     ) -> list[SolicitudIntervencion]:
-        solicitudes = list(self._solicitudes.values())
+        solicitudes = reversed(self._solicitudes.values())
 
         return [
             solicitud

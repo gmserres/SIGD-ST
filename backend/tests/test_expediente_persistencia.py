@@ -33,7 +33,7 @@ class ExpedientePersistenciaTest(unittest.TestCase):
 
         self.assertEqual(primero.id, "EXP-000001")
         self.assertEqual(segundo.id, "EXP-000002")
-        self.assertEqual([item.id for item in servicio.listar()], [primero.id, segundo.id])
+        self.assertEqual([item.id for item in servicio.listar()], [segundo.id, primero.id])
         self.assertEqual(servicio.obtener(primero.id), primero)
         self.assertIsNone(primero.configuracion_uc_id)
 

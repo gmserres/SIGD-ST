@@ -174,6 +174,6 @@ class PostgresExpedienteRepository:
     def listar(self) -> list[Expediente]:
         with self._session_factory() as session:
             modelos = session.scalars(
-                select(ExpedienteModel).order_by(ExpedienteModel.secuencia)
+                select(ExpedienteModel).order_by(ExpedienteModel.creado.desc(), ExpedienteModel.secuencia.desc())
             ).all()
             return [a_dominio(modelo) for modelo in modelos]

@@ -8,6 +8,7 @@ from app.schemas.proxima_accion_expediente import ProximaAccionExpedienteRead
 
 IndicadorMesa = Literal["solicitudes", "activos", "validacion", "disposiciones"]
 TipoMesa = Literal["solicitud", "expediente"]
+OrdenMesa = Literal["prioridad_recientes", "prioridad", "antiguos", "recientes"]
 
 
 class ReferenciaMesa(BaseModel):

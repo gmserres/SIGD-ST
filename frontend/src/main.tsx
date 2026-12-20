@@ -1371,8 +1371,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             .catch(() => []);
           const existente = consulta[0];
           if (existente || detalle === 'Ya existe una solicitud con ese ID SUNA.') {
-            if (existente) setSolicitudes((actuales) => actuales.some((item) => item.id_solicitud === existente.id_solicitud)
-              ? actuales : [...actuales, existente]);
+            if (existente) void cargarSolicitudes();
             advertirDuplicadoSuna(solicitudIdSuna, archivoSuna, existente ?? null);
             return;
           }
@@ -1382,10 +1381,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       }
 
       const creada: SolicitudIntervencion = await res.json();
-      setSolicitudes((actuales) => [...actuales, creada]);
       setSolicitudSeleccionada(creada);
       setMostrarFormularioSolicitud(false);
       await Promise.all([
+        cargarSolicitudes(),
         cargarDecisiones(creada.id_solicitud),
         cargarTimelineSolicitud(creada.id_solicitud),
       ]);

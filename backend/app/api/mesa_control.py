@@ -1,10 +1,10 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Query
 
 from app.composition.expediente import session_factory
 from app.composition.proxima_accion_expediente import proxima_accion_expediente_service
-from app.schemas.mesa_control import IndicadorMesa, MesaControlRead, TipoMesa
+from app.schemas.mesa_control import IndicadorMesa, MesaControlRead, OrdenMesa, TipoMesa
 from app.services.mesa_control import MesaControlService
 
 
@@ -20,7 +20,7 @@ def consultar_mesa(
     prioridad: Annotated[str | None, Query(max_length=100)] = None,
     accion: Annotated[str | None, Query(max_length=64)] = None,
     buscar: Annotated[str, Query(max_length=180)] = "",
-    orden: Literal["prioridad", "antiguos", "recientes"] = "prioridad",
+    orden: OrdenMesa = "prioridad_recientes",
     pagina: Annotated[int, Query(ge=1, le=10000)] = 1,
     por_pagina: Annotated[int, Query(ge=1, le=50)] = 15,
 ):

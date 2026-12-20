@@ -1,7 +1,6 @@
 from collections import Counter
 from datetime import datetime, timezone
 from heapq import nsmallest
-from typing import Literal
 from unicodedata import normalize, combining
 
 from sqlalchemy import String, cast, func, select
@@ -16,7 +15,7 @@ from app.infrastructure.database.models.expediente_model import ExpedienteModel 
 from app.infrastructure.database.models.historial_expediente_model import HistorialExpedienteModel as Historial
 from app.infrastructure.database.models.solicitud_intervencion_model import SolicitudIntervencionModel as Solicitud
 from app.schemas.expediente import ExpedienteRead
-from app.schemas.mesa_control import ActividadMesa, AlertaMesa, IndicadorMesa, MesaControlRead, TrabajoMesa
+from app.schemas.mesa_control import ActividadMesa, AlertaMesa, IndicadorMesa, MesaControlRead, OrdenMesa, TrabajoMesa
 from app.schemas.proxima_accion_expediente import CodigoProximaAccionExpediente as Codigo
 from app.services.timeline_expediente import TITULOS_HISTORIAL, ZONA_ARGENTINA
 
@@ -41,6 +40,13 @@ def clave_prioridad(prioridad: str | None) -> int:
     return PRIORIDADES.get((prioridad or "").strip().upper(), len(PRIORIDADES))
 
 
+def clave_creacion(creado: datetime | None, tarea: TrabajoMesa):
+    # Expediente.creado se registra con hora institucional sin zona.
+    if creado is not None and creado.tzinfo is None:
+        creado = creado.replace(tzinfo=ZONA_ARGENTINA)
+    return creado is None, -creado.timestamp() if creado is not None else 0, tarea.tipo, tarea.id
+
+
 class MesaControlService:
     def __init__(self, fabrica, proxima_accion):
         self._fabrica = fabrica
@@ -49,7 +55,7 @@ class MesaControlService:
     def consultar(
         self, *, indicador: IndicadorMesa | None = None, tipo: str | None = None,
         fondo: str | None = None, prioridad: str | None = None, accion: str | None = None,
-        buscar: str = "", orden: Literal["prioridad", "antiguos", "recientes"] = "prioridad",
+        buscar: str = "", orden: OrdenMesa = "prioridad_recientes",
         pagina: int = 1, por_pagina: int = 15,
     ) -> MesaControlRead:
         hoy = datetime.now(ZONA_ARGENTINA).date()
@@ -62,19 +68,22 @@ class MesaControlService:
         termino = normalizar(buscar)
         numero_liquidacion = normalizar_liquidacion(buscar)
 
-        def clave(tarea: TrabajoMesa):
+        def clave(item: tuple[TrabajoMesa, datetime | None]):
+            tarea, creado = item
+            if orden == "prioridad_recientes":
+                return clave_prioridad(tarea.prioridad), *clave_creacion(creado, tarea)
             dias = tarea.antiguedad if orden == "recientes" else -tarea.antiguedad
             prioridad_orden = clave_prioridad(tarea.prioridad) if orden == "prioridad" else 0
             return prioridad_orden, dias, tarea.numero.casefold(), tarea.tipo, tarea.id
 
-        def agregar_alerta(tarea: TrabajoMesa, categoria, causa: str):
+        def agregar_alerta(tarea: TrabajoMesa, creado: datetime | None, categoria, causa: str):
             alerta = AlertaMesa(
                 tipo=tarea.tipo, id=tarea.id, numero=tarea.numero, categoria=categoria, causa=causa,
                 destino=tarea.destino,
             )
             orden_alerta = {"Bloqueo": 0, "Inconsistencia": 1, "Prioridad": 2}
             alertas.append(((orden_alerta[categoria], clave_prioridad(tarea.prioridad),
-                             -tarea.antiguedad, tarea.numero, tarea.id), alerta))
+                             *clave_creacion(creado, tarea)), alerta))
             if len(alertas) > LIMITE_RESUMEN:
                 alertas[:] = nsmallest(LIMITE_RESUMEN, alertas, key=lambda item: item[0])
 
@@ -84,7 +93,7 @@ class MesaControlService:
                 Documento.tipo == "OP", Documento.estado_op == "VIGENTE",
                 Documento.liquidacion_distrito.is_not(None), Documento.numero_op == numero_liquidacion,
             ))) if numero_liquidacion else set()
-            for tarea, categorias in self._trabajos(session, hoy):
+            for tarea, categorias, creado in self._trabajos(session, hoy):
                 conteos.update(categorias)
                 acciones[tarea.accion_codigo] = min(
                     acciones.get(tarea.accion_codigo, tarea.accion_etiqueta), tarea.accion_etiqueta,
@@ -94,11 +103,11 @@ class MesaControlService:
                 if tarea.prioridad:
                     prioridades.add(tarea.prioridad)
                 if tarea.accion_codigo in ACCIONES_BLOQUEO and tarea.destino:
-                    agregar_alerta(tarea, "Bloqueo", tarea.destino.descripcion)
+                    agregar_alerta(tarea, creado, "Bloqueo", tarea.destino.descripcion)
                 elif tarea.accion_codigo in ACCIONES_INCONSISTENCIA and tarea.destino:
-                    agregar_alerta(tarea, "Inconsistencia", tarea.destino.descripcion)
+                    agregar_alerta(tarea, creado, "Inconsistencia", tarea.destino.descripcion)
                 elif tarea.tipo == "solicitud" and clave_prioridad(tarea.prioridad) < 2:
-                    agregar_alerta(tarea, "Prioridad", f"Solicitud pendiente con prioridad {tarea.prioridad.lower()}.")
+                    agregar_alerta(tarea, creado, "Prioridad", f"Solicitud pendiente con prioridad {tarea.prioridad.lower()}.")
 
                 if indicador and indicador not in categorias or tipo and tipo != tarea.tipo:
                     continue
@@ -113,7 +122,7 @@ class MesaControlService:
                 )):
                     continue
                 total += 1
-                yield tarea
+                yield tarea, creado
 
         with self._fabrica() as session:
             hasta = pagina * por_pagina
@@ -121,7 +130,7 @@ class MesaControlService:
             actividad = self._actividad(session)
         desde = (pagina - 1) * por_pagina
         return MesaControlRead(
-            indicadores=dict(conteos), trabajos=primeras[desde:], total=total,
+            indicadores=dict(conteos), trabajos=[tarea for tarea, _ in primeras[desde:]], total=total,
             pagina=pagina, por_pagina=por_pagina,
             prioridades=sorted(prioridades, key=lambda valor: (clave_prioridad(valor), valor)),
             fondos=sorted(fondos), acciones=dict(sorted(acciones.items(), key=lambda item: item[1])),
@@ -142,7 +151,7 @@ class MesaControlService:
                 estado=solicitud.estado, fecha_ingreso=solicitud.fecha_ingreso,
                 antiguedad=max(0, (hoy - solicitud.fecha_ingreso).days),
                 accion_codigo="REGISTRAR_DECISION", accion_etiqueta="Registrar decisión",
-            ), ("solicitudes",)
+            ), ("solicitudes",), solicitud.creado
 
         disposicion_pendiente = select(Documento.secuencia).outerjoin(
             Disposicion, Disposicion.documento_op_secuencia == Documento.secuencia
@@ -174,7 +183,7 @@ class MesaControlService:
                 prioridad=(prioridad or "").strip().upper() or None, estado=expediente.estado,
                 fecha_ingreso=fecha, antiguedad=max(0, (hoy - fecha).days),
                 accion_codigo=proxima.codigo, accion_etiqueta=proxima.etiqueta, destino=proxima,
-            ), categorias
+            ), categorias, expediente.creado
 
     @staticmethod
     def _actividad(session: Session) -> list[ActividadMesa]:

@@ -61,7 +61,7 @@ class MesaControlPostgresTest(unittest.TestCase):
                     finales = dict(fecha_cierre=hoy, usuario_registro_cierre="Prueba", registrado_cierre_en=datetime.now())
                 conexion.execute(insert(ExpedienteModel.__table__).values(
                     id=f"{prefijo}-{indice}", numero_interno=f"{prefijo}-{indice}", tipo_tramite="FONDO_COMPENSADOR",
-                    solicitud_intervencion_id=resuelta, estado=estado, creado=datetime.now() - timedelta(days=5),
+                    solicitud_intervencion_id=resuelta, estado=estado, creado=datetime(2026, 1, 5, 12, indice),
                     objeto="Proyecto", **finales,
                 ))
             conexion.execute(insert(DocumentoModel.__table__).values(
@@ -78,7 +78,7 @@ class MesaControlPostgresTest(unittest.TestCase):
                 resultado = mesa.consultar(buscar=identificador_suna)
             self.assertEqual({"solicitudes": 1, "activos": 2, "validacion": 1, "disposiciones": 1},
                              {clave: resultado.indicadores[clave] - conteo for clave, conteo in base.items()})
-            self.assertEqual([f"{prefijo}-0", f"{prefijo}-1", pendiente], [t.id for t in resultado.trabajos])
+            self.assertEqual([pendiente, f"{prefijo}-1", f"{prefijo}-0"], [t.id for t in resultado.trabajos])
             for indicador, esperado in (("solicitudes", 1), ("activos", 2), ("validacion", 1), ("disposiciones", 1)):
                 self.assertEqual(esperado, mesa.consultar(buscar=identificador_suna, indicador=indicador).total)
             self.assertEqual(1, mesa.consultar(buscar=f"practica {prefijo}", tipo="solicitud", prioridad="ALTA").total)
