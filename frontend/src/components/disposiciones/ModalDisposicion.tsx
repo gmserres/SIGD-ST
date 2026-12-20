@@ -1,14 +1,26 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button, Modal, Tabs } from '../ui';
 
-type Seccion = 'general' | 'texto' | 'formalizacion';
+import type { SeccionDisposicion } from '../../utils/navegacionExpediente';
 
-export function ModalDisposicion({ titulo, open, onCerrar, procesando, acciones, avisos, general, texto, formalizacion, protegerSalidaTexto }: {
+export function ModalDisposicion({ titulo, open, onCerrar, procesando, acciones, avisos, general, texto, formalizacion, protegerSalidaTexto, seccionInicial = 'general', seccionSolicitada, alMostrarSeccion }: {
   titulo: string; open: boolean; onCerrar: () => void; procesando?: boolean; acciones?: ReactNode;
   avisos?: ReactNode; general: ReactNode; texto: ReactNode; formalizacion: ReactNode;
+  seccionInicial?: SeccionDisposicion;
+  seccionSolicitada?: { seccion: SeccionDisposicion };
+  alMostrarSeccion?: (seccion: SeccionDisposicion) => void;
   protegerSalidaTexto?: (continuar: () => void) => void;
 }) {
-  const [seccion, setSeccion] = useState<Seccion>('general');
+  const [seccion, setSeccion] = useState(seccionInicial);
+  useLayoutEffect(() => {
+    if (open) setSeccion(seccionInicial);
+  }, [open, seccionInicial]);
+  useLayoutEffect(() => {
+    if (open && seccionSolicitada) setSeccion(seccionSolicitada.seccion);
+  }, [open, seccionSolicitada]);
+  useLayoutEffect(() => {
+    if (open) alMostrarSeccion?.(seccion);
+  }, [open, seccion, alMostrarSeccion]);
   const contenido = (panel: ReactNode) => <>{avisos && <div className="d-modal-avisos">{avisos}</div>}{panel}</>;
   return <Modal title={titulo} wide open={open} onRequestClose={() => { if (!procesando) onCerrar(); }} className="d-modal">
     <div className="d-modal-tools ds-actions">{acciones}

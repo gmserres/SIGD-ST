@@ -29,6 +29,7 @@ type ControlProveedorOPCardProps = {
   soloLectura?: boolean;
   permiteControl?: boolean;
   integradaEnOP?: boolean;
+  onControlRegistrado?: () => void;
 };
 
 const etiquetasControl: Record<EstadoControlProveedorOP, string> = {
@@ -126,6 +127,7 @@ export function ControlProveedorOPCard({
   soloLectura = false,
   permiteControl = true,
   integradaEnOP = false,
+  onControlRegistrado,
 }: ControlProveedorOPCardProps) {
   const consultaActual = useRef(0);
   const [control, setControl] =
@@ -197,6 +199,7 @@ export function ControlProveedorOPCard({
       );
       setControl(nuevoControl);
       setErrorControl('');
+      if (nuevoControl.estado === 'COINCIDE') onControlRegistrado?.();
 
     } catch (errorDesconocido) {
       setErrorAccion(mensajeError(

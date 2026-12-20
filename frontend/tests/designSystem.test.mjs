@@ -320,19 +320,19 @@ test('el expediente presenta seis pestañas en orden y solo inicia el contenido 
 });
 
 test('las acciones pendientes abren el panel y el documento que corresponde', () => {
-  for (const [codigo, tab, bloque] of [
+  for (const [codigo, tab, bloque, seccionDisposicion] of [
     ['COMPLETAR_PREPARACION', 'validacion', 'expediente-preparacion'],
     ['REVALIDAR_EXPEDIENTE', 'validacion', 'expediente-validacion'],
     ['VINCULAR_OP_CONTRATACION', 'documentos', 'documento-OP-1'],
     ['SELECCIONAR_PROVEEDOR', 'contrataciones', 'expediente-proveedor'],
-    ['PREPARAR_DISPOSICION', 'disposicion', 'disposicion-OP-1'],
-    ['REGISTRAR_FORMALIZACION', 'disposicion', 'disposicion-OP-1'],
+    ['PREPARAR_DISPOSICION', 'disposicion', 'disposicion-OP-1', 'texto'],
+    ['REGISTRAR_FORMALIZACION', 'disposicion', 'disposicion-OP-1', 'formalizacion'],
     ['REGISTRAR_FIRMA_LEGACY', 'disposicion', 'expediente-actuacion-legacy'],
     ['CERRAR_EXPEDIENTE', 'workflow', 'expediente-finalizacion'],
     ['ARCHIVAR_EXPEDIENTE', 'workflow', 'expediente-finalizacion'],
     ['CONSULTAR_HISTORIAL', 'historial', 'expediente-historial'],
   ]) {
-    assert.deepEqual(destinoProximaAccion(codigo, 'OP-1'), { tab, bloque });
+    assert.deepEqual(destinoProximaAccion(codigo, 'OP-1'), { tab, bloque, ...(seccionDisposicion ? { seccionDisposicion } : {}) });
   }
   assert.deepEqual(destinoProximaAccion('INCORPORAR_OP'), { tab: 'documentos', bloque: 'expediente-documentos' });
   assert.deepEqual(destinoProximaAccion('ARCHIVAR_EXPEDIENTE', null, true), { tab: 'disposicion', bloque: 'expediente-actuacion-legacy' });

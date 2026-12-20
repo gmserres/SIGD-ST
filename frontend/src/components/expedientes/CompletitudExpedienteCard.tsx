@@ -35,6 +35,7 @@ type Props = {
   opsPendientesControl?: string[];
   regularizacionContractualPendiente?: boolean;
   puedeReabrir?: boolean;
+  onFinalizado?: (operacion: 'cierre' | 'archivo') => void;
 };
 
 const hoy = () => {
@@ -46,7 +47,7 @@ const hoy = () => {
 const mensajeError = (error: unknown) => error instanceof Error
   ? error.message : 'No fue posible completar la operación.';
 
-export function CompletitudExpedienteCard({ expediente, revision, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false, puedeReabrir = false }: Props) {
+export function CompletitudExpedienteCard({ expediente, revision, pendientesAdministrativos = [], opsPendientesControl = [], regularizacionContractualPendiente = false, puedeReabrir = false, onFinalizado }: Props) {
   const consulta = useRef(0);
   const [cierre, setCierre] = useState<HabilitacionCierre | null>(null);
   const [desistimiento, setDesistimiento] = useState<HabilitacionDesistimiento | null>(null);
@@ -109,10 +110,12 @@ export function CompletitudExpedienteCard({ expediente, revision, pendientesAdmi
     try {
       if (modo === 'cierre') {
         await cerrarExpediente(expediente.id, fecha);
+        onFinalizado?.(modo);
       } else if (modo === 'desistimiento') {
         await desistirExpediente(expediente.id, fecha, motivo.trim());
       } else if (modo === 'archivo') {
         await archivarExpediente(expediente.id, fecha);
+        onFinalizado?.(modo);
       } else if (modo === 'reapertura') {
         await reabrirExpediente(expediente.id, motivoReapertura.trim());
         setMensajeExito('Expediente reabierto. El cierre anterior y las actuaciones históricas se conservaron.');
