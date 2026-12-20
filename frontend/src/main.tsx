@@ -2763,6 +2763,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         etiqueta: !proximaAccionSeleccionada.circuito_legacy && ['CERRAR_EXPEDIENTE', 'ARCHIVAR_EXPEDIENTE'].includes(proximaAccionSeleccionada.codigo)
           ? 'Ir a cierre y archivo' : proximaAccionSeleccionada.etiqueta,
         ejecutar: navegarAProximaAccion,
+        llevaAValidacion: destinoProximaAccion(
+          proximaAccionSeleccionada.codigo, proximaAccionSeleccionada.documento_op_id, proximaAccionSeleccionada.circuito_legacy,
+        ).bloque === 'expediente-validacion',
       };
     }
 
@@ -2822,6 +2825,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       return {
         descripcion: 'Los controles están completos. Corresponde validar administrativamente el expediente.',
         etiqueta: 'Validar expediente',
+        llevaAValidacion: true,
         ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
@@ -2830,6 +2834,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       return {
         descripcion: 'La validación presenta observaciones que deben resolverse o acreditarse.',
         etiqueta: 'Completar checklist físico',
+        llevaAValidacion: true,
         ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
@@ -2837,6 +2842,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     return {
       descripcion: 'El expediente requiere completar su validación administrativa.',
       etiqueta: 'Completar validación',
+      llevaAValidacion: true,
       ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
     };
   })();
@@ -2962,49 +2968,41 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         </Button>}
 
         {pantalla === 'nuevo' && (
-          <section className="card form-card">
-            <button className="secondary" type="button" onClick={abrirSolicitudes}>
-              <ArrowLeft aria-hidden="true" /> Volver a Solicitudes
-            </button>
-            <h3>Datos iniciales del expediente</h3>
-            <label>Tipo de trámite</label>
-            <select defaultValue="FONDO_COMPENSADOR">
-              <option value="FONDO_COMPENSADOR">Fondo Compensador</option>
-              <option value="SAE" disabled>SAE (no disponible)</option>
-              <option value="INFRAESTRUCTURA" disabled>Infraestructura (no disponible)</option>
-            </select>
-
-            <label>Expediente interno</label>
-            <input value={numeroInterno} onChange={(e) => setNumeroInterno(e.target.value)} />
-
-            <label>Expediente GDEBA</label>
-            <input value={numeroGdeba} onChange={(e) => setNumeroGdeba(e.target.value)} />
-
-            <label>ID SUNA</label>
-            <input value={idSuna} onChange={(e) => setIdSuna(e.target.value)} />
-
-            <label>Establecimiento</label>
-            <SelectorEstablecimiento filas={establecimientosSuna.filter((fila) => !establecimientoIds.includes(fila.id))}
-              valor="" actualizar={(id) => { if (id) setEstablecimientoIds((anteriores) => [...anteriores, id]); }}
-            />
-            {establecimientoIds.length > 0 ? (
-              <ul>{establecimientoIds.map((id) => (
-                <li key={id}>{establecimientosSuna.find((fila) => fila.id === id)?.nombre_abreviado ?? 'Establecimiento no disponible'}{' '}
-                  <button type="button" onClick={() => setEstablecimientoIds((anteriores) => anteriores.filter((actual) => actual !== id))}>Quitar</button>
-                </li>
-              ))}</ul>
-            ) : <input aria-label="Descripción de establecimientos" value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />}
-
-            <label>Objeto</label>
-            <textarea value={objeto} onChange={(e) => setObjeto(e.target.value)} />
-
-            <label>Ejercicio del expediente<input type="number" min={1900} max={9999}
-              value={ejercicioAlta ?? parametrosInstitucionales?.ejercicio ?? ''}
-              onChange={(evento) => setEjercicioAlta(evento.target.valueAsNumber || undefined)} /></label>
+          <section className="card expediente-alta">
+            <SectionHeader title="Datos iniciales del expediente"
+              actions={<Button onClick={abrirSolicitudes}><ArrowLeft aria-hidden="true" /> Volver a Solicitudes</Button>} />
+            <div className="expediente-alta-datos">
+              <Field label="Tipo de trámite">{(props) => <select {...props} defaultValue="FONDO_COMPENSADOR">
+                <option value="FONDO_COMPENSADOR">Fondo Compensador</option>
+                <option value="SAE" disabled>SAE (no disponible)</option>
+                <option value="INFRAESTRUCTURA" disabled>Infraestructura (no disponible)</option>
+              </select>}</Field>
+              <Field label="Expediente interno">{(props) => <input {...props} value={numeroInterno} onChange={(e) => setNumeroInterno(e.target.value)} />}</Field>
+              <Field label="Expediente GDEBA">{(props) => <input {...props} value={numeroGdeba} onChange={(e) => setNumeroGdeba(e.target.value)} />}</Field>
+              <Field label="ID SUNA">{(props) => <input {...props} value={idSuna} onChange={(e) => setIdSuna(e.target.value)} />}</Field>
+              <Field label="Ejercicio del expediente">{(props) => <input {...props} type="number" min={1900} max={9999}
+                value={ejercicioAlta ?? parametrosInstitucionales?.ejercicio ?? ''}
+                onChange={(evento) => setEjercicioAlta(evento.target.valueAsNumber || undefined)} />}</Field>
+              <div className="expediente-alta-establecimiento">
+                <span className="ds-field">Establecimiento</span>
+                <SelectorEstablecimiento filas={establecimientosSuna.filter((fila) => !establecimientoIds.includes(fila.id))}
+                  valor="" actualizar={(id) => { if (id) setEstablecimientoIds((anteriores) => [...anteriores, id]); }} />
+                {establecimientoIds.length > 0 ? (
+                  <ul>{establecimientoIds.map((id) => (
+                    <li key={id}>{establecimientosSuna.find((fila) => fila.id === id)?.nombre_abreviado ?? 'Establecimiento no disponible'}{' '}
+                      <button type="button" onClick={() => setEstablecimientoIds((anteriores) => anteriores.filter((actual) => actual !== id))}>Quitar</button>
+                    </li>
+                  ))}</ul>
+                ) : <input aria-label="Descripción de establecimientos" value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />}
+              </div>
+              <div className="expediente-alta-objeto"><Field label="Objeto">{(props) => <textarea {...props}
+                value={objeto} onChange={(e) => setObjeto(e.target.value)} />}</Field></div>
+            </div>
             <ContratacionesAltaTable value={contratacionesAlta} onChange={setContratacionesAlta}
-              ejercicioExpediente={ejercicioAlta ?? parametrosInstitucionales?.ejercicio} />
-
-            <button className="primary" onClick={crearExpediente} disabled={contratacionesAlta.length === 0}>Crear expediente</button>
+              ejercicioExpediente={ejercicioAlta ?? parametrosInstitucionales?.ejercicio} panoramica />
+            <div className="expediente-alta-acciones ds-actions">
+              <Button variant="primary" onClick={crearExpediente} disabled={contratacionesAlta.length === 0}>Crear expediente</Button>
+            </div>
           </section>
         )}
 
@@ -3817,8 +3815,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             <div className="e32-header">
               <SectionHeader title={seleccionado.numero_interno.trim() || 'Sin número interno asignado'}
                 detail={<>
-                  <div>{solicitudOrigenExpediente?.establecimiento || seleccionado.establecimiento || 'Establecimiento pendiente'}</div>
-                  <div>{seleccionado.objeto || 'Objeto pendiente'}</div>
+                  <div className="expediente-encabezado-contexto"><span>{solicitudOrigenExpediente?.establecimiento || seleccionado.establecimiento || 'Establecimiento pendiente'}</span>
+                  <span>{seleccionado.objeto || 'Objeto pendiente'}</span></div>
                 </>}
                 actions={<>
                   {circuitoLegacy && <span className="badge gray">Circuito histórico</span>}
@@ -3879,7 +3877,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             </Notice>}
             {!circuitoLegacy && !expedienteTerminal && !validacionAdministrativaCompleta && <Notice tone="warning"
               title={`${textoValidacionAdministrativa[subiendoOP ? 'CONSULTANDO' : consultaValidacion]}. La emisión está bloqueada.`}>
-              <Button onClick={() => abrirPestanaExpediente('validacion', 'expediente-validacion')}>{consultaValidacion === 'PENDIENTE' ? 'Ir a validar o revalidar' : 'Consultar validación'}</Button>
+              {!accionPrincipal.llevaAValidacion &&
+                <Button onClick={() => abrirPestanaExpediente('validacion', 'expediente-validacion')}>
+                  {consultaValidacion === 'PENDIENTE' ? 'Ir a validar o revalidar' : 'Consultar validación'}
+                </Button>}
             </Notice>}
             {!expedienteTerminal && Boolean(analisis?.bloqueos_deterministicos?.length) && <Notice tone="danger" title="Bloqueos del análisis documental">
               <ul>{analisis?.bloqueos_deterministicos?.map((bloqueo, index) => <li key={index}>{bloqueo}</li>)}</ul>
@@ -3889,6 +3890,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 onChange={(id) => { if (id !== tabDetalle) abrirPestanaExpediente(id); }}
                 defer items={organizarPestanas({
                 workflow: <>
+                  <div className="expediente-resumen-operativo">
                   <section className="card expediente-origin-section">
                     <h3>Datos administrativos</h3>
                     <div className="expediente-summary-grid e33-admin">
@@ -3924,6 +3926,28 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       </div>}
                     </div>
                   </section>
+            <div id="expediente-finalizacion" className="expediente-scroll-target">
+            {(!circuitoLegacy || seleccionado.estado === 'ARCHIVADO') && (
+              <CompletitudExpedienteCard
+                key={seleccionado.id}
+                revision={revisionDetalle}
+                expediente={seleccionado}
+                pendientesAdministrativos={controlesPreparacionPendientes.map((control) => control.accion)}
+                opsPendientesControl={documentosOP
+                  .filter((documento) => documento.estado_op !== 'INVALIDADA')
+                  .filter((documento) => !documento.contratacion_id || !documento.cuit_op || documento.importe_bruto_op == null)
+                  .map((documento) => `${documento.id} · ${documento.nombre_archivo}`)}
+                regularizacionContractualPendiente={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && contrataciones.length === 0}
+                puedeReabrir={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '')}
+                onFinalizado={(operacion) => {
+                  if (expedienteDetalleActual.current !== seleccionado.id) return;
+                  if (operacion === 'archivo') abrirPestanaExpediente('historial', 'expediente-historial');
+                  else desplazarABloque('expediente-finalizacion');
+                }}
+              />
+            )}
+            </div>
+                  </div>
                   <div className="e33-summary-tables">
                     <section className="card">
                       <CompactTable caption="Síntesis contractual">
@@ -3954,27 +3978,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       </CompactTable>
                     </section>
                   </div>
-            <div id="expediente-finalizacion" className="expediente-scroll-target">
-            {(!circuitoLegacy || seleccionado.estado === 'ARCHIVADO') && (
-              <CompletitudExpedienteCard
-                key={seleccionado.id}
-                revision={revisionDetalle}
-                expediente={seleccionado}
-                pendientesAdministrativos={controlesPreparacionPendientes.map((control) => control.accion)}
-                opsPendientesControl={documentosOP
-                  .filter((documento) => documento.estado_op !== 'INVALIDADA')
-                  .filter((documento) => !documento.contratacion_id || !documento.cuit_op || documento.importe_bruto_op == null)
-                  .map((documento) => `${documento.id} · ${documento.nombre_archivo}`)}
-                regularizacionContractualPendiente={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && contrataciones.length === 0}
-                puedeReabrir={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '')}
-                onFinalizado={(operacion) => {
-                  if (expedienteDetalleActual.current !== seleccionado.id) return;
-                  if (operacion === 'archivo') abrirPestanaExpediente('historial', 'expediente-historial');
-                  else desplazarABloque('expediente-finalizacion');
-                }}
-              />
-            )}
-            </div>
                 </>,
                 contrataciones: <>
             {seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && <ControlEconomicoContractual
@@ -4130,7 +4133,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         data-detalle-relacionado onClick={() => abrirDetalleRelacionado('op', doc.id, doc.id)}>
                         {acto ? 'Ver disposición' : 'Ir a Disposiciones'}
                       </Button> : undefined}
-                      control={esOP && !circuitoLegacy && !invalida ? <>
+                      control={esOP && !circuitoLegacy && !invalida ? <div className="liquidacion-controles">
                         <ControlEconomicoOPCard
                           expedienteId={seleccionado.id}
                           documento={doc}
@@ -4177,7 +4180,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                               </div>
                             </div>}
                         </div>}
-                      </> : undefined}
+                      </div> : undefined}
                     />;
                   })}
                   {!circuitoLegacy && <details id="expediente-analisis" className="card e32-analysis" open={mostrarAnalisis || undefined} onToggle={(event) => setMostrarAnalisis(event.currentTarget.open)}>

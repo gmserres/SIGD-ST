@@ -133,28 +133,31 @@ export function DetalleDocumentoExpediente({ documento, expedienteId, revision, 
   </>;
   const titulo = esOP ? `Liquidación de Pago${documento.numero_op ? ` ${normalizarNumeroOP(documento.numero_op)}` : ''}` : 'Detalle del documento';
 
-  return <Modal title={titulo} open={open} onRequestClose={onCerrar} wide={esOP} className="b1-modal">
+  const conAvisos = (contenido: ReactNode) => <>
+    {mensaje}
+    {invalida && <Notice title="Liquidación invalidada · Excluida de los importes computables" tone="warning" />}
+    {motivos.length > 0 && <Notice title="Bloqueos de la Liquidación de Pago" tone="warning"><ul>{motivos.map((item) => <li key={item}>{item}</li>)}</ul></Notice>}
+    {contenido}
+  </>;
+  return <Modal title={titulo} open={open} onRequestClose={onCerrar} wide={esOP} className={esOP ? 'b1-modal b1-modal-liquidacion' : 'b1-modal'}>
     <div className="b1-modal-toolbar ds-actions">
       <Button onClick={() => onArchivo('vista')}>Vista previa</Button>
       <Button onClick={() => onArchivo('descarga')}>Descargar original</Button>
       {disposicion}
       <Button variant="neutral" data-modal-initial-focus onClick={onCerrar}>Cerrar</Button>
     </div>
-    {mensaje}
-    {invalida && <Notice title="Liquidación invalidada · Excluida de los importes computables" tone="warning" />}
-    {motivos.length > 0 && <Notice title="Bloqueos de la Liquidación de Pago" tone="warning"><ul>{motivos.map((item) => <li key={item}>{item}</li>)}</ul></Notice>}
     {esOP ? <Tabs label="Detalle de la Liquidación de Pago" active={tab} onChange={setTab} defer items={[
-      { id: 'general', label: 'General', content: general },
-      { id: 'control', label: 'Control económico y contractual', content: invalida ? <dl className="e33-contract-data">
+      { id: 'general', label: 'General', content: conAvisos(general) },
+      { id: 'control', label: 'Control económico y contractual', content: conAvisos(invalida ? <dl className="e33-contract-data">
         <div><dt>Contratación vinculada</dt><dd>{contrato?.objeto || (documento.contratacion_id ? documento.contratacion_id : 'No registrada')}</dd></div>
         {contrato && <><div><dt>Proveedor contratado</dt><dd>{contrato.proveedor}</dd></div>
           <div><dt>CUIT contratado</dt><dd>{contrato.cuit}</dd></div></>}
-      </dl> : control || <p>Sin controles adicionales disponibles.</p> },
-      { id: 'evidencias', label: 'Comprobantes y retenciones', content: actual?.error ?
+      </dl> : control || <p>Sin controles adicionales disponibles.</p>) },
+      { id: 'evidencias', label: 'Comprobantes y retenciones', content: conAvisos(actual?.error ?
         <><Notice title="Comprobantes y retenciones no disponibles" tone="warning">{invalida ? undefined : actual.error}</Notice>
           <Button onClick={() => setConsulta(undefined)}>Reintentar consulta</Button></>
-        : actual?.datos ? <DatosComprobantes datos={actual.datos} /> : <p role="status">Consultando datos del documento…</p> },
-    ]} /> : general}
+        : actual?.datos ? <DatosComprobantes datos={actual.datos} /> : <p role="status">Consultando datos del documento…</p>) },
+    ]} /> : conAvisos(general)}
   </Modal>;
 }
 
