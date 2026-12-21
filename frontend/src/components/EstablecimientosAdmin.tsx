@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { apiRequest } from '../api/apiError';
 import { Button, CompactTable, Field, Modal, Notice } from './ui';
 
@@ -55,6 +55,8 @@ export function EstablecimientosAdmin({ actualizarCatalogo }: { actualizarCatalo
   const [aviso, setAviso] = useState('');
   const [editor, setEditor] = useState<{ id?: string; datos: Datos; activo?: boolean }>();
   const [archivo, setArchivo] = useState<File>();
+  const [mostrarImportacion, setMostrarImportacion] = useState(false);
+  const importacionId = useId();
   const [revision, setRevision] = useState<Importacion>();
   const [procesando, setProcesando] = useState(false);
 
@@ -105,11 +107,36 @@ export function EstablecimientosAdmin({ actualizarCatalogo }: { actualizarCatalo
   }
 
   return <section className="card" aria-label="Administración de establecimientos">
-    <div className="card-title"><h3>Establecimientos</h3>
-      <Button onClick={() => { setError(''); setEditor({ datos: vacio }); }} disabled={procesando}>Nuevo establecimiento</Button>
+    <div className="card-title admin-catalogo-cabecera"><h3>Establecimientos</h3>
+      <div className="admin-acciones">
+        <button type="button" className="secondary" aria-expanded={mostrarImportacion} aria-controls={importacionId}
+          onClick={() => setMostrarImportacion(!mostrarImportacion)}>Importar desde CSV</button>
+        <button type="button" className="primary" onClick={() => { setError(''); setEditor({ datos: vacio }); }}
+          disabled={procesando}>+ Nuevo establecimiento</button>
+      </div>
     </div>
     {error && !editor && <Notice title={error} tone="danger" />}
     {aviso && <Notice title={aviso} tone="success" />}
+    <div id={importacionId} hidden={!mostrarImportacion}>
+      <Field label="Archivo CSV UTF-8">{(props) =>
+        <input {...props} type="file" accept=".csv,text/csv" disabled={procesando}
+          onChange={(e) => { setArchivo(e.target.files?.[0]); setRevision(undefined); }} />
+      }</Field>
+      <div className="ds-actions">
+        <Button disabled={!archivo || procesando} onClick={() => void operar(() => importar())}>Validar archivo</Button>
+        {revision && !revision.errores.length && <Button variant="primary" disabled={procesando}
+          onClick={() => void operar(() => importar(revision.huella))}>Confirmar carga de {revision.validas} establecimientos</Button>}
+      </div>
+      {revision && <div role="status">
+        <p>{revision.validas} filas válidas, {revision.errores.length} filas con errores.</p>
+        <p>{revision.advertencias?.length ?? 0} advertencias.</p>
+        <details><summary>Vista previa de hasta 20 filas</summary><ul>
+          {revision.vista_previa?.map((fila, i) => <li key={i}>{fila.clave_provincial} · {fila.cuee || 'CUEE pendiente'} · {fila.nombre_abreviado}</li>)}
+        </ul></details>
+        <ul>{revision.advertencias?.map(a => <li key={a.fila + a.mensaje}>Fila {a.fila}. {a.mensaje}</li>)}</ul>
+        <ul>{revision.errores.map((error) => <li key={error.fila}>Fila {error.fila}. {error.mensaje}</li>)}</ul>
+      </div>}
+    </div>
     <Field label="Buscar por código, nombre o tipo">{(props) =>
       <input {...props} type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
     }</Field>
@@ -148,27 +175,6 @@ export function EstablecimientosAdmin({ actualizarCatalogo }: { actualizarCatalo
           {!visibles.length && <tr><td colSpan={6}>Sin establecimientos para esta búsqueda.</td></tr>}
         </tbody>
       </CompactTable>}
-    <details>
-      <summary>Carga inicial desde CSV</summary>
-      <Field label="Archivo CSV UTF-8">{(props) =>
-        <input {...props} type="file" accept=".csv,text/csv" disabled={procesando}
-          onChange={(e) => { setArchivo(e.target.files?.[0]); setRevision(undefined); }} />
-      }</Field>
-      <div className="ds-actions">
-        <Button disabled={!archivo || procesando} onClick={() => void operar(() => importar())}>Validar archivo</Button>
-        {revision && !revision.errores.length && <Button variant="primary" disabled={procesando}
-          onClick={() => void operar(() => importar(revision.huella))}>Confirmar carga de {revision.validas} establecimientos</Button>}
-      </div>
-      {revision && <div role="status">
-        <p>{revision.validas} filas válidas, {revision.errores.length} filas con errores.</p>
-        <p>{revision.advertencias?.length ?? 0} advertencias.</p>
-        <details><summary>Vista previa de hasta 20 filas</summary><ul>
-          {revision.vista_previa?.map((fila, i) => <li key={i}>{fila.clave_provincial} · {fila.cuee || 'CUEE pendiente'} · {fila.nombre_abreviado}</li>)}
-        </ul></details>
-        <ul>{revision.advertencias?.map(a => <li key={a.fila + a.mensaje}>Fila {a.fila}. {a.mensaje}</li>)}</ul>
-        <ul>{revision.errores.map((error) => <li key={error.fila}>Fila {error.fila}. {error.mensaje}</li>)}</ul>
-      </div>}
-    </details>
     <Modal title="Detalle del establecimiento" open={Boolean(detalle)} onRequestClose={() => setDetalle(undefined)}>
       {detalle && <dl>{campos.map(([clave, etiqueta]) => <div key={clave}><dt>{etiqueta}</dt><dd>{detalle[clave] || 'Pendiente'}</dd></div>)}
         <dt>Estado</dt><dd>{detalle.activo ? 'Activo' : 'Inactivo'}</dd></dl>}

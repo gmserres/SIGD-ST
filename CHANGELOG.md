@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## ADM-01-A y ADM-01-B
+
+- Relevamiento y reorganización de Administración en cuatro secciones independientes, con ficha institucional, catálogos alternables y configuración UC en su propia sección.
+- Secretaría Técnica aprobó la interfaz y navegación de ADM-01-B. OBS-01 a OBS-04 verificadas manualmente, OBS-05 diferida a ADM-01-C y OBS-06 descartada. La integración se reserva para ADM-01-E.
+
 ## PRE-01-B2.2-B — B22-CIERRE-01
 
 - Cierre técnico y funcional tras la aceptación de B22-V01 a V06 y la conformidad manual de V04 del 19/12/2026. B22-INC-01 aceptada integralmente.

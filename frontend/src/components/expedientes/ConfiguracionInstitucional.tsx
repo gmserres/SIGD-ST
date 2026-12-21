@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { formatearFechaHoraArgentina } from '../../utils/fechas';
 import { apiRequest } from '../../api/apiError';
 import { rutaConfiguracion } from '../../api/configuracionInstitucional';
 import type { ParametrosInstitucionales } from '../../api/configuracionInstitucional';
@@ -10,7 +11,7 @@ type Rango = {
 type UC = { id_configuracion: string; valor_uc: string; moneda: string; resolucion: string; organismo_emisor: string;
   fecha_inicio_vigencia: string; fecha_fin_vigencia: string | null; rangos: Rango[] };
 type Actuacion = { accion: string; registrada_en: string; usuario_id: string; motivo: string; anterior: object | null; nuevo: object };
-import { formatearFechaHoraArgentina } from '../../utils/fechas';
+
 
 const campos = {
   organismo: 'Denominación', codigo_distrito: 'Código de distrito', distrito: 'Distrito', localidad: 'Localidad de emisión',
@@ -25,14 +26,83 @@ const rangoVacio: Rango = { limite_inferior: '', limite_superior: '', limite_inf
 const ucVacia = { valor_uc: '', resolucion: '', organismo_emisor: '', fecha_inicio_vigencia: '', fecha_fin_vigencia: '' };
 const opciones = (method: string, body: object) => ({ method, body: JSON.stringify(body) });
 
-export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActualizar }: {
-  parametros: ParametrosInstitucionales; puedeGestionar: boolean; alActualizar: (nuevos: ParametrosInstitucionales) => void;
+export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActualizar, alPendiente }: {
+  parametros: ParametrosInstitucionales; puedeGestionar: boolean;
+  alActualizar: (nuevos: ParametrosInstitucionales) => void; alPendiente: (pendiente: boolean) => void;
 }) {
-  const [datos, setDatos] = useState(parametros);
+  const [borrador, setBorrador] = useState<ParametrosInstitucionales | null>(null);
   const [motivo, setMotivo] = useState('');
+  const [error, setError] = useState('');
+  const [mensaje, setMensaje] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const datos = borrador ?? parametros;
+  const formularioId = useId();
+  const pendiente = borrador !== null && (JSON.stringify(borrador) !== JSON.stringify(parametros) || Boolean(motivo));
+  useEffect(() => alPendiente(pendiente || ocupado), [alPendiente, ocupado, pendiente]);
+
+  function cancelar() {
+    if (pendiente && !window.confirm('¿Descartar los cambios pendientes de los parámetros?')) return;
+    setBorrador(null);
+    setMotivo('');
+    setError('');
+  }
+
+  async function ejecutar(operacion: () => Promise<void>) {
+    setOcupado(true); setError(''); setMensaje('');
+    try { await operacion(); }
+    catch (causa) { setError(causa instanceof Error ? causa.message : 'No se pudo completar la operación.'); }
+    finally { setOcupado(false); }
+  }
+
+  return <section className="card">
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {mensaje && <p role="status" className="notice ok">{mensaje}</p>}
+    {borrador && puedeGestionar ? <form id={formularioId} onSubmit={(evento) => {
+      evento.preventDefault();
+      void ejecutar(async () => {
+        const guardado = await apiRequest<ParametrosInstitucionales>(rutaConfiguracion + '/parametros',
+          opciones('PUT', { ...datos, motivo }));
+        alActualizar(guardado);
+        setBorrador(null);
+        setMotivo('');
+        setMensaje('Parámetros guardados.');
+      });
+    }}>
+      <fieldset disabled={ocupado} className="admin-parametros-grid">
+        {Object.entries(campos).map(([llave, titulo]) => {
+          const campo = llave as keyof typeof campos;
+          return <label key={campo} className={campo === 'organismo' || campo === 'zona_horaria' ? 'admin-campo-amplio' : ''}>
+            {titulo}<input required value={datos[campo]}
+              onChange={(evento) => setBorrador({ ...datos, [campo]: evento.target.value })} />
+          </label>;
+        })}
+        <label className="admin-ejercicio">Ejercicio vigente<input type="number" min={1900} max={9999} required value={datos.ejercicio || ''}
+          onChange={(evento) => setBorrador({ ...datos, ejercicio: Number(evento.target.value) })} /></label>
+        <label className="admin-campo-amplio">Motivo<input required value={motivo}
+          onChange={(evento) => setMotivo(evento.target.value)} /></label>
+      </fieldset>
+    </form> :
+      <dl className="admin-parametros-grid">
+        {Object.entries(campos).map(([campo, titulo]) => <div key={campo}
+          className={campo === 'organismo' || campo === 'zona_horaria' ? 'admin-campo-amplio' : ''}>
+          <dt>{titulo}</dt><dd>{parametros[campo as keyof typeof campos]}</dd>
+        </div>)}
+        <div><dt>Ejercicio vigente</dt><dd>{parametros.ejercicio}</dd></div>
+      </dl>
+    }
+    {puedeGestionar && <HistorialConfiguracion acciones={borrador ? <>
+      <button type="button" className="secondary" disabled={ocupado} onClick={cancelar}>Cancelar</button>
+      <button type="submit" form={formularioId} className="primary" disabled={ocupado}>Guardar parámetros</button>
+    </> : <button type="button" className="primary"
+      onClick={() => { setMensaje(''); setBorrador(parametros); }}>Editar parámetros</button>} />}
+  </section>;
+}
+
+export function ConfiguracionUC({ moneda, puedeGestionar, alPendiente }: {
+  moneda: string; puedeGestionar: boolean; alPendiente: (pendiente: boolean) => void;
+}) {
   const [motivoUC, setMotivoUC] = useState('');
   const [lista, setLista] = useState<UC[]>([]);
-  const [historial, setHistorial] = useState<Actuacion[] | null>(null);
   const [nueva, setNueva] = useState(ucVacia);
   const [rangos, setRangos] = useState([rangoVacio]);
   const [fecha, setFecha] = useState('');
@@ -40,6 +110,11 @@ export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActua
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [ocupado, setOcupado] = useState(false);
+
+  const pendiente = nueva !== ucVacia || rangos.length !== 1 || rangos[0] !== rangoVacio ||
+    Boolean(motivoUC || cierre.motivo || (cierre.id &&
+      cierre.fecha_fin_vigencia !== (lista.find((uc) => uc.id_configuracion === cierre.id)?.fecha_fin_vigencia ?? '')));
+  useEffect(() => alPendiente(pendiente || ocupado), [alPendiente, ocupado, pendiente]);
 
   async function consultar(dia = '') {
     setLista(await apiRequest<UC[]>(rutaConfiguracion + '/uc' + (dia ? '?fecha=' + dia : '')));
@@ -55,27 +130,9 @@ export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActua
     finally { setOcupado(false); }
   }
 
-  return <section className="card">
-    <h3>Configuración institucional</h3>
+  return <section className="card admin-uc">
     {error && <p role="alert" className="notice error">{error}</p>}
     {mensaje && <p role="status" className="notice ok">{mensaje}</p>}
-    <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
-      const guardado = await apiRequest<ParametrosInstitucionales>(rutaConfiguracion + '/parametros',
-        opciones('PUT', { ...datos, motivo }));
-      alActualizar(guardado); setDatos(guardado); setMotivo(''); setMensaje('Parámetros guardados.');
-    }); }}>
-      <fieldset disabled={!puedeGestionar || ocupado}>
-        {Object.entries(campos).map(([llave, titulo]) => {
-          const campo = llave as keyof typeof campos;
-          return <label key={campo}>{titulo}<input required value={datos[campo]}
-            onChange={(evento) => setDatos({ ...datos, [campo]: evento.target.value })} /></label>;
-        })}
-        <label>Ejercicio vigente<input type="number" min={1900} max={9999} required value={datos.ejercicio || ''}
-          onChange={(evento) => setDatos({ ...datos, ejercicio: Number(evento.target.value) })} /></label>
-        {puedeGestionar && <><label>Motivo<input required value={motivo} onChange={(evento) => setMotivo(evento.target.value)} /></label>
-          <button className="primary">Guardar parámetros</button></>}
-      </fieldset>
-    </form>
     <h4>Unidad de Contratación</h4>
     <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(() => consultar(fecha)); }}>
       <label>Configuración aplicable a fecha<input type="date" value={fecha} onChange={(evento) => setFecha(evento.target.value)} /></label>
@@ -103,7 +160,7 @@ export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActua
       <summary>Registrar configuración UC</summary>
       <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
         await apiRequest(rutaConfiguracion + '/uc', opciones('POST', {
-          ...nueva, fecha_fin_vigencia: nueva.fecha_fin_vigencia || null, moneda: parametros.moneda, rangos, motivo: motivoUC,
+          ...nueva, fecha_fin_vigencia: nueva.fecha_fin_vigencia || null, moneda, rangos, motivo: motivoUC,
         }));
         setNueva(ucVacia); setMotivoUC(''); setRangos([rangoVacio]); await consultar(fecha); setMensaje('Configuración UC registrada.');
       }); }}>
@@ -130,12 +187,35 @@ export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActua
         <button className="primary" disabled={ocupado}>Registrar UC</button>
       </form>
     </details>}
-    {puedeGestionar && <button type="button" disabled={ocupado} onClick={() => void ejecutar(async () => {
-      setHistorial(await apiRequest<Actuacion[]>(rutaConfiguracion + '/configuracion/historial'));
-    })}>Consultar historial de configuración</button>}
+    {puedeGestionar && <HistorialConfiguracion />}
+  </section>;
+}
+
+function HistorialConfiguracion({ acciones }: { acciones?: ReactNode }) {
+  const [historial, setHistorial] = useState<Actuacion[] | null>(null);
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  async function ejecutar(operacion: () => Promise<void>) {
+    setOcupado(true);
+    setError('');
+    try { await operacion(); }
+    catch (causa) { setError(causa instanceof Error ? causa.message : 'No se pudo consultar el historial.'); }
+    finally { setOcupado(false); }
+  }
+
+  return <div className="admin-historial">
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {historial?.length === 0 && <p>Sin cambios registrados.</p>}
+    <div className="admin-acciones">
+      {acciones}
+      <button type="button" className="secondary" disabled={ocupado} onClick={() => void ejecutar(async () => {
+        setHistorial(await apiRequest<Actuacion[]>(rutaConfiguracion + '/configuracion/historial'));
+      })}>Consultar historial de configuración</button>
+    </div>
     {historial && <ul>{historial.map((item, indice) => <li key={indice}><details>
       <summary>{item.accion} · {formatearFechaHoraArgentina(item.registrada_en, true, { segundos: true })} · {item.motivo}</summary>
       <p>Usuario {item.usuario_id}</p><pre>{JSON.stringify({ anterior: item.anterior, nuevo: item.nuevo }, null, 2)}</pre>
     </details></li>)}</ul>}
-  </section>;
+  </div>;
 }

@@ -44,6 +44,8 @@ async function verificar() {
       await pagina.getByLabel('Contraseña').fill('prueba');
       await pagina.getByRole('button', { name: 'Ingresar', exact: true }).click();
       await pagina.getByRole('button', { name: 'Administración', exact: true }).click();
+      await pagina.getByRole('button', { name: /^Catálogos administrativos/ }).click();
+      if (rol === 'ADMINISTRADOR') await pagina.getByRole('button', { name: 'Proveedores', exact: true }).click();
       await pagina.getByRole('heading', { name: 'Proveedores', exact: true }).waitFor();
       const importar = pagina.getByRole('button', { name: 'Importar desde CSV' });
       if (rol === 'OPERADOR' || rol === 'CONSULTA') {
