@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { apiRequest } from '../api/apiError';
 import type { ParametrosInstitucionales } from '../api/configuracionInstitucional';
 import { EstablecimientosAdmin } from './EstablecimientosAdmin';
 import { ConfiguracionInstitucional, ConfiguracionUC } from './expedientes/ConfiguracionInstitucional';
@@ -12,12 +13,12 @@ const secciones = {
 } as const;
 type Seccion = keyof typeof secciones;
 type Catalogo = 'establecimientos' | 'proveedores';
+type FondoInstitucional = { codigo: string; denominacion: string; operativo: boolean };
 
-export function Administracion({ visible, rol, parametros, fondos, alActualizar, actualizarCatalogo, alPendiente }: {
+export function Administracion({ visible, rol, parametros, alActualizar, actualizarCatalogo, alPendiente }: {
   visible: boolean;
   rol: string;
   parametros: ParametrosInstitucionales | null;
-  fondos: readonly { codigo: string; denominacion: string; operativo: boolean }[];
   alActualizar: (parametros: ParametrosInstitucionales) => void;
   actualizarCatalogo: () => void;
   alPendiente: (pendiente: boolean) => void;
@@ -32,6 +33,18 @@ export function Administracion({ visible, rol, parametros, fondos, alActualizar,
   const [ucPendiente, setUcPendiente] = useState(false);
   const [panelFondos, setPanelFondos] = useState<'fondos' | 'uc'>('fondos');
   const [ucVisitada, setUcVisitada] = useState(false);
+  const [fondos, setFondos] = useState<FondoInstitucional[] | null>(null);
+  const [errorFondos, setErrorFondos] = useState(false);
+  const consultarFondos = visible && seccion === 'fondos' && panelFondos === 'fondos';
+  useEffect(() => {
+    if (!consultarFondos) return;
+    let vigente = true;
+    setErrorFondos(false);
+    void apiRequest<FondoInstitucional[]>('/catalogos/fondos-institucionales')
+      .then((lista) => { if (vigente) setFondos(lista); })
+      .catch(() => { if (vigente) setErrorFondos(true); });
+    return () => { vigente = false; };
+  }, [consultarFondos]);
   const pendienteActual = seccion === 'parametros' ? parametrosPendientes : seccion === 'fondos' && ucPendiente;
   const titulo = useRef<HTMLHeadingElement>(null);
   const cambiarFoco = useRef(false);
@@ -108,9 +121,16 @@ export function Administracion({ visible, rol, parametros, fondos, alActualizar,
       </div>
       <section className="card admin-fondos" hidden={panelFondos !== 'fondos'}>
         <h4>Fondos</h4>
-        <ul>{fondos.map((fondo) => <li key={fondo.codigo}>
-          <strong>{fondo.denominacion}</strong> · {fondo.operativo ? 'Operativo' : 'No operativo'}
-        </li>)}</ul>
+        {errorFondos ? <p role="alert">No se pudo consultar el catálogo institucional de fondos.</p> :
+          fondos ? <table className="admin-fondos-tabla">
+            <thead><tr><th scope="col">Código</th><th scope="col">Fondo</th><th scope="col">Circuito en SIGD-ST</th></tr></thead>
+            <tbody>{fondos.map((fondo) => <tr key={fondo.codigo}>
+              <td>{fondo.codigo}</td><td>{fondo.denominacion}</td>
+              <td><span className={fondo.operativo ? 'badge green' : 'badge blue'}>
+                {fondo.operativo ? 'Implementado' : 'Pendiente de implementación'}
+              </span></td>
+            </tr>)}</tbody>
+          </table> : <p role="status">Consultando fondos…</p>}
       </section>
       {ucVisitada && <div hidden={panelFondos !== 'uc'}>
         {parametros ? <ConfiguracionUC moneda={parametros.moneda} puedeGestionar={puedeGestionar} alPendiente={setUcPendiente} /> :

@@ -24,7 +24,7 @@ El operador verificó las cuatro entradas, la separación de parámetros y UC, l
 | OBS-02 | «Ejercicio vigente» queda encima del campo de ancho compacto. Se conservan las validaciones. |
 | OBS-03 | Proveedores conserva su título y descripción funcional. Se retiró la leyenda técnica. |
 | OBS-04 | Ambos catálogos usan la misma fila de acciones, con alta primaria azul e importación secundaria de igual altura. Establecimientos abre la importación desde su encabezado y conserva la validación, la vista previa y la confirmación existentes. Este es el criterio de referencia para futuras acciones de Administración. |
-| OBS-05 | Diferida a ADM-01-C. Comprende pestañas de Fondos y UC, valor vigente visible, consulta por fecha compacta e historial de valores y vigencias. El comando se denominará «Nuevo valor de la UC». Los cuatro datos principales serán normativa, valor, fecha desde y organismo emisor. |
+| OBS-05 | Cerrada mediante ADM-01-C1 y ADM-01-C2. Comprende las pestañas de Fondos y UC, el valor vigente, la consulta por fecha, el historial y el catálogo institucional de solo consulta. [Fondos](ADM_01_C2_FONDOS.md) |
 | OBS-06 | Descartada por el operador. El recorte lateral correspondía a la captura de pantalla. |
 
 ### Pruebas automatizadas

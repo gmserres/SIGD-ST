@@ -54,6 +54,12 @@ async function verificar() {
         if (recurso === '/catalogos/fondos-operativos') return ruta.fulfill({
           json: [{ codigo: 'FONDO_COMPENSADOR', denominacion: 'Fondo Compensador', operativo: true }],
         });
+        if (recurso === '/catalogos/fondos-institucionales') return ruta.fulfill({ json: [
+          { codigo: 'FC', denominacion: 'Fondo Compensador', operativo: true },
+          { codigo: 'CUFP', denominacion: 'Cuenta Única de Fondos Presupuestarios', operativo: false },
+          { codigo: 'SAE', denominacion: 'Servicio Alimentario Escolar', operativo: false },
+          { codigo: 'FP', denominacion: 'Fondos Propios', operativo: false },
+        ] });
         if (recurso.endsWith('/establecimientos/administracion')) {
           consultasEstablecimientos++;
           return ruta.fulfill({ json: [{ id: 'adm-esc', clave_provincial: 'ADM-001', activo: true,
@@ -65,6 +71,12 @@ async function verificar() {
         return ruta.fulfill({ json: [] });
       });
       const boton = (name) => pagina.getByRole('button', { name, exact: typeof name === 'string' });
+      const verificarCabecera = async () => {
+        const cabecera = pagina.locator('.admin-seccion-cabecera');
+        const titulo = await cabecera.getByRole('heading').boundingBox();
+        const volver = await boton('Volver a Administración').boundingBox();
+        assert(titulo && volver && Math.abs(titulo.y + titulo.height / 2 - volver.y - volver.height / 2) <= 1);
+      };
       const capturar = async (vista) => {
         assert.equal(await pagina.evaluate(() => devicePixelRatio), 1);
         assert(await pagina.evaluate(() => document.querySelector('.administracion-page').scrollWidth <=
@@ -81,6 +93,7 @@ async function verificar() {
       await boton(/^Parámetros institucionales/).waitFor();
       await capturar('01-navegacion');
       await boton(/^Parámetros institucionales/).click();
+      await verificarCabecera();
       await pagina.getByText('DGCyE', { exact: true }).waitFor();
       assert.equal(await pagina.getByLabel('Denominación', { exact: true }).count(), 0);
       assert.equal(consultasUC, 0);
@@ -111,6 +124,7 @@ async function verificar() {
       }
       await boton('Volver a Administración').click();
       await boton(/^Catálogos administrativos/).click();
+      await verificarCabecera();
       const establecimientos = pagina.getByRole('region', { name: 'Administración de establecimientos' });
       if (rol === 'ADMINISTRADOR') {
         await establecimientos.getByText('ADM-001', { exact: true }).waitFor();
@@ -131,6 +145,13 @@ async function verificar() {
       }
       await boton('Volver a Administración').click();
       await boton(/^Fondos y Unidad de Contratación/).click();
+      await verificarCabecera();
+      const tablaFondos = pagina.locator('.admin-fondos').getByRole('table');
+      await tablaFondos.getByText('Cuenta Única de Fondos Presupuestarios', { exact: true }).waitFor();
+      assert.deepEqual(await tablaFondos.locator('tbody tr td:first-child').allTextContents(), ['FC', 'CUFP', 'SAE', 'FP']);
+      assert.equal(await tablaFondos.getByText('Pendiente de implementación', { exact: true }).count(), 3);
+      assert.equal(await pagina.locator('.admin-fondos').getByRole('button').count(), 0);
+      await capturar('05-fondos');
       await boton('Unidad de Contratación').click();
       await pagina.getByText(/^Norma sintética/).waitFor();
       assert.equal(await boton('+ Nuevo valor de la UC').count(), Number(gestiona));
@@ -142,6 +163,7 @@ async function verificar() {
       await capturar('05-fondos-uc');
       await boton('Volver a Administración').click();
       await boton(/^Usuarios y plantillas/).click();
+      await verificarCabecera();
       await pagina.getByText(/gestión de usuarios y plantillas aún no está disponible/).waitFor();
       assert.equal(await pagina.getByRole('heading', { name: 'Valor vigente de la UC' }).isVisible(), false);
       await capturar('06-usuarios-plantillas');

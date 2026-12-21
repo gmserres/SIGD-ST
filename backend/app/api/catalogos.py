@@ -28,6 +28,13 @@ FONDOS_INTERVINIENTES = (
     {"codigo": "OTRO", "denominacion": "Otro", "operativo": False},
 )
 
+FONDOS_INSTITUCIONALES = (
+    {"codigo": "FC", "denominacion": "Fondo Compensador", "operativo": True},
+    {"codigo": "CUFP", "denominacion": "Cuenta Única de Fondos Presupuestarios", "operativo": False},
+    {"codigo": "SAE", "denominacion": "Servicio Alimentario Escolar", "operativo": False},
+    {"codigo": "FP", "denominacion": "Fondos Propios", "operativo": False},
+)
+
 administracion = [Depends(requerir_administrador)]
 
 
@@ -93,3 +100,8 @@ def listar_fondos_intervinientes():
 @router.get("/fondos-operativos")
 def listar_catalogo_fondos():
     return FONDOS_INTERVINIENTES
+
+
+@router.get("/fondos-institucionales")
+def listar_fondos_institucionales():
+    return FONDOS_INSTITUCIONALES

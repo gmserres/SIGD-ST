@@ -472,6 +472,8 @@ dialog.d-modal[open] { display: flex; flex-direction: column; gap: 8px; overflow
 .administracion-page[hidden] { display: none; }
 .administracion-page > div { min-width: 0; }
 .admin-seccion-cabecera, .admin-acciones { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.admin-seccion-cabecera { padding-top: 12px; }
+.admin-seccion-cabecera > .secondary { margin-top: 0; }
 .admin-seccion-cabecera h3 { margin: 0; }
 .admin-parametros-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 18px; border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
 .admin-parametros-grid .admin-campo-amplio { grid-column: span 2; }
@@ -491,7 +493,9 @@ dialog.d-modal[open] { display: flex; flex-direction: column; gap: 8px; overflow
 .admin-uc-consulta label { margin-bottom: 0; }
 .admin-uc-consulta input { display: block; }
 .admin-uc-vigencias td { overflow-wrap: anywhere; }
-.admin-fondos ul { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-left: 18px; }
+.admin-fondos-tabla { width: 100%; }
+.admin-fondos-tabla th:first-child { width: 12%; }
+.admin-fondos-tabla th:last-child { width: 30%; }
 .admin-catalogos > .proveedores-filtros { margin-top: 0; }
 .admin-catalogos td { overflow-wrap: anywhere; }
 .proveedores-admin { margin-bottom: 0; }

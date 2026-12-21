@@ -4554,7 +4554,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         )}
 
         <Administracion visible={pantalla === 'administracion'} rol={usuarioSesion.rol}
-          parametros={parametrosInstitucionales} fondos={catalogoFondos} alPendiente={setAdministracionPendiente}
+          parametros={parametrosInstitucionales} alPendiente={setAdministracionPendiente}
           alActualizar={(parametros) => {
             configurarZonaHorariaInstitucional(parametros.zona_horaria);
             setParametrosInstitucionales(parametros);

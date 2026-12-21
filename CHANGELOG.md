@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## ADM-01-C2
+
+- Secretaría Técnica aprobó DF-ADM-03 a DF-ADM-06 y la vista de consulta del catálogo institucional FC, CUFP, SAE y FP. Fondo Compensador conserva el único circuito disponible. OTRO permanece como clasificación interna.
+- La identificación de nuevas liquidaciones queda limitada al circuito de Fondo Compensador. Se preservan las referencias históricas y la unicidad por distrito, fondo y número canónico.
+- Se alinearon verticalmente los títulos y el botón de regreso en el encabezado compartido de Administración. Queda pendiente confirmar posibles series paralelas de SICOINCE. La integración se reserva para ADM-01-E.
+
 ## ADM-01-C1
 
 - Secretaría Técnica aprobó V01–V08 y los ajustes finales de consulta y auditoría de UC. La integración se reserva para ADM-01-E.
