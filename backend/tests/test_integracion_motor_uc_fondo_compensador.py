@@ -188,7 +188,7 @@ class IntegracionMotorUCFondoCompensadorTest(unittest.TestCase):
             analisis = servicio.reconstruir("EXP-1")
 
         self.assertFalse(analisis.op_detectada)
-        self.assertEqual(analisis.faltantes, ["Orden de Pago"])
+        self.assertEqual(analisis.faltantes, ["Liquidación de Pago"])
         asociar.assert_not_called()
 
     def test_reconstruccion_de_op_invalida_no_modifica_expediente(self) -> None:

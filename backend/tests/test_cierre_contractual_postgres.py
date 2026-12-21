@@ -612,7 +612,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
         payload = habilitacion.json()
         self.assertFalse(payload["habilitado"])
         self.assertEqual(payload["estado"], "SALDO_CONTRACTUAL_PENDIENTE")
-        self.assertIn("siguientes Órdenes de Pago", payload["proxima_accion"])
+        self.assertIn("siguientes Liquidaciones de Pago", payload["proxima_accion"])
         self.assertEqual(len(payload["contrataciones_pendientes"]), 1)
         self.assertEqual(
             Decimal(payload["contrataciones_pendientes"][0]["saldo_pendiente"]),

@@ -37,7 +37,7 @@ class AnalisisOPDocumentoInconsistenteError(RuntimeError):
         self.documento_op_id = documento_op_id
         self.documento_analizado_id = documento_analizado_id
         super().__init__(
-            "El análisis de OP no corresponde al Documento solicitado."
+            "El análisis de la Liquidación de Pago no corresponde al Documento solicitado."
         )
 
 
@@ -108,8 +108,8 @@ class ControlProveedorOPService:
                 solicitud_id=expediente.solicitud_intervencion_id,
                 estado=EstadoControlProveedorOPAdministrativo.OP_INVALIDADA,
                 contratacion_id=documento.contratacion_id,
-                mensaje="La OP está invalidada y no puede habilitarse ni generar una Disposición.",
-                proxima_accion="Incorporar la OP correcta asociada a su contratación.",
+                mensaje="La Liquidación de Pago está invalidada y no puede habilitarse ni generar una Disposición.",
+                proxima_accion="Incorporar la Liquidación de Pago correcta asociada a su contratación.",
             )
 
         if (
@@ -122,8 +122,8 @@ class ControlProveedorOPService:
                 documento_op_id=documento_op_id,
                 solicitud_id=None,
                 estado=EstadoControlProveedorOPAdministrativo.CONTRATACION_NO_VERIFICABLE,
-                mensaje="La OP debe vincularse a una contratación específica antes de controlar al proveedor.",
-                proxima_accion="Asociar esta OP a la contratación correspondiente del Expediente.",
+                mensaje="La Liquidación de Pago debe vincularse a una contratación específica antes de controlar al proveedor.",
+                proxima_accion="Asociar esta Liquidación de Pago a la contratación correspondiente del Expediente.",
             )
 
         if (
@@ -255,8 +255,8 @@ class ControlProveedorOPService:
                 solicitud_id=expediente.solicitud_intervencion_id,
                 estado=EstadoControlProveedorOPAdministrativo.CONTRATACION_NO_VERIFICABLE,
                 contratacion_id=documento.contratacion_id,
-                mensaje="La OP no tiene una contratación vigente verificable en este Expediente.",
-                proxima_accion="Revisar la asociación de la OP con una contratación vigente.",
+                mensaje="La Liquidación de Pago no tiene una contratación vigente verificable en este Expediente.",
+                proxima_accion="Revisar la asociación de la Liquidación de Pago con una contratación vigente.",
             )
         if not contrato.proveedor_activo:
             return self._resultado_sin_trazabilidad(

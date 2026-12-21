@@ -13,8 +13,8 @@ const etiquetas: Record<string, string> = {
   EXPEDIENTE_REABIERTO: 'Reapertura de expediente',
   EXPEDIENTE_CERRADO: 'Cierre de expediente',
   EXPEDIENTE_ARCHIVADO: 'Archivo de expediente',
-  OP_INVALIDADA: 'Invalidación de OP',
-  CONTROL_PROVEEDOR_OP: 'Control de proveedor de la OP',
+  OP_INVALIDADA: 'Liquidación de Pago invalidada',
+  CONTROL_PROVEEDOR_OP: 'Control administrativo del proveedor',
   ACTUACION_ADMINISTRATIVA: 'Actuación administrativa',
 };
 
@@ -73,7 +73,7 @@ function DetalleActuacion({ evento, referencias, onConsultar }: {
     </div>}
     <details><summary>Datos técnicos</summary><dl>
       <div><dt>Entidad de origen</dt><dd>{evento.entidad_origen} · {evento.entidad_origen_id}</dd></div>
-      {evento.documento_op_id && <div><dt>Código documental de OP</dt><dd>{evento.documento_op_id}</dd></div>}
+      {evento.documento_op_id && <div><dt>Código documental de la Liquidación de Pago</dt><dd>{evento.documento_op_id}</dd></div>}
       {datos.filter(([clave]) => !Object.hasOwn(datosVisibles, clave)).map(([clave, valor]) =>
         <div key={clave}><dt>{etiquetaHistorial(clave)}</dt><dd>{presentarDato(clave, valor!)}</dd></div>)}
     </dl></details>

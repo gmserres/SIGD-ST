@@ -111,7 +111,7 @@ class EmisionDisposicionServiceTest(unittest.TestCase):
     def _rechazar_legacy(self):
         with self.assertRaisesRegex(
             EmisionDisposicionError,
-            "Utilice una OP concreta",
+            "Seleccioná una Liquidación de Pago",
         ):
             self.service.emitir("EXP-1")
 
@@ -141,7 +141,7 @@ class EmisionDisposicionServiceTest(unittest.TestCase):
     def test_metodo_legacy_directo_tambien_esta_deshabilitado(self):
         with self.assertRaisesRegex(
             EmisionDisposicionError,
-            "Utilice una OP concreta",
+            "Seleccioná una Liquidación de Pago",
         ):
             self.service.emitir_legacy("EXP-1")
 

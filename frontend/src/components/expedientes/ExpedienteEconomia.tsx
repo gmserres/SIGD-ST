@@ -53,7 +53,7 @@ export function ExpedienteEconomia({ expedienteId, revision, aplica, etapas, chi
     {children}
     {actual?.error && <Notice tone="danger" title="No se pudo consultar la ejecución económica">{actual.error}</Notice>}
     {economia && !economia.tiene_contrataciones_registradas && <Notice tone="warning" title="Regularización contractual pendiente">
-      No hay contratos registrados. El importe contratado no se infiere de las OP.
+      No hay contratos registrados. El importe contratado no se infiere de las Liquidaciones de Pago.
     </Notice>}
   </>;
 }

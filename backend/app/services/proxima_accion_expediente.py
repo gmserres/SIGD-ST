@@ -138,7 +138,7 @@ class ProximaAccionExpedienteService:
                 return self._respuesta(expediente.id, _Candidata(
                     5,
                     Codigo.INCORPORAR_OP,
-                    "Incorporar siguiente Orden de Pago",
+                    "Incorporar siguiente Liquidación de Pago",
                     "Las liquidaciones existentes están formalizadas, pero hay saldo contractual vigente pendiente de ejecutar.",
                 ))
             if cierre.estado == EstadoHabilitacionCierre.ECONOMIA_INCONSISTENTE:

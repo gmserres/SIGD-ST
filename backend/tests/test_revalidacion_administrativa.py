@@ -347,7 +347,7 @@ class RevalidacionAdministrativaTest(unittest.TestCase):
         acto = self.repository.listar_por_expediente("EXP-1")[0]
         self.assertEqual(
             acto.motivo_invalidacion,
-            "Carga de OP posterior a la validación administrativa",
+            "Incorporación de Liquidación de Pago posterior a la validación administrativa",
         )
 
     def test_carga_op_sin_validacion_vigente_se_rechaza_en_ambos_origenes(self) -> None:

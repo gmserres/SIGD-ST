@@ -14,7 +14,7 @@ MOTIVO_REEMPLAZO_VALIDACION = (
 MOTIVO_CAMBIO_CHECKLIST = (
     "Modificación del checklist físico posterior a la validación"
 )
-MOTIVO_CARGA_OP = "Carga de OP posterior a la validación administrativa"
+MOTIVO_CARGA_OP = "Incorporación de Liquidación de Pago posterior a la validación administrativa"
 USUARIO_CAMBIO_MATERIAL = "Secretario Técnico"
 
 

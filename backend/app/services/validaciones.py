@@ -60,7 +60,7 @@ class ValidacionService:
         agregar(
             "Facturas",
             evidencias["factura"] or tiene_op,
-            "Facturas acreditadas por archivo, checklist o facturas liquidadas en OP.",
+            "Facturas acreditadas por archivo, checklist o facturas incluidas en una Liquidación de Pago.",
             "Falta acreditar facturas por archivo o checklist.",
             severidad="ADVERTENCIA",
         )

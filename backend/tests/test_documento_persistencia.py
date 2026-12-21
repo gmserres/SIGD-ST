@@ -391,7 +391,7 @@ class TraduccionErrorCargaOPTest(unittest.TestCase):
         error = _traducir_error_carga_op(
             ValueError(
                 "Debe completar la validación administrativa vigente "
-                "antes de incorporar una Orden de Pago."
+                "antes de incorporar una Liquidación de Pago."
             )
         )
 

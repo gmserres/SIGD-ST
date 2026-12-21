@@ -48,7 +48,7 @@ class DocumentoOPNoEncontradoError(LookupError):
     def __init__(self, documento_id: str) -> None:
         self.documento_id = documento_id
         super().__init__(
-            f"No existe el Documento OP solicitado: {documento_id}."
+            f"No existe la Liquidación de Pago solicitada: {documento_id}."
         )
 
 
@@ -232,8 +232,8 @@ class AnalisisOPService:
                 documentos_comerciales=[],
                 retenciones=[],
                 validaciones=[],
-                advertencias=["No existe Orden de Pago cargada en el expediente."],
-                faltantes=["Orden de Pago"],
+                advertencias=["No hay una Liquidación de Pago incorporada al expediente."],
+                faltantes=["Liquidación de Pago"],
             )
 
         uc_por_op = getattr(expediente, "ejercicio", None) is not None and bool(getattr(op, "contratacion_id", None))
@@ -410,10 +410,10 @@ class AnalisisOPService:
             economia_consistente = comparacion.estado == "CONSISTENTE"
 
             if comparacion.estado == "CONSISTENTE":
-                validaciones.append("Comparador documental: OP y facturas consistentes.")
+                validaciones.append("Comparador documental: Liquidación de Pago y facturas consistentes.")
             elif comparacion.estado == "INCONSISTENTE":
                 validaciones.append(f"Comparador documental: diferencia detectada ${comparacion.diferencia:,.2f}.")
-                faltantes.append("Revisión contable por diferencia entre OP y facturas")
+                faltantes.append("Revisión contable por diferencia entre la Liquidación de Pago y las facturas")
             else:
                 validaciones.append(f"Comparador documental: {comparacion.mensaje}")
 
@@ -467,7 +467,7 @@ class AnalisisOPService:
                 )
 
             if contradiccion:
-                advertencias.append("La UC según la fecha de esta OP produce otro encuadre. Se conserva el procedimiento contractual registrado.")
+                advertencias.append("La UC según la fecha de esta Liquidación de Pago produce otro encuadre. Se conserva el procedimiento contractual registrado.")
             resumen_uc = {}
             if contexto_uc:
                 encuadre = contexto_uc["encuadre"]

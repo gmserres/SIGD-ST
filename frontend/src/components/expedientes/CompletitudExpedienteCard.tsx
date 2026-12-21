@@ -184,11 +184,11 @@ export function CompletitudExpedienteCard({ expediente, revision, pendientesAdmi
   }
 
   return <section className="card completitud-expediente">
-    <div className="card-title"><div><span className="eyebrow">Completitud</span><h3>Completitud del Expediente</h3></div></div>
+    <div className="card-title"><h3>Completitud del expediente</h3></div>
     {cargando && <p className="muted">Consultando completitud...</p>}
     {error && <div className="notice error">{error}</div>}
     {!cargando && cierre && cierre.cantidad_op > 0 && <>
-      {(regularizacionContractualPendiente || (economia && !economia.tiene_contrataciones_registradas)) && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> El cierre requiere contratos registrados; no se infiere el monto desde las OP.</div>}
+      {(regularizacionContractualPendiente || (economia && !economia.tiene_contrataciones_registradas)) && <div className="notice warning"><strong>Regularización contractual pendiente.</strong> El cierre requiere contratos registrados.</div>}
       <div className="completitud-metricas"><span><strong>{cierre.cantidad_op}</strong> Liquidaciones de Pago</span><span><strong>{cierre.disposiciones_emitidas}</strong> Disposiciones emitidas</span><span><strong>{cierre.disposiciones_formalizadas}</strong> Formalizadas</span></div>
       {cierre.contrataciones_pendientes.length > 0 && <div className="notice warning" aria-live="polite">
         <strong>Contrataciones parcialmente ejecutadas</strong>
@@ -197,23 +197,25 @@ export function CompletitudExpedienteCard({ expediente, revision, pendientesAdmi
           {' '}({Number(contrato.porcentaje_ejecucion).toLocaleString('es-AR', { maximumFractionDigits: 2 })} %); saldo pendiente {formatearMonedaARS(contrato.saldo_pendiente)}.
         </li>)}</ul>
       </div>}
-      {opsPendientesControl.length > 0 && <div><strong>OP pendientes de control económico</strong><ul>{opsPendientesControl.map((op) => <li key={op}>{op}: analizar, asociar contratación y validar CUIT e importe bruto.</li>)}</ul></div>}
-      {cierre.op_pendientes.length > 0 && <div><strong>Actuaciones pendientes</strong><ul>{cierre.op_pendientes.map((op) => <li key={op.documento_op_id}>{op.nombre_archivo}: {op.causa === 'OP_SIN_IDENTIFICAR' ? 'regularizar el número de OP' : op.causa === 'SIN_DISPOSICION' ? 'emitir Disposición' : 'formalizar Disposición'}</li>)}</ul></div>}
+      {opsPendientesControl.length > 0 && <div><strong>Liquidaciones de Pago pendientes de control económico</strong><ul>{opsPendientesControl.map((op) => <li key={op}>{op}: analizar, asociar contratación y validar CUIT e importe bruto.</li>)}</ul></div>}
+      {cierre.op_pendientes.length > 0 && <div><strong>Actuaciones pendientes</strong><ul>{cierre.op_pendientes.map((op) => <li key={op.documento_op_id}>{op.nombre_archivo}: {op.causa === 'OP_SIN_IDENTIFICAR' ? 'identificar el número de la Liquidación de Pago' : op.causa === 'SIN_DISPOSICION' ? 'emitir disposición' : 'formalizar disposición'}</li>)}</ul></div>}
       {pendientesAdministrativos.length > 0 && <div><strong>Otros requisitos administrativos pendientes</strong><ul>{pendientesAdministrativos.map((item) => <li key={item}>{item}</li>)}</ul></div>}
-      {cierre.estado === 'ECONOMIA_INCONSISTENTE' && <p className="notice error">Regularización contractual pendiente: revise asociación, CUIT y saldo de las OP.</p>}
-      <p>{cierre.mensaje}</p><small>Próxima acción: {cierre.proxima_accion}</small>
-      {cierre.habilitado && <Button variant="primary" type="button" onClick={() => setModo('cierre')}>Cerrar expediente</Button>}
+      {cierre.estado === 'ECONOMIA_INCONSISTENTE'
+        ? <p className="notice error" role="alert">{cierre.mensaje}</p>
+        : <p>{cierre.mensaje}</p>}
+      {!cierre.habilitado && cierre.proxima_accion && <small>Próxima acción: {cierre.proxima_accion}</small>}
+      {cierre.habilitado && modo !== 'cierre' && <Button variant="primary" type="button" onClick={() => setModo('cierre')}>Cerrar expediente</Button>}
     </>}
     {!cargando && cierre?.cantidad_op === 0 && desistimiento && <>
-      <p><strong>Sin Liquidaciones de Pago registradas.</strong></p><p>{desistimiento.mensaje}</p>
-      {desistimiento.habilitado && <Button variant="secondary" type="button" onClick={() => setModo('desistimiento')}>Desistir expediente</Button>}
+      <p>{desistimiento.mensaje}</p>
+      {desistimiento.habilitado && modo !== 'desistimiento' && <Button variant="secondary" type="button" onClick={() => setModo('desistimiento')}>Desistir expediente</Button>}
     </>}
     {modo && <div className="completitud-confirmacion">
-      <p>{modo === 'cierre' ? 'Confirmo que la contratación o intervención correspondiente a este Expediente se encuentra completa y que no se esperan nuevas Liquidaciones de Pago. Al cerrar el Expediente se bloquearán nuevas actuaciones administrativas.' : 'Confirme que la intervención no será ejecutada y que este Expediente no posee Liquidaciones de Pago. El Expediente quedará desistido y no admitirá nuevas actuaciones administrativas.'}</p>
+      <p>{modo === 'cierre' ? 'Al cerrar el expediente se bloquearán nuevas actuaciones administrativas.' : 'Confirme que la intervención no será ejecutada y que este Expediente no posee Liquidaciones de Pago. El Expediente quedará desistido y no admitirá nuevas actuaciones administrativas.'}</p>
       <label>Fecha<input type="date" max={hoy()} value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
       {modo === 'desistimiento' && <label>Motivo<textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} required /></label>}
-      {modo === 'cierre' && <Checkbox checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)}>Confirmo la completitud y que no se esperan nuevas OP.</Checkbox>}
-      <div className="actions"><Button variant="neutral" type="button" onClick={() => setModo(null)}>Cancelar</Button><Button variant="primary" type="button" disabled={procesando || !fecha || (modo === 'cierre' ? !confirmado : !motivo.trim())} onClick={() => void confirmar()}>{procesando ? 'Registrando...' : 'Confirmar'}</Button></div>
+      {modo === 'cierre' && <Checkbox checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)}>Confirmo la completitud de la contratación o intervención y que no se esperan nuevas Liquidaciones de Pago.</Checkbox>}
+      <div className="actions"><Button variant="neutral" type="button" onClick={() => setModo(null)}>Cancelar</Button><Button variant="primary" type="button" disabled={procesando || !fecha || (modo === 'cierre' ? !confirmado : !motivo.trim())} onClick={() => void confirmar()}>{procesando ? 'Registrando…' : modo === 'cierre' ? 'Confirmar cierre' : 'Confirmar desistimiento'}</Button></div>
     </div>}
   </section>;
 }

@@ -33,7 +33,7 @@ def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, fac
             total_op=None,
             total_facturas=None,
             diferencia=None,
-            mensaje="No se detectó monto total de OP para comparar.",
+            mensaje="No se detectó monto total de la Liquidación de Pago para comparar.",
         )
 
     if not facturas:
@@ -58,7 +58,7 @@ def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, fac
             total_op=total_op_decimal,
             total_facturas=total_facturas,
             diferencia=0,
-            mensaje="La suma de facturas coincide con el monto total informado en la OP.",
+            mensaje="La suma de facturas coincide con el monto total informado en la Liquidación de Pago.",
         )
 
     return ResultadoComparacion(
@@ -66,5 +66,5 @@ def comparar_total_facturas(*, total_op: Decimal | str | int | float | None, fac
             total_op=total_op_decimal,
         total_facturas=total_facturas,
         diferencia=diferencia,
-        mensaje="La suma de facturas no coincide con el monto total informado en la OP.",
+        mensaje="La suma de facturas no coincide con el monto total informado en la Liquidación de Pago.",
     )

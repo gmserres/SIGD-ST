@@ -8,7 +8,7 @@ Este registro reúne pendientes del recorrido de Fondo Compensador durante B22-V
 | UX-11 · Cierre y archivo duplicados | Cerrada en B4.2 · validación manual | Observado por Secretaría Técnica en Próxima acción y Completitud. Se refiere a mandos y mensajes duplicados en cierre y archivo. | Una acción principal contextual por operación. El resumen conserva controles y explicaciones necesarios, con confirmación inmediata legible y sin avisos redundantes. |
 | UX-11 · Propuesta frente al acto definitivo | Resuelta en B4.2 · verificación técnica | B22-V01 negativo. General indica «No registrado» para campos del acto sin emisión, mientras el editor conserva la propuesta. La persistencia se verificó. | Distinguir explícitamente datos propuestos y definitivos. Si hay borrador, consultar sus valores sin representarlos como definitivos. Una vez emitido, mostrar la instantánea del acto. |
 | UX-12 · Distribución y redundancias | Cerrada en B4.1 · aprobación técnica y visual | B22-V01 y DF-06. Tarjetas, campos breves y botones sobredimensionados, desplazamiento evitable y datos repetidos. Abarca todo FC. | Chrome al 100 % en 1920 × 1080 y 1366 × 768, con capturas reales. Grillas adaptativas de dos a cuatro columnas, sin desplazamiento horizontal innecesario. Reducir el vertical y la repetición, con jerarquía clara y legibilidad. |
-| B22-OBS-01 · Nomenclatura residual | Pendiente en B4.4 · media | Persisten referencias a «OP» y «Órdenes de Pago» en control de proveedor, actividad reciente y Completitud. La nomenclatura central de liquidación quedó validada. | Usar «Liquidación de Pago» en esas tres superficies para referencias al pago distrital. Conservar «Orden de Pago ministerial» donde corresponda, los adjuntos originales y el texto histórico emitido. |
+| B22-OBS-01 · Nomenclatura residual | Cerrada en B4.4 · validación manual aprobada | Persisten referencias a «OP» y «Órdenes de Pago» en control de proveedor, actividad reciente y Completitud. La nomenclatura central de liquidación quedó validada. | Usar «Liquidación de Pago» en esas tres superficies para referencias al pago distrital. Conservar «Orden de Pago ministerial» donde corresponda, los adjuntos originales y el texto histórico emitido. |
 | UC · Presentación uniforme | Precisión corregida y verificada · revisión visual media | B22-OBS-03/04 y V04 acreditan 430,00 UC, distinción de valor unitario y cantidad y uso de la vigencia aplicable. | Dentro de UX-12, preservar como regresión la visualización a dos decimales y la distinción entre base contractual, unidad, cantidad y vigencia. Conservar precisión interna y umbrales. |
 | Orden de bandejas | Cerrado en B4.3 · validación manual aprobada | Solicitud de cierre B22-CIERRE-01. La consulta de expedientes ordena por secuencia y Mesa de Control ofrece orden configurable. No se acreditó un orden descendente por alta en todas las bandejas. | Acordar las bandejas afectadas y el campo de creación de cada entidad. En ellas, mostrar por defecto las altas recientes primero, con desempate estable. Conservar filtros y órdenes explícitos, y evitar aplicar este cambio al historial o a órdenes de prioridad aprobados. |
 
@@ -22,7 +22,7 @@ Con la orientación visual de B4-A aprobada, B4.2 implementó el destino especí
 
 - **B4.1** incluye el alta manual de expedientes, el formulario panorámico y la tabla de contrataciones, además de UX-12.
 - **B4.3** tiene como requisito confirmado el orden descendente por fecha real de creación, con desempate estable.
-- **B4.4** mantiene la revisión de consistencia visual y terminológica. N-01 sigue abierta.
+- **B4.4** completó la revisión de consistencia visual y terminológica. N-01 sigue abierta.
 
 ## Actualización PRE-01-B4.1
 
@@ -31,3 +31,13 @@ UX-12 quedó implementada y la distribución general fue aprobada al 100 %. Edit
 ## Actualización PRE-01-B4.3
 
 Se implementó fecha real de creación descendente en Solicitudes y Expedientes y dentro de las prioridades existentes de Mesa de Control. Se conservan filtros, búsquedas, órdenes manuales y cronologías de actuaciones. Los registros anteriores sin fecha comprobable quedan al final de su agrupación. El [informe B4.3](PRE_01_B4_3_ORDEN_BANDEJAS.md) documenta el relevamiento, la migración y los controles. El operador validó las tres bandejas y se cierra B4.3.
+
+
+## Actualización PRE-01-B4.4
+
+Se unificaron las referencias distritales a Liquidación de Pago, los títulos de actividad y la presentación de control de proveedor, Completitud y confirmación de cierre. Se retiraron avisos o mandos equivalentes sin ocultar bloqueos. Las referencias ministeriales y el contenido histórico original se preservan. El [informe B4.4](PRE_01_B4_4_CONSISTENCIA.md) registra los casos, las pruebas y la evidencia visual. N-01 sigue abierta.
+
+
+## Registro de aprobación de PRE-01-B4.4
+
+El operador aprobó los cuatro bloques. B4.4-V03 verificó la acción única de cierre, su advertencia, fecha y conformidad explícita con el botón deshabilitado mientras falta marcar la casilla. El expediente de prueba quedó sin cerrar durante la revisión. El cierre integral queda pendiente de la comprobación del ajuste residual de navegación lateral. La integración a main queda para una autorización específica.

@@ -139,7 +139,7 @@ class ProximaAccionExpedienteTest(unittest.TestCase):
         )
         resultado = self.derivar()
         self.assertEqual(resultado.codigo, Codigo.INCORPORAR_OP)
-        self.assertEqual(resultado.etiqueta, "Incorporar siguiente Orden de Pago")
+        self.assertEqual(resultado.etiqueta, "Incorporar siguiente Liquidación de Pago")
 
     def test_cierre_irregular_no_recomienda_archivo(self):
         self.finalizacion.habilitacion_cierre.return_value = SimpleNamespace(

@@ -29,8 +29,8 @@ def construir_evidencias(
     evidencias: list[Evidencia] = []
 
     evidencias.append(
-        ok("OP", "Orden de Pago", "PDF", "Orden de Pago cargada.")
-        if tiene_op else pendiente("OP", "Orden de Pago", "Falta cargar la Orden de Pago.")
+        ok("OP", "Liquidación de Pago", "PDF", "Liquidación de Pago incorporada.")
+        if tiene_op else pendiente("OP", "Liquidación de Pago", "Falta incorporar la Liquidación de Pago.")
     )
 
     evidencias.append(
@@ -49,7 +49,7 @@ def construir_evidencias(
             "FACTURAS",
             "Facturas",
             "OP" if facturas_detectadas > 0 else "Archivo/checklist",
-            f"{facturas_detectadas} factura(s) liquidadas detectadas en la OP." if facturas_detectadas > 0 else "Facturas acreditadas.",
+            f"{facturas_detectadas} factura(s) liquidadas detectadas en la Liquidación de Pago." if facturas_detectadas > 0 else "Facturas acreditadas.",
         )
         if facturas_ok else pendiente("FACTURAS", "Facturas", "Falta acreditar facturas.")
     )

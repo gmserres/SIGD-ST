@@ -96,7 +96,7 @@ class PostgresEmitirDisposicionPersistence:
                     or documento.tipo.upper() != "OP"
                 ):
                     raise ContextoEmisionObsoletoError(
-                        "La Orden de Pago ya no corresponde al Expediente."
+                        "La Liquidación de Pago ya no corresponde al Expediente."
                     )
                 if expediente.tipo_tramite == "FONDO_COMPENSADOR" and documento.contratacion_id is not None:
                     contrato = session.scalar(
@@ -116,7 +116,7 @@ class PostgresEmitirDisposicionPersistence:
                         or documento.importe_bruto_op <= 0
                     ):
                         raise ContextoEmisionObsoletoError(
-                            "La OP no cumple el vínculo, CUIT o importe vigente de su contratación."
+                            "La Liquidación de Pago no cumple el vínculo, CUIT o importe vigente de su contratación."
                         )
                 else:
                     seleccion = session.scalar(
@@ -202,7 +202,7 @@ class PostgresEmitirDisposicionPersistence:
                         or not proveedor_contratado.activo
                     ):
                         raise ContextoEmisionObsoletaError(
-                            "La OP no cumple la asociación y validación económica de su contratación."
+                            "La Liquidación de Pago no cumple la asociación y validación económica de su contratación."
                         )
 
                 else:
@@ -236,7 +236,7 @@ class PostgresEmitirDisposicionPersistence:
                     borrador.actualizado_por = actor_id
                 if disposicion.contexto_uc is not None:
                     if documento is None or documento.contexto_uc != disposicion.contexto_uc:
-                        raise ContextoEmisionObsoletoError("La configuración UC de la OP cambió antes de emitir.")
+                        raise ContextoEmisionObsoletoError("La configuración UC de la Liquidación de Pago cambió antes de emitir.")
                     documento.ejercicio_imputacion = disposicion.ejercicio_imputacion
                 if preparar_documento is not None:
                     disposicion = preparar_documento(disposicion)

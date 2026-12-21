@@ -49,7 +49,7 @@ Record<EstadoHabilitacionProveedorOP, string> = {
   HABILITADO: 'Habilitado',
   REQUIERE_REASIGNACION_PROVEEDOR: 'Requiere regularización',
   REQUIERE_SELECCION_PROVEEDOR: 'Requiere seleccionar proveedor',
-  REQUIERE_NUEVO_CONTROL: 'Requiere nuevo control',
+  REQUIERE_NUEVO_CONTROL: 'Control pendiente',
   PROVEEDOR_NO_VERIFICABLE: 'Revisión requerida',
   SIN_SOLICITUD_ASOCIADA: 'Sin Solicitud asociada',
   CONTRATACION_NO_VERIFICABLE: 'Vincular liquidación a contratación',
@@ -87,6 +87,13 @@ function mostrarCuit(cuit: string | null): string {
     + digitos.slice(10)
   );
 }
+
+const advertenciasHistoricas = new Map([
+  ['La razón social detectada en la Orden de Pago difiere de la razón social del proveedor seleccionado.',
+    'La razón social detectada en la Liquidación de Pago difiere de la razón social del proveedor seleccionado.'],
+  ['La Orden de Pago no informa una razón social verificable.',
+    'La Liquidación de Pago no informa una razón social verificable.'],
+]);
 
 function mostrarRazonSocial(razonSocial: string | null): string {
   return razonSocial?.trim() || 'Razón social documental no informada';
@@ -221,6 +228,7 @@ export function ControlProveedorOPCard({
     : habilitacion?.estado === 'PROVEEDOR_NO_VERIFICABLE'
       ? 'Reintentar control'
       : null;
+  const mostrarAccionControl = !soloLectura && permiteControl && Boolean(accionControl);
   const estadoMaestro = habilitacion
     ? etiquetaMaestro(habilitacion)
     : null;
@@ -257,8 +265,8 @@ export function ControlProveedorOPCard({
       <div className="control-proveedor-op-heading">
         <div>
           <span className="eyebrow">Proveedor de la liquidación</span>
-          <strong>{integradaEnOP ? 'Control Proveedor ↔ Liquidación' : nombreArchivo}</strong>
-          <small>{integradaEnOP ? 'Control e habilitación F5' : documentoOpId}</small>
+          <strong>{integradaEnOP ? 'Control administrativo del proveedor' : nombreArchivo}</strong>
+          {!integradaEnOP && <small>{documentoOpId}</small>}
         </div>
         {habilitacion && (
           <span
@@ -278,10 +286,8 @@ export function ControlProveedorOPCard({
               <p className="control-proveedor-op-evidence">
                 {habilitacion?.control_proveedor_op_id
                   ? 'Evidencia administrativa vigente.'
-                  : soloLectura ? 'Comparación reconstruida sin control administrativo registrado.' : (
-                    'Comparación reconstruida. Todavía debe ejecutarse '
-                    + 'el control administrativo.'
-                  )}
+                  : soloLectura ? 'Comparación reconstruida sin control administrativo registrado.'
+                    : 'Comparación preliminar a partir de los datos disponibles.'}
               </p>
               <div className="control-proveedor-op-comparison">
                 <div>
@@ -317,7 +323,7 @@ export function ControlProveedorOPCard({
           {habilitacion && !soloLectura && (
             <div className="control-proveedor-op-message">
               <p>{habilitacion.mensaje}</p>
-              {habilitacion.proxima_accion && (
+              {habilitacion.proxima_accion && !(mostrarAccionControl && habilitacion.estado === 'REQUIERE_NUEVO_CONTROL') && (
                 <small>
                   Próxima acción: {habilitacion.proxima_accion}
                 </small>
@@ -326,7 +332,7 @@ export function ControlProveedorOPCard({
             </div>
           )}
 
-          {control?.advertencias.map((advertencia) => (
+          {[...new Set(control?.advertencias.map((advertencia) => advertenciasHistoricas.get(advertencia) ?? advertencia))].map((advertencia) => (
             <p
               className="control-proveedor-op-warning"
               key={advertencia}
@@ -362,7 +368,7 @@ export function ControlProveedorOPCard({
                 Reintentar consulta
               </Button>
             )}
-            {!soloLectura && permiteControl && accionControl && (
+            {mostrarAccionControl && (
               <Button
                 variant="secondary"
                 type="button"

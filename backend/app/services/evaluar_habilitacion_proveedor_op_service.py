@@ -53,8 +53,8 @@ class EvaluarHabilitacionProveedorOPService:
                 EstadoHabilitacionProveedorOP.OP_INVALIDADA,
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=documento.contratacion_id,
-                mensaje="La OP está invalidada y no puede generar una Disposición.",
-                proxima_accion="Incorporar la OP correcta asociada a su contratación.",
+                mensaje="La Liquidación de Pago está invalidada y no puede generar una Disposición.",
+                proxima_accion="Incorporar la Liquidación de Pago correcta asociada a su contratación.",
             )
         if (
             getattr(expediente, "tipo_tramite", None) == "FONDO_COMPENSADOR"
@@ -65,8 +65,8 @@ class EvaluarHabilitacionProveedorOPService:
                 expediente_id, documento_op_id,
                 EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE,
                 contratacion_id=None,
-                mensaje="La OP todavía no está asociada a una contratación específica.",
-                proxima_accion="Asociar la OP a una contratación vigente del Expediente.",
+                mensaje="La Liquidación de Pago todavía no está asociada a una contratación específica.",
+                proxima_accion="Asociar la Liquidación de Pago a una contratación vigente del Expediente.",
             )
         if (
             getattr(expediente, "tipo_tramite", None) == "FONDO_COMPENSADOR"
@@ -103,7 +103,7 @@ class EvaluarHabilitacionProveedorOPService:
                 ),
                 proxima_accion=(
                     "Registrar administrativamente al proveedor identificado "
-                    "en la OP y ejecutar un nuevo control."
+                    "en la Liquidación de Pago y ejecutar un nuevo control."
                 ),
             )
 
@@ -133,7 +133,7 @@ class EvaluarHabilitacionProveedorOPService:
                     "No existe un control autoritativo correspondiente a la "
                     "selección actualmente vigente."
                 ),
-                proxima_accion="Ejecutar un nuevo control contra esta OP.",
+                proxima_accion="Ejecutar un nuevo control para esta Liquidación de Pago.",
             )
 
         if ultimo.estado == EstadoControlProveedorOP.NO_VERIFICABLE:
@@ -145,7 +145,7 @@ class EvaluarHabilitacionProveedorOPService:
                 seleccion_id=seleccion.id_seleccion,
                 control_id=ultimo.id_control,
                 mensaje=(
-                    "La OP no permite identificar confiablemente al proveedor "
+                    "La Liquidación de Pago no permite identificar confiablemente al proveedor "
                     "definitivo."
                 ),
                 proxima_accion=(
@@ -175,12 +175,12 @@ class EvaluarHabilitacionProveedorOPService:
                 en_maestro=proveedor is not None,
                 activo=proveedor.activo if proveedor is not None else None,
                 mensaje=(
-                    "El proveedor identificado en la OP difiere del "
+                    "El proveedor identificado en la Liquidación de Pago difiere del "
                     "seleccionado administrativamente."
                 ),
                 proxima_accion=(
                     "Confirmar el alta o identificación del proveedor de la "
-                    "OP, reemplazar la selección con motivo y ejecutar un "
+                    "Liquidación de Pago, reemplazar la selección con motivo y ejecutar un "
                     "nuevo control."
                 ),
             )
@@ -192,7 +192,7 @@ class EvaluarHabilitacionProveedorOPService:
         if ultimo.cuit_detectado is None:
             raise RuntimeError(
                 "El control COINCIDE no contiene el CUIT documental "
-                "obligatorio de la OP."
+                "obligatorio de la Liquidación de Pago."
             )
 
         return self._resultado(
@@ -206,7 +206,7 @@ class EvaluarHabilitacionProveedorOPService:
             cuit=ultimo.cuit_detectado,
             razon_social=ultimo.razon_social_detectada,
             mensaje=(
-                "El proveedor identificado en la OP coincide con la "
+                "El proveedor identificado en la Liquidación de Pago coincide con la "
                 "selección vigente."
             ),
             proxima_accion=None,
@@ -241,8 +241,8 @@ class EvaluarHabilitacionProveedorOPService:
                 EstadoHabilitacionProveedorOP.CONTRATACION_NO_VERIFICABLE,
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=documento.contratacion_id,
-                mensaje="La contratación vinculada a la OP no está vigente o no corresponde al Expediente.",
-                proxima_accion="Revisar la contratación asociada a esta OP.",
+                mensaje="La contratación vinculada a la Liquidación de Pago no está vigente o no corresponde al Expediente.",
+                proxima_accion="Revisar la contratación asociada a esta Liquidación de Pago.",
             )
         if not contrato.proveedor_activo:
             return self._resultado(
@@ -269,8 +269,8 @@ class EvaluarHabilitacionProveedorOPService:
                 EstadoHabilitacionProveedorOP.REQUIERE_NUEVO_CONTROL,
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=contrato.contratacion_id,
-                mensaje="No existe un control de proveedor vigente para la contratación asociada a esta OP.",
-                proxima_accion="Ejecutar el control del proveedor contratado para esta OP.",
+                mensaje="No existe un control de proveedor vigente para la contratación asociada a esta Liquidación de Pago.",
+                proxima_accion="Ejecutar el control del proveedor contratado para esta Liquidación de Pago.",
             )
         if documento.estado_op == "INVALIDADA":
             return self._resultado(
@@ -279,8 +279,8 @@ class EvaluarHabilitacionProveedorOPService:
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=contrato.contratacion_id,
                 control_id=ultimo.id_control,
-                mensaje="La OP está invalidada y no puede habilitarse ni generar una Disposición.",
-                proxima_accion="Incorporar la OP correcta o regularizar la identificación documental.",
+                mensaje="La Liquidación de Pago está invalidada y no puede habilitarse ni generar una Disposición.",
+                proxima_accion="Incorporar la Liquidación de Pago correcta o regularizar la identificación documental.",
             )
         if not documento.numero_op or documento.estado_op != "VIGENTE":
             return self._resultado(
@@ -289,7 +289,7 @@ class EvaluarHabilitacionProveedorOPService:
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=contrato.contratacion_id,
                 control_id=ultimo.id_control,
-                mensaje="La OP no tiene número confiable vigente; no puede emitirse una Disposición.",
+                mensaje="La Liquidación de Pago no tiene número confiable vigente; no puede emitirse una Disposición.",
                 proxima_accion="Regularizar el número desde el documento original.",
             )
         if ultimo.estado == EstadoControlProveedorOP.NO_VERIFICABLE:
@@ -299,7 +299,7 @@ class EvaluarHabilitacionProveedorOPService:
                 solicitud_id=expediente.solicitud_intervencion_id,
                 contratacion_id=contrato.contratacion_id,
                 control_id=ultimo.id_control,
-                mensaje="No se pudo verificar el CUIT de la OP contra la contratación.",
+                mensaje="No se pudo verificar el CUIT de la Liquidación de Pago contra la contratación.",
                 proxima_accion="Revisar el documento original y regularizar sus datos.",
             )
         if (
@@ -317,8 +317,8 @@ class EvaluarHabilitacionProveedorOPService:
                 cuit=ultimo.cuit_detectado,
                 razon_social=ultimo.razon_social_detectada,
                 en_maestro=True, activo=True,
-                mensaje="El CUIT de la OP no coincide con el proveedor de su contratación; la OP permanece bloqueada.",
-                proxima_accion="Desafectar o invalidar la OP incorrecta y cargar la correspondiente a esta contratación.",
+                mensaje="El CUIT de la Liquidación de Pago no coincide con el proveedor de su contratación. La Liquidación de Pago permanece bloqueada.",
+                proxima_accion="Desafectar o invalidar la Liquidación de Pago incorrecta y cargar la correspondiente a esta contratación.",
             )
         if ultimo.estado != EstadoControlProveedorOP.COINCIDE:
             raise RuntimeError("El último control contractual tiene un estado no contemplado.")
@@ -332,7 +332,7 @@ class EvaluarHabilitacionProveedorOPService:
             cuit=contrato.proveedor_cuit,
             razon_social=contrato.proveedor_razon_social,
             en_maestro=True, activo=True,
-            mensaje="El CUIT de la OP coincide con el proveedor activo de la contratación asociada.",
+            mensaje="El CUIT de la Liquidación de Pago coincide con el proveedor activo de la contratación asociada.",
             proxima_accion=None,
         )
 

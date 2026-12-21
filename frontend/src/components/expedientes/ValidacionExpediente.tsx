@@ -37,7 +37,9 @@ export function ValidacionExpediente({ estado, controles, consultaControles, ter
     </div>
     <Notice title={etiquetas[estado]} tone={estado === 'VIGENTE' ? 'success' : estado === 'REVALIDAR' || estado === 'CONTROLES_PENDIENTES' ? 'warning' : estado === 'ERROR' ? 'danger' : 'info'}>
       {terminal && <span>Consulta de solo lectura.</span>}
-      {estado === 'REVALIDAR' && motivoInvalidacion && <p>{motivoInvalidacion}</p>}
+      {estado === 'REVALIDAR' && motivoInvalidacion && <p>{motivoInvalidacion === 'Carga de OP posterior a la validación administrativa'
+        ? 'Incorporación de Liquidación de Pago posterior a la validación administrativa'
+        : motivoInvalidacion}</p>}
       {fechaInvalidacion && <p>Invalidación: {formatearFechaHoraArgentina(fechaInvalidacion, true)}</p>}
       {registro && (registro.fecha || registro.usuario || registro.motivo) && <dl className="c-validacion-record">
         {registro.fecha && <div><dt>Registrada</dt><dd>{formatearFechaHoraArgentina(registro.fecha)}</dd></div>}

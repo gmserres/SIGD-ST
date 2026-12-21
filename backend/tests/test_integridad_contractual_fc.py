@@ -455,7 +455,7 @@ class EndpointBypassTest(unittest.TestCase):
                     estado="BORRADOR", creado=datetime(2026, 1, 1),
                 ))
                 session.commit()
-            with self.assertRaisesRegex(ValueError, "Debe asociar la OP"):
+            with self.assertRaisesRegex(ValueError, "Debe asociar la Liquidación de Pago"):
                 PostgresCargarOPPersistence(factory).guardar(
                     "EXP-EMPTY",
                     DocumentoCreate(tipo="OP", nombre_archivo="op.pdf", ruta="storage/op.pdf"),

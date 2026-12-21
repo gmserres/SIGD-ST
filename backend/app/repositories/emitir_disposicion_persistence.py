@@ -32,7 +32,7 @@ class ExcesoContractualAlEmitirError(ContextoEmisionObsoletoError):
         self.exceso = acumulado - contratado
         super().__init__(
             f"No se puede emitir. La contratación «{objeto}» ({contratacion_id}) "
-            f"tiene un importe vigente de ARS {contratado:.2f}, un total de OP válidas "
+            f"tiene un importe vigente de ARS {contratado:.2f}, un total de Liquidaciones de Pago válidas "
             f"de ARS {acumulado:.2f} y un exceso de ARS {self.exceso:.2f}."
         )
 

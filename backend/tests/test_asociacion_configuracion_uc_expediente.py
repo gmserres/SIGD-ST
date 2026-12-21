@@ -79,7 +79,7 @@ class AsociacionConfiguracionUCExpedienteTest(unittest.TestCase):
                 "mensaje": str(error),
                 "errores": [
                     "No existe una Configuración UC vigente para analizar "
-                    "la Orden de Pago."
+                    "la Liquidación de Pago."
                 ],
             },
         )

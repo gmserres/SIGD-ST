@@ -4130,7 +4130,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       bloqueos={bloqueos}
                       disposicion={esOP && (acto || (!circuitoLegacy && esOPCandidata(doc) && !expedienteTerminal)) ? <Button
                         data-detalle-relacionado onClick={() => abrirDetalleRelacionado('op', doc.id, doc.id)}>
-                        {acto ? 'Ver disposición' : 'Ir a Disposiciones'}
+                        {acto ? 'Ver disposición' : 'Gestionar disposición'}
                       </Button> : undefined}
                       control={esOP && !circuitoLegacy && !invalida ? <div className="liquidacion-controles">
                         <ControlEconomicoOPCard

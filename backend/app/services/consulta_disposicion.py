@@ -13,7 +13,7 @@ class DisposicionEmitidaNoEncontradaError(LookupError):
         self.expediente_id = expediente_id
         self.documento_op_id = documento_op_id
         destino = (
-            f"la OP {documento_op_id} del expediente {expediente_id}"
+            f"la Liquidación de Pago {documento_op_id} del expediente {expediente_id}"
             if documento_op_id is not None
             else f"el expediente {expediente_id}"
         )

@@ -16,7 +16,7 @@ def diagnosticar_expediente(*, proveedor: str | None, cuit: str | None, importe_
         return DiagnosticoAdministrativo(
             riesgo="ALTO",
             recomendacion="Revisar la documentación cargada antes de continuar.",
-            resumen="No se detectaron todos los datos esenciales de la Orden de Pago.",
+            resumen="No se detectaron todos los datos esenciales de la Liquidación de Pago.",
             accion_sugerida="Revisión documental",
         )
 
@@ -32,7 +32,7 @@ def diagnosticar_expediente(*, proveedor: str | None, cuit: str | None, importe_
         return DiagnosticoAdministrativo(
             riesgo="MEDIO",
             recomendacion="Solicitar o cargar la documentación faltante antes de emitir disposición.",
-            resumen="La OP fue interpretada y las facturas resultan consistentes, pero aún falta documentación obligatoria.",
+            resumen="La Liquidación de Pago fue interpretada y las facturas resultan consistentes, pero aún falta documentación obligatoria.",
             accion_sugerida="Completar documentación",
         )
 

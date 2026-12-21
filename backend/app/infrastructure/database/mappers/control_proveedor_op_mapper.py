@@ -10,10 +10,10 @@ from app.infrastructure.database.models.control_proveedor_op_model import (
 def documento_id_a_secuencia(documento_op_id: str) -> int:
     prefijo = "DOC-"
     if not documento_op_id.startswith(prefijo):
-        raise ValueError("Identificador de Documento OP inválido.")
+        raise ValueError("Identificador de Liquidación de Pago inválido.")
     valor = documento_op_id[len(prefijo):]
     if not valor.isdigit():
-        raise ValueError("Identificador de Documento OP inválido.")
+        raise ValueError("Identificador de Liquidación de Pago inválido.")
     return int(valor)
 
 
