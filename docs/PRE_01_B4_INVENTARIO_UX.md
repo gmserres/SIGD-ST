@@ -40,4 +40,8 @@ Se unificaron las referencias distritales a Liquidación de Pago, los títulos d
 
 ## Registro de aprobación de PRE-01-B4.4
 
-El operador aprobó los cuatro bloques. B4.4-V03 verificó la acción única de cierre, su advertencia, fecha y conformidad explícita con el botón deshabilitado mientras falta marcar la casilla. El expediente de prueba quedó sin cerrar durante la revisión. El cierre integral queda pendiente de la comprobación del ajuste residual de navegación lateral. La integración a main queda para una autorización específica.
+El operador aprobó los cuatro bloques. B4.4-V03 verificó la acción única de cierre, su advertencia, fecha y conformidad explícita con el botón deshabilitado mientras falta marcar la casilla. El expediente de prueba quedó sin cerrar durante la revisión. El cierre integral incorpora la aprobación manual del ajuste residual de navegación lateral. La integración a main queda para una autorización específica.
+
+## Observación residual B4.1 · Barra lateral
+
+La revisión final detectó que la navegación lateral se desplazaba con los expedientes extensos. Se ajustó su posición en escritorio y su desplazamiento interno para alturas reducidas. El operador aprobó el ajuste tras desplazarse hasta el final del Historial de 033-PRUEBA-V04-8/2026. PRE-01-B4 queda cerrada. El [informe de consolidación](PRE_01_B4_CIERRE.md) reúne los cuatro commits y los controles finales. N-01 permanece abierta.

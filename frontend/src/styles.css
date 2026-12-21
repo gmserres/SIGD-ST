@@ -17,6 +17,19 @@ nav { display: grid; gap: 6px; }
 .sidebar-nav button:hover { background: rgba(255,255,255,.09); }
 .sidebar-nav button.active { background: #1769d2; color: white; box-shadow: 0 5px 14px rgba(0,0,0,.18); }
 .version { margin-top: auto; padding-top: 24px; color: #cbd5e1; font-size: 13px; }
+@media (min-width: 1001px) {
+  .sidebar {
+    position: sticky;
+    inset-block-start: 0;
+    align-self: flex-start;
+    flex: none;
+    block-size: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+  .sidebar > * { flex-shrink: 0; }
+}
 .content { flex: 1; min-width: 0; padding: 22px 26px; }
 .topbar { min-height: 52px; display: flex; align-items: start; justify-content: space-between; margin-bottom: 14px; }
 .topbar h2 { margin: 0; font-size: 25px; }

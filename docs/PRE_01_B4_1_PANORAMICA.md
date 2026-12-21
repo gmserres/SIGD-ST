@@ -27,3 +27,8 @@ Para la validación manual, ingresar en `http://localhost:5173` y buscar **033-P
 - **Validación administrativa de 555/2026.** «Completar validación» y «Ir a validar o revalidar» llevaban al mismo bloque de la pestaña Validación. Se conserva la acción principal y el aviso de emisión bloqueada. Si la próxima acción tiene otro destino, incluido un bloque distinto de la misma pestaña, el aviso conserva su acceso propio.
 
 Se mantienen la tipografía, los márgenes globales y la barra lateral. Chrome verificó los tres ajustes al 100 % en 1920 × 1080 y 1366 × 768. El escenario adicional se activa con `pendienteValidacion` en `B41_CASO`, indicando el número del expediente sintético pendiente que contiene tres contratos y usa el proveedor largo del caso base. La comprobación hace consultas y navega al bloque de validación sin registrar actuaciones. Las capturas finales se entregan fuera de Git.
+
+
+## Observación residual de navegación lateral
+
+Se ancló la navegación de escritorio al viewport y se habilitó su desplazamiento interno en alturas reducidas. El operador confirmó la visibilidad de los elementos de navegación al llegar al final del Historial de 033-PRUEBA-V04-8/2026. Las comprobaciones y la conformidad visual se registran en el [informe de consolidación](PRE_01_B4_CIERRE.md#observación-residual-b41--navegación-lateral).
