@@ -109,6 +109,6 @@ def invalidar_op(
             motivo=data.motivo,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Orden de Pago no encontrada.") from exc
+        raise HTTPException(status_code=404, detail="Liquidación de Pago no encontrada.") from exc
     except ContratacionConflictoError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

@@ -51,7 +51,7 @@ class PostgresCargarOPPersistence:
                     raise ExpedienteTerminalError(expediente_id, expediente.estado)
 
                 if not data.contratacion_id:
-                    raise ValueError("Debe asociar la OP a una contratación vigente.")
+                    raise ValueError("Debe asociar la Liquidación de Pago a una contratación vigente.")
                 contratacion = session.scalar(
                     select(ContratacionModel)
                     .where(
@@ -72,7 +72,7 @@ class PostgresCargarOPPersistence:
                 if vigente is None:
                     raise ValueError(
                         "Debe completar la validación administrativa vigente "
-                        "antes de incorporar una Orden de Pago."
+                        "antes de incorporar una Liquidación de Pago."
                     )
 
                 documento = a_modelo(

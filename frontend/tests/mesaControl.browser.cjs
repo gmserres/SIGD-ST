@@ -85,7 +85,7 @@ async function verificar() {
       assert(alertaProveedor, 'El entorno aislado debe tener una alerta de control de proveedor.');
       const alertas = page.getByRole('heading', { name: 'Alertas', exact: true }).locator('..');
       await alertas.getByRole('button', { name: alertaProveedor.numero, exact: true }).click();
-      const detalle = page.getByRole('dialog', { name: /^Orden de Pago/ });
+      const detalle = page.getByRole('dialog', { name: /^Liquidación de Pago/ });
       await detalle.getByRole('tab', { name: 'Control económico y contractual', selected: true }).waitFor();
       const control = detalle.getByRole('region', { name: 'Control administrativo del proveedor' });
       await control.waitFor();

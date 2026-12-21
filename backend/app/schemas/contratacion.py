@@ -72,7 +72,7 @@ class IdentificacionOPCreate(BaseModel):
     def numero_verificable(cls, value: str) -> str:
         value = " ".join(value.strip().split())
         if not value or not any(character.isdigit() for character in value):
-            raise ValueError("El número de OP debe transcribirse del documento original y contener dígitos.")
+            raise ValueError("El número de la Liquidación de Pago debe transcribirse del documento original y contener dígitos.")
         return value
 
     @field_validator("motivo")

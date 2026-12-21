@@ -424,7 +424,7 @@ def agregar_documento(expediente_id: str, data: DocumentoCreate):
     if data.tipo.strip().upper() == "OP":
         raise HTTPException(
             status_code=409,
-            detail="Las Órdenes de Pago deben cargarse como archivo para aplicar asociación y controles económicos.",
+            detail="Las Liquidaciones de Pago deben cargarse como archivo para aplicar asociación y controles económicos.",
         )
     obtener_expediente(expediente_id)
     documento = documento_service.agregar(expediente_id, data)
@@ -442,7 +442,7 @@ async def subir_documento(
     if tipo.strip().upper() == "OP":
         raise HTTPException(
             status_code=409,
-            detail="Las Órdenes de Pago deben cargarse por el endpoint específico para asociarlas a una contratación.",
+            detail="Las Liquidaciones de Pago deben cargarse por el endpoint específico para asociarlas a una contratación.",
         )
     obtener_expediente(expediente_id)
     nombre_original, ruta_relativa, tamano_bytes, mime_type = await guardar_upload(expediente_id, file, tipo.lower())
@@ -537,7 +537,7 @@ async def cargar_op(
                 nombre_archivo=nombre_original,
                 ruta=ruta_relativa,
                 observaciones=(
-                    "Orden de Pago cargada desde la ficha "
+                    "Liquidación de Pago incorporada desde la ficha "
                     "del expediente."
                 ),
                 tamano_bytes=tamano_bytes,
@@ -571,7 +571,7 @@ def _analizar_op_o_conflicto(
                 "mensaje": str(exc),
                 "errores": [
                     "No existe una Configuración UC vigente para analizar "
-                    "la Orden de Pago."
+                    "la Liquidación de Pago."
                 ],
             },
         ) from exc
@@ -592,7 +592,7 @@ def _analizar_op_o_conflicto(
             detail={
                 "mensaje": str(exc),
                 "errores": [
-                    "Ejecute el análisis de la Orden de Pago para asociar "
+                    "Ejecute el análisis de la Liquidación de Pago para asociar "
                     "la Configuración UC correspondiente."
                 ],
             },
@@ -606,8 +606,8 @@ def _verificar_op_legible_para_disposicion(expediente_id: str) -> AnalisisOPRead
         raise HTTPException(
             status_code=409,
             detail={
-                "mensaje": "No se puede continuar sin una Orden de Pago.",
-                "errores": ["Falta cargar la Orden de Pago."],
+                "mensaje": "No se puede continuar sin una Liquidación de Pago.",
+                "errores": ["Falta incorporar la Liquidación de Pago."],
             },
         )
 
@@ -616,7 +616,7 @@ def _verificar_op_legible_para_disposicion(expediente_id: str) -> AnalisisOPRead
             status_code=409,
             detail={
                 "mensaje": (
-                    "La Orden de Pago fue incorporada al expediente, pero no "
+                    "La Liquidación de Pago fue incorporada al expediente, pero no "
                     "fue posible extraer la información necesaria para generar "
                     "la disposición."
                 ),
@@ -710,7 +710,7 @@ def _analizar_documento_op_o_error(
                 "mensaje": str(exc),
                 "errores": [
                     "No existe una Configuración UC vigente para analizar "
-                    "la Orden de Pago."
+                    "la Liquidación de Pago."
                 ],
             },
         ) from exc
@@ -731,7 +731,7 @@ def _analizar_documento_op_o_error(
             detail={
                 "mensaje": str(exc),
                 "errores": [
-                    "Ejecute el análisis explícito de la Orden de Pago "
+                    "Ejecute el análisis explícito de la Liquidación de Pago "
                     "seleccionada para asociar la Configuración UC."
                 ],
             },
@@ -768,7 +768,7 @@ def obtener_analisis_op(expediente_id: str):
             advertencias.extend(advertencias_op)
         except (KeyError, HTTPException):
             bloqueos.append(
-                f"No se pudo verificar determinísticamente la OP {documento.numero_op or documento.id}."
+                f"No se pudo verificar determinísticamente la Liquidación de Pago {documento.numero_op or documento.id}."
             )
     return _aplicar_bloqueos_deterministicos(analisis, bloqueos, advertencias)
 
@@ -785,7 +785,7 @@ def analizar_documento_op(
     _verificar_expediente_mutable(expediente_id)
     documento_previo = documento_service.obtener(expediente_id, documento_id)
     if getattr(documento_previo, "estado_op", None) == "INVALIDADA":
-        raise HTTPException(status_code=409, detail="La OP está invalidada.")
+        raise HTTPException(status_code=409, detail="La Liquidación de Pago está invalidada.")
     analisis = _analizar_documento_op_o_error(
         expediente_id,
         documento_id,
@@ -850,14 +850,14 @@ def regularizar_asociacion_contractual_op(
     _verificar_expediente_mutable(expediente_id)
     documento = documento_service.obtener(expediente_id, documento_id)
     if getattr(documento, "estado_op", None) == "INVALIDADA":
-        raise HTTPException(status_code=409, detail="La OP está invalidada.")
+        raise HTTPException(status_code=409, detail="La Liquidación de Pago está invalidada.")
     analisis = _analizar_documento_op_o_error(expediente_id, documento_id)
     try:
         advertencia = contrataciones_service.asociar_op_historica(
             expediente_id, documento_id, data.contratacion_id, analisis, actor,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Orden de Pago o expediente no encontrado.") from exc
+        raise HTTPException(status_code=404, detail="No se encontró la Liquidación de Pago o el expediente.") from exc
     except ContratacionConflictoError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if advertencia and advertencia not in analisis.advertencias:
@@ -889,7 +889,7 @@ def regularizar_identificacion_op(
             expediente_id, documento_id, data, actor,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Orden de Pago o expediente no encontrado.") from exc
+        raise HTTPException(status_code=404, detail="No se encontró la Liquidación de Pago o el expediente.") from exc
     except ContratacionConflictoError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     historial_service.registrar(
@@ -1325,7 +1325,7 @@ def obtener_borrador_disposicion_documento(
         if borrador is None:
             raise HTTPException(
                 status_code=404,
-                detail="Todavía no se generó un borrador para esta OP.",
+                detail="Todavía no se generó un borrador para esta Liquidación de Pago.",
             )
         return borrador
     except Exception as exc:
@@ -1398,9 +1398,9 @@ def vista_previa_disposicion_documento(expediente_id: str, documento_id: str, nu
     try:
         borrador = disposicion_service.consultar_borrador(expediente_id, documento_id)
         if borrador is None:
-            raise HTTPException(status_code=404, detail="Todavía no se generó un borrador para esta OP.")
+            raise HTTPException(status_code=404, detail="Todavía no se generó un borrador para esta Liquidación de Pago.")
         if borrador.estado == "EMITIDO":
-            raise ConflictoBorradorDisposicionError("La OP ya tiene una disposición emitida.")
+            raise ConflictoBorradorDisposicionError("La Liquidación de Pago ya tiene una disposición emitida.")
         if borrador.obsoleto:
             raise BorradorDisposicionObsoletoError(documento_id)
         texto = disposicion_docx_service.vista_previa_definitiva(

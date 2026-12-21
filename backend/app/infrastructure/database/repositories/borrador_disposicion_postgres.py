@@ -62,14 +62,14 @@ class PostgresBorradorDisposicionRepository:
             ).with_for_update())
             documento = sesion.get(DocumentoModel, secuencia, with_for_update=True)
             if expediente is None or documento is None or documento.expediente_id != expediente_id or documento.tipo.upper() != "OP" or documento.estado_op != "VIGENTE":
-                raise ConflictoBorradorDisposicionError("La OP ya no está vigente en el expediente.")
+                raise ConflictoBorradorDisposicionError("La Liquidación de Pago ya no está vigente en el expediente.")
             if expediente.estado in ESTADOS_TERMINALES_ORDINARIOS:
                 raise ExpedienteTerminalError(expediente_id, expediente.estado)
             emitida = sesion.scalar(select(DisposicionModel.id_disposicion).where(
                 DisposicionModel.documento_op_secuencia == secuencia,
             ))
             if emitida is not None:
-                raise ConflictoBorradorDisposicionError("La OP ya tiene una disposición emitida.")
+                raise ConflictoBorradorDisposicionError("La Liquidación de Pago ya tiene una disposición emitida.")
             modelo = sesion.scalar(seleccionar_borrador(expediente_id, secuencia).with_for_update())
             ahora = datetime.now(timezone.utc)
             if modelo is None:

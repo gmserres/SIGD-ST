@@ -408,7 +408,7 @@ class PostgresFinalizacionExpedientePersistence:
                     "El Expediente de Fondo Compensador no tiene contrataciones vigentes; "
                     "no puede determinarse la completitud económica sin contratos registrados."
                 ),
-                proxima_accion="Registrar o regularizar las contrataciones con trazabilidad; no inferir importes desde las OP.",
+                proxima_accion="Registrar o regularizar las contrataciones con trazabilidad; no inferir importes desde las Liquidaciones de Pago.",
                 **base,
             )
         if contratos:
@@ -434,8 +434,8 @@ class PostgresFinalizacionExpedientePersistence:
             ):
                 return HabilitacionCierreRead(
                     estado="ECONOMIA_INCONSISTENTE", habilitado=False,
-                    mensaje="Las Órdenes de Pago no superan los controles de identificación y economía contractual.",
-                    proxima_accion="Identificar el número de cada OP y corregir asociación, CUIT o importe.", **base,
+                    mensaje="Las Liquidaciones de Pago no superan los controles de identificación y economía contractual.",
+                    proxima_accion="Identificar el número de cada Liquidación de Pago y corregir asociación, CUIT o importe.", **base,
                 )
         contrataciones_pendientes = [
             ContratacionPendienteCierreRead(
@@ -462,22 +462,22 @@ class PostgresFinalizacionExpedientePersistence:
         ]
         base["contrataciones_pendientes"] = contrataciones_pendientes
         if any(p.causa == "OP_SIN_IDENTIFICAR" for p in pendientes):
-            return HabilitacionCierreRead(estado="ECONOMIA_INCONSISTENTE", habilitado=False, mensaje="Hay Órdenes de Pago sin número identificado.", proxima_accion="Regularizar la identificación de cada OP.", **base)
+            return HabilitacionCierreRead(estado="ECONOMIA_INCONSISTENTE", habilitado=False, mensaje="Hay Liquidaciones de Pago sin número identificado.", proxima_accion="Regularizar la identificación de cada Liquidación de Pago.", **base)
         if not ops:
-            return HabilitacionCierreRead(estado="SIN_OP", habilitado=False, mensaje="El Expediente no posee Órdenes de Pago.", proxima_accion="Evaluar el desistimiento si la intervención no se ejecutará.", **base)
+            return HabilitacionCierreRead(estado="SIN_OP", habilitado=False, mensaje="El Expediente no tiene Liquidaciones de Pago.", proxima_accion="Evaluar el desistimiento si la intervención no se ejecutará.", **base)
         if any(p.causa == "SIN_DISPOSICION" for p in pendientes):
-            return HabilitacionCierreRead(estado="OP_SIN_DISPOSICION", habilitado=False, mensaje="Existen Órdenes de Pago sin Disposición definitiva.", proxima_accion="Emitir las Disposiciones pendientes.", **base)
+            return HabilitacionCierreRead(estado="OP_SIN_DISPOSICION", habilitado=False, mensaje="Hay Liquidaciones de Pago sin disposición emitida.", proxima_accion="Emitir las Disposiciones pendientes.", **base)
         if pendientes:
             return HabilitacionCierreRead(estado="DISPOSICION_SIN_FORMALIZAR", habilitado=False, mensaje="Existen Disposiciones pendientes de formalización.", proxima_accion="Formalizar las Disposiciones pendientes.", **base)
         if contrataciones_pendientes:
             return HabilitacionCierreRead(
                 estado="SALDO_CONTRACTUAL_PENDIENTE",
                 habilitado=False,
-                mensaje="Todas las OP incorporadas están formalizadas, pero hay contrataciones vigentes con saldo pendiente.",
-                proxima_accion="Incorporar las siguientes Órdenes de Pago hasta completar cada contratación vigente.",
+                mensaje="Todas las Liquidaciones de Pago incorporadas tienen una disposición formalizada, pero quedan contrataciones vigentes con saldo pendiente.",
+                proxima_accion="Incorporar las siguientes Liquidaciones de Pago hasta completar cada contratación vigente.",
                 **base,
             )
-        return HabilitacionCierreRead(estado="HABILITADO", habilitado=True, cierre_regular=True, mensaje="Todas las contrataciones vigentes están ejecutadas y todas las Órdenes de Pago tienen una Disposición formalizada.", proxima_accion="Confirmar el cierre administrativo del Expediente.", **base)
+        return HabilitacionCierreRead(estado="HABILITADO", habilitado=True, cierre_regular=True, mensaje="Todas las contrataciones vigentes están ejecutadas y todas las Liquidaciones de Pago tienen una disposición formalizada.", proxima_accion="Confirmar el cierre administrativo del Expediente.", **base)
 
     def _evaluar_desistimiento(
         self, session: Session, expediente: ExpedienteModel
@@ -493,5 +493,5 @@ class PostgresFinalizacionExpedientePersistence:
         if expediente.estado not in ESTADOS_DESISTIBLES:
             return HabilitacionDesistimientoRead(estado="ESTADO_NO_APTO", habilitado=False, mensaje="El estado del Expediente no permite desistimiento.", proxima_accion="Revisar el estado administrativo.", **base)
         if cantidad_op:
-            return HabilitacionDesistimientoRead(estado="TIENE_OP", habilitado=False, mensaje="Un Expediente con Órdenes de Pago no puede desistirse.", proxima_accion="Completar el circuito ordinario.", **base)
-        return HabilitacionDesistimientoRead(estado="HABILITADO", habilitado=True, mensaje="El Expediente no posee Órdenes de Pago y puede desistirse.", proxima_accion="Registrar fecha y motivo del desistimiento.", **base)
+            return HabilitacionDesistimientoRead(estado="TIENE_OP", habilitado=False, mensaje="Un expediente con Liquidaciones de Pago no puede desistirse.", proxima_accion="Completar el circuito ordinario.", **base)
+        return HabilitacionDesistimientoRead(estado="HABILITADO", habilitado=True, mensaje="El Expediente no tiene Liquidaciones de Pago y puede desistirse.", proxima_accion="Registrar fecha y motivo del desistimiento.", **base)

@@ -6,11 +6,11 @@ from app.domain.proveedor import normalizar_cuit
 
 
 ADVERTENCIA_RAZON_SOCIAL_DIFERENTE = (
-    "La razón social detectada en la Orden de Pago difiere de la "
+    "La razón social detectada en la Liquidación de Pago difiere de la "
     "razón social del proveedor seleccionado."
 )
 ADVERTENCIA_RAZON_SOCIAL_NO_VERIFICABLE = (
-    "La Orden de Pago no informa una razón social verificable."
+    "La Liquidación de Pago no informa una razón social verificable."
 )
 
 

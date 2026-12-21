@@ -30,6 +30,8 @@ import { DatosDisposicion, ModalDisposicion } from './ModalDisposicion';
 import { TextoDisposicion } from './TextoDisposicion';
 import { etiquetaFondoInterviniente } from '../../utils/fondos';
 
+import type { SeccionDisposicion } from '../../utils/navegacionExpediente';
+
 type Props = {
   expedienteId: string;
   documentoOpId: string;
@@ -44,6 +46,9 @@ type Props = {
   onConsultarValidacion: () => void;
   abierto: boolean;
   onCerrar: () => void;
+  seccionInicial?: SeccionDisposicion;
+  alMostrarSeccion?: (seccion: SeccionDisposicion) => void;
+  onContinuar?: () => void;
   registrarGuardia: (guardia: ((continuar: () => void) => void) | null) => void;
   onAbrirOP?: () => void;
   onBorrador: (borrador: DisposicionBorrador | null) => void;
@@ -69,7 +74,7 @@ export function DisposicionOPCard({
   responsable,
   consultaValidacion,
   onConsultarValidacion,
-  abierto, onCerrar, onAbrirOP, onBorrador, onActoActualizado, datosOP, registrarGuardia,
+  abierto, onCerrar, seccionInicial, alMostrarSeccion, onContinuar, onAbrirOP, onBorrador, onActoActualizado, datosOP, registrarGuardia,
 }: Props) {
   const consulta = useRef(0);
   const operacionEnCurso = useRef(false);
@@ -88,6 +93,8 @@ export function DisposicionOPCard({
   const [conflicto, setConflicto] = useState<{ remoto?: DisposicionBorrador | null }>();
   const [obsoletoRemoto, setObsoletoRemoto] = useState(false);
   const [salida, setSalida] = useState<{ continuar: () => void }>();
+  const [seccionSolicitada, solicitarSeccion] = useState<{ seccion: SeccionDisposicion }>();
+  const [continuacionDisponible, setContinuacionDisponible] = useState(false);
   const [editandoTexto, setEditandoTexto] = useState(false);
   const [vistaWord, setVistaWord] = useState<{ borrador: DisposicionBorrador; numero: string; texto?: string; error?: string }>();
   const [revisionVista, setRevisionVista] = useState(0);
@@ -97,7 +104,11 @@ export function DisposicionOPCard({
   const [errorConsulta, setErrorConsulta] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
   useEffect(() => {
-    if (!abierto || soloLectura) setConfirmacion('');
+    if (!abierto || soloLectura) {
+      setConfirmacion('');
+      setContinuacionDisponible(false);
+      solicitarSeccion(undefined);
+    }
   }, [abierto, soloLectura]);
   const [confirmandoFormalizacion, setConfirmandoFormalizacion] = useState(false);
   const [fechaFormalizacion, setFechaFormalizacion] = useState(fechaLocalISO());
@@ -335,6 +346,7 @@ export function DisposicionOPCard({
       onActoActualizado(confirmada);
       aplicarBorradorGuardado(null);
       setConfirmacion(`Disposición ${confirmada.numero_disposicion} emitida correctamente.`);
+      solicitarSeccion({ seccion: 'formalizacion' });
     } catch (errorDesconocido) {
       await informarErrorDeEscritura(errorDesconocido);
     } finally {
@@ -353,6 +365,7 @@ export function DisposicionOPCard({
       onActoActualizado(actualizada);
       setConfirmacion('Formalización registrada. El estado, los indicadores y el historial se están actualizando.');
       setConfirmandoFormalizacion(false);
+      setContinuacionDisponible(true);
     } catch (errorDesconocido) {
       setError(errorMensaje(errorDesconocido));
     } finally {
@@ -378,7 +391,7 @@ export function DisposicionOPCard({
   const cuit = emitida ? emitida.cuit : borrador?.proveedor_definitivo_cuit || datosOP.cuit;
   const numeroOP = emitida ? emitida.numero_op : datosOP.numero;
   return <ModalDisposicion titulo={emitida ? `Disposición ${emitida.numero_disposicion}` : 'Disposición por Liquidación de Pago'}
-    open={abierto} procesando={procesando} onCerrar={() => protegerSalida(onCerrar)} protegerSalidaTexto={protegerSalida}
+    open={abierto} seccionInicial={seccionInicial} alMostrarSeccion={alMostrarSeccion} seccionSolicitada={abierto ? seccionSolicitada : undefined} procesando={procesando} onCerrar={() => protegerSalida(onCerrar)} protegerSalidaTexto={protegerSalida}
     acciones={<>
       {onAbrirOP && <Button disabled={procesando} data-detalle-relacionado onClick={() => protegerSalida(onAbrirOP)}>Ver Liquidación de Pago</Button>}
       {emitida?.ruta_docx?.trim() && <Button onClick={() => void descargar()}><Download aria-hidden="true" />Descargar Word</Button>}
@@ -426,7 +439,7 @@ export function DisposicionOPCard({
       {errorConsulta && <Notice tone="danger" title={errorConsulta}><Button onClick={() => void cargar()}>Reintentar consulta</Button></Notice>}
     </>}
     general={<DatosDisposicion datos={[
-      ['Número de disposición', emitida ? emitida.numero_disposicion : borrador?.numero_disposicion],
+      [emitida ? 'Número de disposición' : 'Número propuesto de disposición', emitida ? emitida.numero_disposicion : borrador?.numero_disposicion],
       ['Liquidación vinculada', numeroOP ? normalizarNumeroOP(numeroOP) : null],
       ['Archivo de la liquidación', nombreArchivo],
       ['Proveedor', emitida ? emitida.proveedor : borrador?.proveedor_definitivo_razon_social || datosOP.proveedor],
@@ -436,56 +449,59 @@ export function DisposicionOPCard({
         ? etiquetaFondoInterviniente(emitida ? emitida.fondo_interviniente : datosOP.fondo) : null],
       ['Importe bruto', bruto == null ? null : formatearMonedaARS(bruto)],
       ['Estado', estadoVisible],
-      ['Ejercicio de disposición', emitida?.ejercicio?.toString()],
-      ['Ejercicio de imputación', emitida?.ejercicio_imputacion?.toString()],
-      ['Fecha de la disposición', emitida?.fecha_disposicion ? formatearFechaHoraArgentina(emitida.fecha_disposicion) : null],
-      ['Fecha de emisión', emitida?.fecha_emision ? formatearFechaHoraArgentina(emitida.fecha_emision) : null],
+      [emitida ? 'Ejercicio de disposición' : 'Ejercicio propuesto de disposición', (emitida ? emitida.ejercicio : borrador?.ejercicio)?.toString()],
+      [emitida ? 'Ejercicio de imputación' : 'Ejercicio de imputación del borrador', (emitida ? emitida.ejercicio_imputacion : borrador?.ejercicio_imputacion)?.toString()],
+      [emitida ? 'Fecha de la disposición' : 'Fecha propuesta de disposición',
+        formatearFechaArgentina(emitida ? emitida.fecha_disposicion : borrador?.fecha_disposicion)],
+      ...(emitida ? [['Fecha de emisión', formatearFechaHoraArgentina(emitida.fecha_emision)] as [string, string]] : []),
       ...(!emitida && borradorGuardado.current ? [
         ['Última modificación', formatearFechaHoraArgentina(borradorGuardado.current.actualizado)],
         ['Responsable de última modificación', borradorGuardado.current.actualizado_por_nombre],
       ] as [string, string | null][] : []),
       ...(emitida ? [['Objeto', emitida.objeto], ['Procedimiento', emitida.procedimiento_contratacion], ['Norma', emitida.norma_uc]] as [string, string][] : []),
     ]} />}
+    accionesTexto={!emitida && borrador && borradorEditable ? <div className="d-editor-tools ds-actions">
+        <Button disabled={procesando} aria-pressed={editandoTexto} onClick={() => {
+          if (editandoTexto) protegerSalida(() => setEditandoTexto(false));
+          else setEditandoTexto(true);
+        }}>
+          {editandoTexto ? 'Vista previa' : 'Editar texto'}
+        </Button>
+        <Button disabled={procesando || cargando || Boolean(conflicto)} onClick={() => void generar(true)}><RefreshCw aria-hidden="true" />Regenerar</Button>
+        <Button disabled={procesando || !puedeGuardar}
+          onClick={() => void guardar()}><Save aria-hidden="true" />Guardar borrador</Button>
+        <Button variant="primary" disabled={procesando || !numero.trim() || !puedeEmitirTexto}
+          onClick={() => void emitir()}><FileSignature aria-hidden="true" />Emitir Disposición</Button>
+      </div> : undefined}
     texto={emitida ? (emitida.texto_emitido ? <TextoDisposicion texto={emitida.texto_emitido} /> : <p>Texto no registrado.</p>)
       : borrador ? <>
-        <div className="d-editor-tools">
-          {borradorGuardado.current && <p>
-            Última modificación: {formatearFechaHoraArgentina(borradorGuardado.current.actualizado)}
-            {borradorGuardado.current.actualizado_por_nombre && ` · ${borradorGuardado.current.actualizado_por_nombre}`}
-          </p>}
-          {cambiosPendientes && <Notice tone="warning" title="Cambios pendientes de guardar">
-            Guardá el borrador antes de emitir.
-          </Notice>}
-          {borradorEditable && <div className="ds-actions">
-            <Button disabled={procesando} aria-pressed={editandoTexto} onClick={() => {
-              if (editandoTexto) protegerSalida(() => setEditandoTexto(false));
-              else setEditandoTexto(true);
-            }}>
-              {editandoTexto ? 'Vista previa' : 'Editar texto'}
-            </Button>
-            <Button disabled={procesando || cargando || Boolean(conflicto)} onClick={() => void generar(true)}><RefreshCw aria-hidden="true" />Regenerar</Button>
-            <Button disabled={procesando || !puedeGuardar}
-              onClick={() => void guardar()}><Save aria-hidden="true" />Guardar borrador</Button>
-            <Button variant="primary" disabled={procesando || !numero.trim() || !puedeEmitirTexto}
-              onClick={() => void emitir()}><FileSignature aria-hidden="true" />Emitir Disposición</Button>
-          </div>}
-        </div>
+      {borradorGuardado.current && <p>
+        Última modificación: {formatearFechaHoraArgentina(borradorGuardado.current.actualizado)}
+        {borradorGuardado.current.actualizado_por_nombre && ` · ${borradorGuardado.current.actualizado_por_nombre}`}
+      </p>}
+      {cambiosPendientes && <Notice tone="warning" title="Cambios pendientes de guardar">
+        Guardá el borrador antes de emitir.
+      </Notice>}
         <div className="d-editor">
-          {borradorEditable && <Field label="Número de disposición">{(props) => <input {...props}
-            maxLength={255}
-            disabled={procesando} value={numero} onChange={(event) => editarBorrador({ numero_disposicion: event.target.value })} placeholder="Número/año" />}</Field>}
+          {borradorEditable && <div className="d-editor-datos">
+            <Field label="Número de disposición">{(props) => <input {...props}
+              maxLength={255}
+              disabled={procesando} value={numero} onChange={(event) => editarBorrador({ numero_disposicion: event.target.value })} placeholder="Número/año" />}</Field>
+            {borradorGuardado.current?.ejercicio != null && <>
+              <Field label="Ejercicio de la disposición">{(props) => <input {...props} type="number" min={1900} max={9999}
+                value={borrador.ejercicio ?? ''} disabled={procesando}
+                onChange={(event) => editarBorrador({ ejercicio: event.target.valueAsNumber || null })} />}</Field>
+              <Field label="Ejercicio de imputación presupuestaria (obligatorio para emitir)">{(props) => <input {...props} type="number" min={1900} max={9999}
+                value={borrador.ejercicio_imputacion ?? ''} disabled={procesando || habilitacionEmision?.ejercicio_imputacion_documental != null}
+                onChange={(event) => editarBorrador({ ejercicio_imputacion: event.target.valueAsNumber || null })} />}</Field>
+              <Field label="Fecha de la disposición">{(props) => <input {...props} type="date"
+                value={borrador.fecha_disposicion ?? ''} disabled={procesando}
+                onChange={(event) => editarBorrador({ fecha_disposicion: event.target.value })} />}</Field>
+            </>}
+          </div>}
           {borradorEditable && borradorGuardado.current?.ejercicio != null && <>
-            <Field label="Ejercicio de la disposición">{(props) => <input {...props} type="number" min={1900} max={9999}
-              value={borrador.ejercicio ?? ''} disabled={procesando}
-              onChange={(event) => editarBorrador({ ejercicio: event.target.valueAsNumber || null })} />}</Field>
             {habilitacionEmision && habilitacionEmision.ejercicio_imputacion_documental == null &&
               <Notice tone="warning" title="El ejercicio de imputación presupuestaria no pudo identificarse automáticamente. Confirmalo con la documentación respaldatoria antes de emitir." />}
-            <Field label="Ejercicio de imputación presupuestaria (obligatorio para emitir)">{(props) => <input {...props} type="number" min={1900} max={9999}
-              value={borrador.ejercicio_imputacion ?? ''} disabled={procesando || habilitacionEmision?.ejercicio_imputacion_documental != null}
-              onChange={(event) => editarBorrador({ ejercicio_imputacion: event.target.valueAsNumber || null })} />}</Field>
-            <Field label="Fecha de la disposición">{(props) => <input {...props} type="date"
-              value={borrador.fecha_disposicion ?? ''} disabled={procesando}
-              onChange={(event) => editarBorrador({ fecha_disposicion: event.target.value })} />}</Field>
             {borrador.ejercicio_imputacion && borrador.ejercicio !== borrador.ejercicio_imputacion &&
               <Notice tone="warning" title="La disposición y la imputación de la liquidación tienen ejercicios distintos." />}
           </>}
@@ -494,7 +510,7 @@ export function DisposicionOPCard({
           </Notice>}
           {!editandoTexto && consultarVista && !vistaActual && <p role="status">Preparando vista previa del Word…</p>}
           {!editandoTexto && !cambiosPendientes && vistaActual?.texto ? <TextoDisposicion texto={vistaActual.texto} />
-            : campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5}
+            : campos.map((campo) => borradorEditable && editandoTexto ? <Field key={campo} label={campo.toUpperCase()}>{(props) => <textarea {...props} rows={5} className="d-editor-textarea"
             disabled={procesando} value={borrador[campo]} onChange={(event) => editarBorrador({ [campo]: event.target.value })} />}</Field>
             : <section key={campo}><TextoDisposicion texto={borrador[campo]} /></section>)}
           {!soloLectura && !cargando && (!habilitacionEmision
@@ -515,6 +531,7 @@ export function DisposicionOPCard({
         ['Fecha y hora de registro', emitida.registrado_formalizacion_en ? formatearFechaHoraArgentina(emitida.registrado_formalizacion_en) : null],
         ['Responsable', emitida.usuario_registro_formalizacion],
       ]} />
+      {continuacionDisponible && onContinuar && <Button onClick={onContinuar}>Ir a la próxima acción disponible</Button>}
       {acciones.formalizar && (!confirmandoFormalizacion ? (
         <Button variant="primary" onClick={() => { setFechaFormalizacion(fechaLocalISO()); setConfirmandoFormalizacion(true); }}>
           <FileSignature aria-hidden="true" />Registrar formalización

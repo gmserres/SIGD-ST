@@ -11,6 +11,7 @@ type Props = {
   onChange: (rows: ContratacionInput[]) => void;
   disabled?: boolean;
   compact?: boolean;
+  panoramica?: boolean;
   ejercicioExpediente?: number;
 };
 
@@ -19,7 +20,7 @@ const filaVacia = (): ContratacionInput => ({
   proveedor_id: '', objeto: '', importe_contratado: '', fecha: fechaHoy(),
 });
 
-export function ContratacionesAltaTable({ value, onChange, disabled = false, compact = false, ejercicioExpediente }: Props) {
+export function ContratacionesAltaTable({ value, onChange, disabled = false, compact = false, panoramica = false, ejercicioExpediente }: Props) {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [busqueda, setBusqueda] = useState('');
   const [error, setError] = useState('');
@@ -49,7 +50,7 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
     : importesCentavos.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n);
 
   return (
-    <section className={`contract-entry ${compact ? 'compact' : ''}`}>
+    <section className={`contract-entry ${compact ? 'compact' : ''}${panoramica ? ' contract-entry-panoramica' : ''}`}>
       <div className="contract-entry-heading">
         <div><span className="eyebrow">Fondo Compensador</span><h4>Contrataciones y proveedores</h4></div>
         <label className="contract-search">Buscar proveedor<input value={busqueda} onChange={(event) => setBusqueda(event.target.value)} placeholder="Razón social o CUIT" disabled={disabled} /></label>
@@ -64,21 +65,22 @@ export function ContratacionesAltaTable({ value, onChange, disabled = false, com
               const selected = proveedores.find((provider) => provider.id_proveedor === row.proveedor_id);
               const options = selected && !visibles.some((provider) => provider.id_proveedor === selected.id_proveedor) ? [selected, ...visibles] : visibles;
               return <tr key={`contratacion-${index}`}>
-                <td><select aria-label={`Proveedor de contratación ${index + 1}`} value={row.proveedor_id} disabled={disabled} required onChange={(event) => cambiar(index, { proveedor_id: event.target.value })}>
+                <td data-label="Proveedor"><select aria-label={`Proveedor de contratación ${index + 1}`} value={row.proveedor_id} disabled={disabled} required onChange={(event) => cambiar(index, { proveedor_id: event.target.value })}>
                   <option value="">Seleccionar proveedor</option>
                   {options.map((provider) => <option key={provider.id_proveedor} value={provider.id_proveedor}>{provider.razon_social}</option>)}
-                </select></td>
-                <td className="contract-cuit">{selected?.cuit || '—'}</td>
-                <td><input aria-label={`Objeto de contratación ${index + 1}`} value={row.objeto} disabled={disabled} required maxLength={4000} onChange={(event) => cambiar(index, { objeto: event.target.value })} placeholder="Objeto contratado" /></td>
-                <td><input aria-label={`Importe contratado ${index + 1}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={row.importe_contratado} disabled={disabled} required onChange={(event) => cambiar(index, { importe_contratado: event.target.value })} placeholder="0,00" /></td>
-                {!compact && <td><input aria-label={`Fecha de contratación ${index + 1}`} type="date" value={row.fecha} disabled={disabled} required onChange={(event) => cambiar(index, { fecha: event.target.value })} /></td>}
-                <td><input type="number" min={1900} max={9999} aria-label={`Ejercicio de contratación ${index + 1}`}
+                </select>{panoramica && selected && <span className="contract-proveedor-nombre">{selected.razon_social}</span>}</td>
+                <td className="contract-cuit" data-label="CUIT">{selected?.cuit || '—'}</td>
+                <td data-label="Objeto de la contratación"><input aria-label={`Objeto de contratación ${index + 1}`} value={row.objeto} disabled={disabled} required maxLength={4000} onChange={(event) => cambiar(index, { objeto: event.target.value })} placeholder="Objeto contratado" />
+                  {panoramica && row.objeto.length > 40 && <span className="contract-proveedor-nombre">{row.objeto}</span>}</td>
+                <td data-label="Importe contratado"><input aria-label={`Importe contratado ${index + 1}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={row.importe_contratado} disabled={disabled} required onChange={(event) => cambiar(index, { importe_contratado: event.target.value })} placeholder="0,00" /></td>
+                {!compact && <td data-label="Fecha"><input aria-label={`Fecha de contratación ${index + 1}`} type="date" value={row.fecha} disabled={disabled} required onChange={(event) => cambiar(index, { fecha: event.target.value })} /></td>}
+                <td data-label="Ejercicio"><input type="number" min={1900} max={9999} aria-label={`Ejercicio de contratación ${index + 1}`}
                   value={row.ejercicio ?? ''} placeholder={ejercicioExpediente?.toString()} disabled={disabled}
                   onChange={(event) => cambiar(index, { ejercicio: event.target.valueAsNumber || null })} />
                   {row.ejercicio && ejercicioExpediente && row.ejercicio !== ejercicioExpediente &&
                     <small>Distinto del ejercicio del expediente</small>}
                 </td>
-                <td><button className="icon-button danger" type="button" aria-label={`Quitar contratación ${index + 1}`} title="Quitar contratación" disabled={disabled} onClick={() => quitar(index)}><Trash2 size={16} /></button></td>
+                <td data-label="Acciones"><button className="icon-button danger" type="button" aria-label={`Quitar contratación ${index + 1}`} title="Quitar contratación" disabled={disabled} onClick={() => quitar(index)}><Trash2 size={16} /></button></td>
               </tr>;
             })}
           </tbody>

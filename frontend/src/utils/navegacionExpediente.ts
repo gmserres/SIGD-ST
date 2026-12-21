@@ -7,6 +7,8 @@ export const pestanasExpediente = [
   ['historial', 'Historial'],
 ] as const;
 
+export type SeccionDisposicion = 'general' | 'texto' | 'formalizacion';
+
 export type TabDetalle = typeof pestanasExpediente[number][0];
 
 export function organizarPestanas<Contenido>(paneles: Record<TabDetalle, Contenido>, counts?: Partial<Record<TabDetalle, number>>) {
@@ -14,7 +16,7 @@ export function organizarPestanas<Contenido>(paneles: Record<TabDetalle, Conteni
 }
 
 export function destinoProximaAccion(codigo: string, documentoId?: string | null, circuitoLegacy = false): {
-  tab: TabDetalle; bloque: string;
+  tab: TabDetalle; bloque: string; seccionDisposicion?: SeccionDisposicion;
 } {
   switch (codigo) {
     case 'COMPLETAR_PREPARACION':
@@ -32,7 +34,11 @@ export function destinoProximaAccion(codigo: string, documentoId?: string | null
       return { tab: 'documentos', bloque: documentoId ? `documento-${documentoId}` : 'expediente-documentos' };
     case 'PREPARAR_DISPOSICION':
     case 'REGISTRAR_FORMALIZACION':
-      return { tab: 'disposicion', bloque: documentoId ? `disposicion-${documentoId}` : 'expediente-disposiciones' };
+      return {
+        tab: 'disposicion',
+        bloque: documentoId ? `disposicion-${documentoId}` : 'expediente-disposiciones',
+        seccionDisposicion: codigo === 'REGISTRAR_FORMALIZACION' ? 'formalizacion' : 'texto',
+      };
     case 'REGISTRAR_FIRMA_LEGACY':
       return { tab: 'disposicion', bloque: 'expediente-actuacion-legacy' };
     case 'ARCHIVAR_EXPEDIENTE':

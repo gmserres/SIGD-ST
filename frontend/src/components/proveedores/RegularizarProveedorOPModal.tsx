@@ -125,7 +125,7 @@ export function RegularizarProveedorOPModal({
           </section>
 
           <section>
-            <span>Proveedor informado por la OP</span>
+            <span>Proveedor informado en la Liquidación de Pago</span>
             <strong>
               {proveedorDetectadoRazonSocial
                 || 'Razón social documental no informada'}
@@ -151,12 +151,12 @@ export function RegularizarProveedorOPModal({
         />
         <small className="regularizar-proveedor-op-help">
           Ejemplo: Regularización por discrepancia entre el proveedor
-          seleccionado y el informado en la Orden de Pago.
+          seleccionado y el informado en la Liquidación de Pago.
         </small>
 
         <p className="regularizar-proveedor-op-note">
           Después del reemplazo deberá ejecutar un nuevo control contra
-          esta OP.
+          esta Liquidación de Pago.
         </p>
 
         {error && <div className="notice error">{error}</div>}

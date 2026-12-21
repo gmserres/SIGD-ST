@@ -17,6 +17,19 @@ nav { display: grid; gap: 6px; }
 .sidebar-nav button:hover { background: rgba(255,255,255,.09); }
 .sidebar-nav button.active { background: #1769d2; color: white; box-shadow: 0 5px 14px rgba(0,0,0,.18); }
 .version { margin-top: auto; padding-top: 24px; color: #cbd5e1; font-size: 13px; }
+@media (min-width: 1001px) {
+  .sidebar {
+    position: sticky;
+    inset-block-start: 0;
+    align-self: flex-start;
+    flex: none;
+    block-size: 100dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+  .sidebar > * { flex-shrink: 0; }
+}
 .content { flex: 1; min-width: 0; padding: 22px 26px; }
 .topbar { min-height: 52px; display: flex; align-items: start; justify-content: space-between; margin-bottom: 14px; }
 .topbar h2 { margin: 0; font-size: 25px; }
@@ -119,6 +132,14 @@ th { color: #64748b; font-weight: 700; }
 .e33-contracts .ds-table { font-size: var(--sigd-text-sm); }
 .e33-contracts .ds-table td, .e33-contracts .ds-table th { padding: 6px; }
 .e33-contracts .ds-table .ds-button { min-block-size: 30px; padding: 4px 8px; white-space: nowrap; }
+.e33-contracts .ds-table th { overflow-wrap: normal; }
+.e33-contracts .ds-table th:nth-child(1) { width: 26%; }
+.e33-contracts .ds-table th:nth-child(3) { width: 18%; }
+.e33-contracts .ds-table th:nth-child(5) { width: 1%; }
+.e33-contracts .ds-table th:is(:nth-child(2), :nth-child(4), :nth-child(n+6)) {
+  width: 1%;
+  white-space: nowrap;
+}
 .e33-cuit { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .e33-modal-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
 .e33-modal-context > p { flex: 1 1 18rem; overflow-wrap: anywhere; }
@@ -191,8 +212,6 @@ dialog.d-modal[open] { display: flex; flex-direction: column; gap: 8px; overflow
 .d-editor { display: grid; gap: 10px; justify-items: start; }
 .d-editor > .ds-field, .d-editor > section { inline-size: 100%; }
 .d-editor h4, .d-editor p { margin: 4px 0; }
-.d-editor-tools { position: sticky; inset-block-start: 0; z-index: 1; background: var(--sigd-surface); padding-block: 6px; }
-.d-editor-tools .notice { margin-bottom: 6px; }
 .d-texto-documento { overflow-wrap: anywhere; line-height: 1.5; }
 .d-texto-documento p { white-space: pre-wrap; margin: 0 0 0.8em; }
 .d-tabla-texto { overflow-x: auto; margin-block: 10px; }
@@ -1268,3 +1287,170 @@ dialog.suna-visor[open] {
 .establecimiento-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .85rem; margin-block: .5rem; }
 .establecimiento-ancho { grid-column: 1 / -1; }
 .establecimiento-filtros { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; }
+/* Fondo Compensador · disposición, liquidación y expedientes panorámicos */
+dialog.ds-modal.d-modal-texto,
+dialog.ds-modal.b1-modal-liquidacion {
+  width: min(96vw, 100rem);
+}
+.d-modal-texto .d-editor-tools {
+  flex: none;
+  justify-content: flex-end;
+  border-top: 1px solid var(--sigd-border);
+  padding-top: var(--sigd-space-2);
+}
+.d-editor-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: end;
+  gap: var(--sigd-space-3);
+  width: 100%;
+}
+.d-editor-datos > .ds-field { min-width: 0; }
+.d-editor-datos input { min-block-size: calc(var(--sigd-control) + var(--sigd-space-2)); }
+.d-editor-textarea {
+  display: block;
+  field-sizing: content;
+  min-block-size: 6rem;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.d-modal-texto .d-tabla-texto table { table-layout: fixed; }
+.d-modal-texto .d-tabla-texto :is(th, td) { overflow-wrap: anywhere; }
+
+dialog.b1-modal-liquidacion[open] {
+  display: flex;
+  flex-direction: column;
+  max-block-size: calc(100dvh - 36px);
+  overflow: hidden;
+}
+.b1-modal-liquidacion > :is(h2, .b1-modal-toolbar, [role="tablist"]) { flex: none; }
+.b1-modal-liquidacion > [role="tabpanel"]:not([hidden]) {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding: var(--sigd-space-2);
+}
+.liquidacion-controles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sigd-space-3);
+}
+.liquidacion-controles > * { min-inline-size: 0; margin-block: 0; }
+.liquidacion-controles > .op-invalidation-area { grid-column: 1 / -1; }
+@media (max-width: 960px) {
+  .liquidacion-controles { grid-template-columns: minmax(0, 1fr); }
+}
+.liquidacion-controles .contract-op-details {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+.liquidacion-controles .control-proveedor-op-comparison {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.expediente-encabezado-contexto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--sigd-space-3);
+}
+.expediente-encabezado-contexto > span:first-child { font-weight: 700; }
+.e32-expediente .e32-next {
+  border-inline-start: 4px solid var(--sigd-brand);
+  background: var(--sigd-info-bg);
+}
+.expediente-resumen-operativo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  align-items: start;
+  gap: var(--sigd-space-2);
+}
+.expediente-resumen-operativo > *,
+.expediente-resumen-operativo > * > .card { min-width: 0; margin-bottom: 0; }
+.expediente-resumen-operativo .expediente-summary-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.expediente-resumen-operativo .expediente-summary-group { overflow-wrap: anywhere; }
+.e32-expediente .e33-summary-tables > .card { margin-bottom: 0; }
+@media (min-width: 1001px) {
+  .e32-expediente > .ds-indicators { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.expediente-alta {
+  display: grid;
+  gap: var(--sigd-space-3);
+  min-width: 0;
+}
+.expediente-alta-datos {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sigd-space-2) var(--sigd-space-3);
+}
+.expediente-alta-establecimiento { grid-column: span 2; }
+.expediente-alta-objeto { grid-column: span 3; }
+.expediente-alta-datos > * { min-width: 0; }
+.expediente-alta-objeto textarea { field-sizing: content; min-block-size: 4rem; }
+.expediente-alta .contract-entry { margin-top: 0; }
+.expediente-alta-acciones {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  padding: var(--sigd-space-2) 0;
+  border-top: 1px solid var(--sigd-border);
+  background: var(--sigd-surface);
+}
+.contract-entry-panoramica .contract-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.contract-entry-panoramica .contract-table :is(th, td) {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.contract-entry-panoramica .contract-table th:nth-child(1) { width: 24%; }
+.contract-entry-panoramica .contract-table th:nth-child(2) { width: 10%; }
+.contract-entry-panoramica .contract-table th:nth-child(3) { width: 25%; }
+.contract-entry-panoramica .contract-table th:nth-child(4) { width: 12%; }
+.contract-entry-panoramica .contract-table th:nth-child(5) { width: 13%; }
+.contract-entry-panoramica .contract-table th:nth-child(6) { width: 9%; }
+.contract-entry-panoramica .contract-table th:nth-child(7) { width: 7%; }
+.contract-entry-panoramica .contract-table :is(input, select, textarea) { min-width: 0; }
+.contract-proveedor-nombre {
+  display: block;
+  margin-top: var(--sigd-space-1);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .expediente-alta-datos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expediente-alta-objeto { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .contract-entry-panoramica .contract-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .contract-entry-panoramica .contract-table,
+  .contract-entry-panoramica .contract-table tbody { display: block; }
+  .contract-entry-panoramica .contract-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--sigd-space-2) 0;
+    border-bottom: 1px solid var(--sigd-border);
+  }
+  .contract-entry-panoramica .contract-table td { border-bottom: 0; }
+  .contract-entry-panoramica .contract-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--sigd-space-1);
+    font-weight: 700;
+  }
+  .contract-entry-panoramica :is(td.empty-cell, td[data-label="Proveedor"], td[data-label="Objeto de la contratación"]) { grid-column: 1 / -1; }
+}

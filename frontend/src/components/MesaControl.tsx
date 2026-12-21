@@ -48,7 +48,7 @@ type Respuesta = {
 };
 
 const iniciales = {
-  indicador: '', tipo: '', fondo: '', prioridad: '', accion: '', buscar: '', orden: 'prioridad', pagina: '1',
+  indicador: '', tipo: '', fondo: '', prioridad: '', accion: '', buscar: '', orden: 'prioridad_recientes', pagina: '1',
 };
 const tipoVisible = (tipo: ReferenciaMesa['tipo']) => tipo === 'solicitud' ? 'Solicitud' : 'Expediente';
 const prioridadVisible = (valor: string) => valor.charAt(0).toUpperCase() + valor.slice(1).toLowerCase();
@@ -152,7 +152,7 @@ export function MesaControl({ visible, abrir, etiquetaEstado, restaurarPosicion 
           {filtro('prioridad', 'Prioridad', [['', 'Todas'], ['sin_prioridad', 'Sin informar'],
             ...(datos?.prioridades ?? []).map((item): [string, string] => [item, prioridadVisible(item)])])}
           {filtro('accion', 'Próxima acción', [['', 'Todas'], ...Object.entries(datos?.acciones ?? {})])}
-          {filtro('orden', 'Orden', [['prioridad', 'Prioridad y antigüedad'], ['antiguos', 'Más antiguos'], ['recientes', 'Más recientes']])}
+          {filtro('orden', 'Orden', [['prioridad_recientes', 'Prioridad y creación reciente'], ['prioridad', 'Prioridad y antigüedad'], ['antiguos', 'Más antiguos'], ['recientes', 'Más recientes']])}
           <Button onClick={limpiar}>Limpiar filtros</Button>
         </form>
         {situacion === 'cargando' && <p className="empty" role="status">Cargando trabajo operativo…</p>}

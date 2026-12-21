@@ -50,7 +50,7 @@ class PostgresControlProveedorOPRepository:
                     or documento.tipo.upper() != "OP"
                 ):
                     raise ValueError(
-                        "El Documento OP no corresponde al Expediente."
+                        "La Liquidación de Pago no corresponde al expediente."
                     )
                 if documento.estado_op == "INVALIDADA":
                     raise SeleccionControlObsoletaError()

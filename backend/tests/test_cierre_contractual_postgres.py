@@ -62,7 +62,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261217_0035"
+            ).scalar_one() == "20261217_0036"
 
     @classmethod
     def tearDownClass(cls):
@@ -612,7 +612,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
         payload = habilitacion.json()
         self.assertFalse(payload["habilitado"])
         self.assertEqual(payload["estado"], "SALDO_CONTRACTUAL_PENDIENTE")
-        self.assertIn("siguientes Órdenes de Pago", payload["proxima_accion"])
+        self.assertIn("siguientes Liquidaciones de Pago", payload["proxima_accion"])
         self.assertEqual(len(payload["contrataciones_pendientes"]), 1)
         self.assertEqual(
             Decimal(payload["contrataciones_pendientes"][0]["saldo_pendiente"]),

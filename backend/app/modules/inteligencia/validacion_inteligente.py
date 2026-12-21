@@ -25,21 +25,21 @@ def evaluar_validacion_inteligente(
     tipos = {t.upper() for t in tipos_documentales}
 
     if not tiene_op:
-        errores.append("Falta Orden de Pago.")
+        errores.append("Falta la Liquidación de Pago.")
     if not proveedor:
-        errores.append("No se detectó proveedor en la OP.")
+        errores.append("No se detectó proveedor en la Liquidación de Pago.")
     if not cuit:
-        errores.append("No se detectó CUIT en la OP.")
+        errores.append("No se detectó CUIT en la Liquidación de Pago.")
     if not importe_bruto:
         errores.append("No se detectó importe bruto o monto total.")
     if facturas_detectadas <= 0 and "FACTURA" not in tipos and "CHECK_FACTURA" not in tipos:
-        errores.append("No se acreditaron facturas por OP, archivo o checklist.")
+        errores.append("No se acreditaron facturas mediante la Liquidación de Pago, archivo o checklist.")
     if not economia_consistente:
-        errores.append("La suma de facturas no coincide con el monto total de la OP.")
+        errores.append("La suma de facturas no coincide con el monto total de la Liquidación de Pago.")
 
     # Documentos físicos o tipos documentales cargados.
     if facturas_detectadas <= 0 and "FACTURA" not in tipos and "CHECK_FACTURA" not in tipos:
-        advertencias.append("No se acreditó factura por OP, archivo o checklist.")
+        advertencias.append("No se acreditó factura mediante la Liquidación de Pago, archivo o checklist.")
     if "REMITO" not in tipos and "CONFORMIDAD" not in tipos and "ACTA_RECEPCION" not in tipos:
         errores.append("Falta remito, conformidad o acta de recepción.")
     if "ARCA" not in tipos:

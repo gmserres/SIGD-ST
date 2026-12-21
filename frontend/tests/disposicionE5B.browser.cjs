@@ -15,6 +15,7 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
     actualizado:'2026-12-09T15:00:00Z',actualizado_por_nombre:'Secretaría de prueba',
     numero_disposicion:null,visto:'Visto inicial',considerando:'Considerando inicial',dispone:'Texto inicial',obsoleto:false
   });
+  let formalizaciones=0;
   let saved=draft(), put=0, regen=0, emitted=0, fail=false;
   let bloqueoNormativo=true;
   let lastPut, lastEmit, lastRegen, act=null;
@@ -24,6 +25,7 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
   }));
   await page.route('**/disposiciones/acto-fixture/formalizacion', async r=> {
     assert.equal(r.request().method(),'POST');
+    formalizaciones++;
     act={...act,estado_formalizacion:'FORMALIZADA',fecha_formalizacion:'2026-12-09',
       usuario_registro_formalizacion:'Secretaría de prueba'};
     return r.fulfill({json:act});
@@ -83,6 +85,8 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
   await button('Cerrar').click();
   bloqueoNormativo=false;
   await button('Volver a la disposición').click();
+  assert.equal(await tab('General').getAttribute('aria-selected'),'true');
+  await tab('Texto de la disposición').click();
   await wait(async ()=>await numero.inputValue() === '148/2026');
   assert.equal(regen,0);
   await button('Editar texto').click();
@@ -106,6 +110,7 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
   await button('Guardar y continuar').click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   await button('Volver a la disposición').click();
+  await tab('Texto de la disposición').click();
   await button('Editar texto').click();
   assert.equal(await visto.inputValue(),'Edición manual local');
   page.once('dialog',dialog=>dialog.dismiss()); await button('Regenerar').click();
@@ -137,19 +142,24 @@ for (const [width,height] of [[1920,1080],[1366,768]]) {
   await wait(()=>text('Disposición 148/2026 emitida correctamente.').isVisible());
   assert.equal(emitted,1); assert.equal(lastEmit.version_borrador,saved.version); assert.equal(lastEmit.texto_confirmado.visto,saved.visto);
   assert(await button('Descargar Word').isVisible());
-  await tab('Formalización').click();
+  assert.equal(await tab('Formalización').getAttribute('aria-selected'),'true');
+  assert.equal(formalizaciones,0);
   await button('Registrar formalización').click();
   await page.getByLabel('Fecha de formalización').fill('2026-12-09');
   await button('Confirmar formalización').click();
   await wait(()=>text('Formalizada').isVisible());
+  assert.equal(formalizaciones,1);
   const confirmacionFormalizacion = text('Formalización registrada. El estado, los indicadores y el historial se están actualizando.');
   assert(await confirmacionFormalizacion.isVisible());
   await button('Cerrar').click();
   await button('Volver a la disposición').click();
+  assert.equal(await tab('General').getAttribute('aria-selected'),'true');
+  await tab('Formalización').click();
   assert(await text('Formalizada').isVisible());
   assert(!(await confirmacionFormalizacion.isVisible()));
   await button('Cerrar').click();
   await button('Consultar disposición archivada').click();
+  await tab('Formalización').click();
   assert(await text('Formalizada').isVisible());
   assert(!(await confirmacionFormalizacion.isVisible()));
   assert(await button('Descargar Word').isVisible());

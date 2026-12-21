@@ -17,7 +17,7 @@ class DisposicionExpedienteAmbiguoError(LookupError):
         self.expediente_id = expediente_id
         super().__init__(
             f"El Expediente {expediente_id} posee más de una "
-            "Disposición; la consulta debe direccionarse por OP."
+            "Disposición; consultá por Liquidación de Pago."
         )
 
 

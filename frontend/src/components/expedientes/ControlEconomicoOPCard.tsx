@@ -39,13 +39,14 @@ type Props = {
   permiteAnalisis?: boolean;
   puedeGestionarContratos: boolean;
   usuarioAsociacion?: string | null;
+  onAnalisisRegistrado?: () => void;
   onDocumentoRegistrado: (documento: DocumentoOP) => void;
 };
 
 const dinero = (value: string | number | null | undefined) => formatearMonedaARS(value ?? 0);
 const cuitComparable = (value: string | null | undefined) => (value || '').replace(/\D/g, '');
 
-export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones, soloLectura, historico = false, permiteAnalisis = true, puedeGestionarContratos, usuarioAsociacion, onDocumentoRegistrado }: Props) {
+export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones, soloLectura, historico = false, permiteAnalisis = true, puedeGestionarContratos, usuarioAsociacion, onDocumentoRegistrado, onAnalisisRegistrado }: Props) {
   const operacion = useRef(false);
   const [analisis, setAnalisis] = useState<Analisis | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -79,7 +80,10 @@ export function ControlEconomicoOPCard({ expedienteId, documento, contrataciones
     try {
       const resultado = await apiRequest<Analisis>(`/expedientes/${encodeURIComponent(expedienteId)}/documentos/${encodeURIComponent(documento.id)}/analisis-op`, { method: 'POST' });
       setAnalisis(resultado);
-      if (resultado.documento_registrado?.id === documento.id) onDocumentoRegistrado(resultado.documento_registrado);
+      if (resultado.documento_registrado?.id === documento.id) {
+        onDocumentoRegistrado(resultado.documento_registrado);
+        onAnalisisRegistrado?.();
+      }
     } catch (err) {
       const detalle = err instanceof ApiError ? err.detail as { bloqueos?: string[]; numero_detectado?: string } | null : null;
       const motivos = Array.isArray(detalle?.bloqueos) ? detalle.bloqueos.join(' ') : '';

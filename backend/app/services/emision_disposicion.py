@@ -53,7 +53,7 @@ class EmisionDisposicionLegacyDeshabilitadaError(EmisionDisposicionError):
     def __init__(self) -> None:
         super().__init__(
             "La emisión global de Disposición por Expediente está "
-            "deshabilitada. Utilice una OP concreta."
+            "deshabilitada. Seleccioná una Liquidación de Pago."
         )
 
 
@@ -173,7 +173,7 @@ class EmisionDisposicionService:
                 raise EmisionDisposicionError(
                     f"El total de comprobantes ({formatear_moneda(comparacion.total_facturas)}) no coincide "
                     f"con el importe bruto de la liquidación ({formatear_moneda(comparacion.total_op)}). "
-                    "Revise los comprobantes de la orden de pago antes de emitir."
+                    "Revise los comprobantes de la Liquidación de Pago antes de emitir."
                 )
 
         id_disposicion = str(uuid4())

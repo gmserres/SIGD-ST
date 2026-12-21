@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import Date, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, deferred, mapped_column
 
@@ -37,6 +37,7 @@ class SolicitudIntervencionModel(Base):
     numero_solicitud: Mapped[str] = mapped_column(String(), nullable=False)
     procedencia: Mapped[str] = mapped_column(String(), nullable=False)
     id_suna: Mapped[str | None] = mapped_column(String(), nullable=True)
+    creado: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
     fecha_ingreso: Mapped[date] = mapped_column(Date, nullable=False)
     establecimiento: Mapped[str] = mapped_column(String(), nullable=False)
     establecimiento_id: Mapped[str | None] = mapped_column(

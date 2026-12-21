@@ -17,4 +17,6 @@ class InMemoryExpedienteRepository:
         return self._expedientes.get(expediente_id)
 
     def listar(self) -> list[Expediente]:
-        return list(self._expedientes.values())
+        return sorted(
+            self._expedientes.values(), key=lambda expediente: (expediente.creado, expediente.id), reverse=True,
+        )

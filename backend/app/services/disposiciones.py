@@ -66,7 +66,7 @@ class BorradorDisposicionLegacyDeshabilitadoError(ValueError):
     def __init__(self) -> None:
         super().__init__(
             "El borrador global de Disposición por Expediente está "
-            "deshabilitado. Utilice una OP concreta."
+            "deshabilitado. Seleccioná una Liquidación de Pago."
         )
 
 
@@ -136,7 +136,7 @@ class DisposicionService:
             )
         if not analisis.op_detectada or analisis.modo == "EXTRACCION_FALLIDA":
             raise ValueError(
-                "La Orden de Pago fue incorporada al expediente, pero no fue "
+                "La Liquidación de Pago fue incorporada al expediente, pero no fue "
                 "posible extraer la información necesaria para generar la "
                 "disposición."
             )
@@ -214,7 +214,7 @@ class DisposicionService:
         if contexto_uc:
             observaciones.extend(getattr(analisis, "advertencias", []) or [])
             if imputacion is None:
-                observaciones.append("Confirmá el ejercicio de imputación presupuestaria de la OP antes de emitir.")
+                observaciones.append("Confirmá el ejercicio de imputación presupuestaria de la Liquidación de Pago antes de emitir.")
             if len({a for a in (ejercicio, imputacion, getattr(expediente, "ejercicio", None)) if a is not None}) > 1:
                 observaciones.append("El expediente, la disposición o la imputación corresponden a ejercicios diferentes.")
         if checklist_fisico:
@@ -327,7 +327,7 @@ class DisposicionService:
         borrador = self.consultar_borrador(expediente_id, documento_op_id)
         if borrador is None:
             if self._repositorio is not None:
-                raise DisposicionOPNoEncontradaError("Todavía no se generó un borrador para esta OP.")
+                raise DisposicionOPNoEncontradaError("Todavía no se generó un borrador para esta Liquidación de Pago.")
             self._asegurar_mutable(expediente_id)
             return self.generar_borrador(expediente_id, documento_op_id)
         return borrador

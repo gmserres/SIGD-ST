@@ -59,7 +59,7 @@ import { DetalleDocumentoExpediente, TablaDocumentosExpediente } from './compone
 import { destinoDocumento, estadoDocumento, incorporacionOPHabilitada, puedeIncorporarDocumentos, recordarDocumentoVisitado, seleccionarContratoOP } from './utils/documentosExpediente';
 import { formatearCUIT } from './utils/cuit';
 import { nombreResponsableContrato } from './utils/contratacionesVista';
-import { destinoProximaAccion, organizarPestanas, type TabDetalle } from './utils/navegacionExpediente';
+import { destinoProximaAccion, organizarPestanas, type SeccionDisposicion, type TabDetalle } from './utils/navegacionExpediente';
 import { ControlEconomicoOPCard } from './components/expedientes/ControlEconomicoOPCard';
 import { ChecklistFisicoModal, checklistFisicoVacio, ValidacionExpediente, type ChecklistFisico } from './components/expedientes/ValidacionExpediente';
 import { estadoValidacionVista, evidenciaValidacion } from './utils/validacionVista';
@@ -544,6 +544,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     guardiaBorrador.current = guardia;
   }, []);
   function protegerNavegacion(continuar: () => void) {
+    ++consultaContinuidad.current;
     if (guardiaBorrador.current) guardiaBorrador.current(continuar);
     else continuar();
   }
@@ -551,6 +552,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     protegerNavegacion(() => { void onLogout(); });
   }
   const [tabDetalle, setTabDetalle] = useState<TabDetalle>('workflow');
+  const [seccionDisposicion, setSeccionDisposicion] = useState<SeccionDisposicion>('general');
+  const seccionDisposicionVisible = useRef<SeccionDisposicion>('general');
+  const retornoDetalleModal = useRef<{ tab: TabDetalle; scroll: number; foco: HTMLElement | null } | null>(null);
+  const consultaContinuidad = useRef(0);
   const [contratacionDetalle, setContratacionDetalle] = useState<string | null>(null);
   const [mostrarAnalisis, setMostrarAnalisis] = useState(false);
   const [expedientes, setExpedientes] = useState<Expediente[]>([]);
@@ -569,7 +574,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [contratacionesDecision, setContratacionesDecision] = useState<ContratacionInput[]>([]);
   const [contratacionOPSeleccionada, setContratacionOPSeleccionada] = useState('');
   const [documentoDetalle, setDocumentoDetalle] = useState<string | null>(null);
-  const [documentoControlProveedor, setDocumentoControlProveedor] = useState<string | null>(null);
+  const documentoEnConsulta = useRef<string | null>(null);
+  documentoEnConsulta.current = documentoDetalle;
+  const [destinoDocumentoOP, setDestinoDocumentoOP] = useState<{ id: string; seccion: 'analisis' | 'proveedor' } | null>(null);
   const [documentosVisitados, setDocumentosVisitados] = useState<string[]>([]);
   const [incorporacion, setIncorporacion] = useState<'op' | 'documento' | null>(null);
   const inputArchivoOP = useRef<HTMLInputElement>(null);
@@ -595,7 +602,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const [errorDisposicionEmitida, setErrorDisposicionEmitida] = useState('');
   const [errorDescargaDisposicion, setErrorDescargaDisposicion] = useState('');
   const [detalleDisposicion, setDetalleDisposicion] = useState<string | null>(null);
-  const [origenRelacionado, setOrigenRelacionado] = useState<{ tipo: 'op' | 'disposicion'; id: string } | null>(null);
+  const [origenRelacionado, setOrigenRelacionado] = useState<{ tipo: 'op' | 'disposicion'; id: string; seccion?: SeccionDisposicion } | null>(null);
   const [fechaFirma, setFechaFirma] = useState('');
   const [registrandoFirma, setRegistrandoFirma] = useState(false);
   const firmaEnCurso = useRef(false);
@@ -1364,8 +1371,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             .catch(() => []);
           const existente = consulta[0];
           if (existente || detalle === 'Ya existe una solicitud con ese ID SUNA.') {
-            if (existente) setSolicitudes((actuales) => actuales.some((item) => item.id_solicitud === existente.id_solicitud)
-              ? actuales : [...actuales, existente]);
+            if (existente) void cargarSolicitudes();
             advertirDuplicadoSuna(solicitudIdSuna, archivoSuna, existente ?? null);
             return;
           }
@@ -1375,10 +1381,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       }
 
       const creada: SolicitudIntervencion = await res.json();
-      setSolicitudes((actuales) => [...actuales, creada]);
       setSolicitudSeleccionada(creada);
       setMostrarFormularioSolicitud(false);
       await Promise.all([
+        cargarSolicitudes(),
         cargarDecisiones(creada.id_solicitud),
         cargarTimelineSolicitud(creada.id_solicitud),
       ]);
@@ -1608,22 +1614,28 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       const tab = historial ? 'historial' : accion
         ? destinoProximaAccion(accion.codigo, accion.documento_op_id, accion.circuito_legacy).tab : 'workflow';
       await abrirExpedienteDetalle(registro as Expediente, tab);
-      if (expedienteDetalleActual.current !== referencia.id || !accion?.documento_op_id || historial) return;
-      if (tab === 'documentos') abrirDetalleDocumento(accion.documento_op_id, accion.codigo === 'CONTROLAR_PROVEEDOR');
-      if (tab === 'disposicion') abrirDetalleDisposicion(accion.documento_op_id);
+      if (expedienteDetalleActual.current !== referencia.id || !accion || historial) return;
+      abrirDestinoAccion(accion);
     } catch {
       if (consulta === navegacionMesa.current) avisar('No se pudo abrir el trámite desde la Mesa de Control.', 'error');
     }
   }
 
-  async function cargarDetalle(expediente: Expediente) {
+  async function cargarDetalle(expediente: Expediente, contextual = false) {
     let carga: Promise<void> | undefined;
-    protegerNavegacion(() => { carga = abrirExpedienteDetalle(expediente); });
+    protegerNavegacion(() => {
+      carga = (async () => {
+        await abrirExpedienteDetalle(expediente);
+        if (contextual) await continuarExpediente(expediente.id);
+      })();
+    });
     await carga;
   }
 
   async function abrirExpedienteDetalle(expediente: Expediente, destino?: TabDetalle) {
     setErrorDescargaDisposicion('');
+    ++consultaContinuidad.current;
+    retornoDetalleModal.current = null;
     expedienteDetalleActual.current = expediente.id;
     setPantalla('detalle');
     setTabDetalle(destino ?? 'workflow');
@@ -1631,7 +1643,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setOrigenRelacionado(null);
     setContratacionDetalle(null);
     setDocumentoDetalle(null);
-    setDocumentoControlProveedor(null);
+    setDestinoDocumentoOP(null);
     setDocumentosVisitados([]);
     setIncorporacion(null);
     setMostrarAnalisis(false);
@@ -1953,7 +1965,17 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     setArchivoOP(null);
     if (inputArchivoOP.current) inputArchivoOP.current.value = '';
     setContratacionOPSeleccionada(seleccionarContratoOP(contratosVigentes, ''));
-    cerrarIncorporacion('op');
+    const incorporada: Documento | null = await res.json().catch(() => null);
+    if (expedienteDetalleActual.current !== seleccionado.id) return;
+    if (!incorporada?.id) {
+      avisar('La carga respondió correctamente, pero no se pudo identificar el documento para abrirlo.', 'error');
+      cerrarIncorporacion('op');
+      await refrescarDetalleActual();
+      return;
+    }
+    setIncorporacion(null);
+    setDocumentos((actuales) => actuales.some(({ id }) => id === incorporada.id) ? actuales : [...actuales, incorporada]);
+    abrirDetalleDocumento(incorporada.id, 'analisis');
     avisar('Liquidación de Pago cargada. Revalidá el expediente antes de emitir una disposición.', 'ok');
   }
 
@@ -2126,8 +2148,11 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
   async function validarExpediente() {
     if (!seleccionado || expedienteTerminal || !responsableOP) return;
-    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/validar`, { method: 'POST' });
-
+    const res = await fetch(`${API_URL}/expedientes/${seleccionado.id}/validar`, { method: 'POST' }).catch(() => null);
+    if (!res) {
+      avisar('No se pudo confirmar la validación. Volvé a consultar el expediente.', 'error');
+      return;
+    }
     if (!res.ok) {
       avisar(await obtenerMensajeError(res), 'error');
       await consultarValidacion();
@@ -2136,6 +2161,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
     if (expedienteDetalleActual.current !== seleccionado.id) return;
     avisar('Expediente validado correctamente.', 'ok');
+    void continuarExpediente(seleccionado.id);
   }
 
   async function validarConObservaciones() {
@@ -2150,8 +2176,11 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ motivo: motivoObservacion, usuario: decisionUsuarioRegistrante }),
-    });
-
+    }).catch(() => null);
+    if (!res) {
+      avisar('No se pudo confirmar la validación. Volvé a consultar el expediente.', 'error');
+      return;
+    }
     if (!res.ok) {
       avisar(await obtenerMensajeError(res), 'error');
       await consultarValidacion();
@@ -2161,6 +2190,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     if (expedienteDetalleActual.current !== seleccionado.id) return;
     setMotivoObservacion('');
     avisar('Expediente validado con observaciones. La decisión quedó registrada en historial.', 'ok');
+    void continuarExpediente(seleccionado.id);
   }
 
   async function descargarDisposicionEmitida(dispone = disposicionEmitidaDetalle) {
@@ -2269,6 +2299,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
 
   useEffect(() => {
     navegacionMesa.current++;
+    if (pantalla !== 'detalle') ++consultaContinuidad.current;
     if (pantalla === 'inicio' || listasInicializadas.current) return;
     listasInicializadas.current = true;
     void cargarExpedientes();
@@ -2547,17 +2578,40 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     });
   }
 
-  function abrirDetalleDocumento(id: string, irAControlProveedor = false) {
+  function recordarRetornoDetalle() {
+    if (documentoDetalle || detalleDisposicion || retornoHistorial.current) return;
+    retornoDetalleModal.current = {
+      tab: tabDetalle, scroll: window.scrollY,
+      foco: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    };
+  }
+
+  function restaurarRetornoDetalle() {
+    const retorno = retornoDetalleModal.current;
+    retornoDetalleModal.current = null;
+    if (!retorno) return false;
+    setTabDetalle(retorno.tab);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: retorno.scroll, behavior: 'instant' });
+      if (retorno.foco?.isConnected) retorno.foco.focus({ preventScroll: true });
+    });
+    return true;
+  }
+
+  function abrirDetalleDocumento(id: string, seccion?: 'analisis' | 'proveedor', conservarOrigen = true) {
+    if (conservarOrigen) recordarRetornoDetalle();
     setMensaje('');
     setOrigenRelacionado(null);
     setDetalleDisposicion(null);
     setTabDetalle('documentos');
     setDocumentosVisitados((actuales) => recordarDocumentoVisitado(actuales, id));
-    setDocumentoControlProveedor(irAControlProveedor ? id : null);
+    setDestinoDocumentoOP(seccion ? { id, seccion } : null);
     setDocumentoDetalle(id);
   }
 
-  function abrirDetalleDisposicion(id: string) {
+  function abrirDetalleDisposicion(id: string, seccion: SeccionDisposicion = 'general', conservarOrigen = true) {
+    if (conservarOrigen) recordarRetornoDetalle();
+    setSeccionDisposicion(seccion);
     setMensaje('');
     setOrigenRelacionado(null);
     setDocumentoDetalle(null);
@@ -2569,8 +2623,11 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     const tipoDestino = tipoActual === 'op' ? 'disposicion' : 'op';
     const vuelta = origenRelacionado?.tipo === tipoDestino && origenRelacionado.id === idDestino;
     if (tipoDestino === 'op') abrirDetalleDocumento(idDestino);
-    else abrirDetalleDisposicion(idDestino);
-    if (!vuelta) setOrigenRelacionado({ tipo: tipoActual, id: idActual });
+    else abrirDetalleDisposicion(idDestino, vuelta ? origenRelacionado?.seccion : undefined);
+    if (!vuelta) setOrigenRelacionado({
+      tipo: tipoActual, id: idActual,
+      seccion: tipoActual === 'disposicion' ? seccionDisposicionVisible.current : undefined,
+    });
     else enfocarVinculoRelacionado();
   }
 
@@ -2579,7 +2636,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     if (origenRelacionado.tipo === 'op' && documentos.some((doc) => doc.id === origenRelacionado.id)) {
       abrirDetalleDocumento(origenRelacionado.id);
     } else if (origenRelacionado.tipo === 'disposicion') {
-      abrirDetalleDisposicion(origenRelacionado.id);
+      abrirDetalleDisposicion(origenRelacionado.id, origenRelacionado.seccion);
     } else {
       setOrigenRelacionado(null);
       return false;
@@ -2651,33 +2708,63 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     requestAnimationFrame(() => document.getElementById(`incorporar-${tipo}`)?.focus());
   }
 
+  function abrirDestinoAccion(accion: { codigo: string; documento_op_id?: string | null; circuito_legacy?: boolean }, conservarOrigen = false, documentoActual?: string) {
+    const { tab, bloque, seccionDisposicion: seccion } = destinoProximaAccion(
+      accion.codigo, accion.documento_op_id, accion.circuito_legacy,
+    );
+    const id = accion.documento_op_id;
+    if (!conservarOrigen && !documentoActual) retornoDetalleModal.current = null;
+    if (tab === 'documentos' && id) {
+      const proveedor = ['CONTROLAR_PROVEEDOR', 'REGULARIZAR_PROVEEDOR'].includes(accion.codigo);
+      const seccion = proveedor ? 'proveedor' : 'analisis';
+      if (documentoActual === id) {
+        setDestinoDocumentoOP({ id, seccion });
+        return;
+      }
+      abrirDetalleDocumento(id, seccion, conservarOrigen);
+    } else if (tab === 'disposicion' && id) {
+      abrirDetalleDisposicion(id, seccion, conservarOrigen);
+    } else {
+      retornoDetalleModal.current = null;
+      setDocumentoDetalle(null);
+      setDetalleDisposicion(null);
+      setOrigenRelacionado(null);
+      abrirPestanaExpediente(tab, bloque);
+      if (accion.codigo === 'INCORPORAR_OP' && puedeIncorporarDocumentos(false, Boolean(accion.circuito_legacy), usuarioSesion?.rol)) setIncorporacion('op');
+    }
+  }
+
+  async function continuarExpediente(expedienteId: string, documentoActual?: string, desdeDisposicion?: string) {
+    const solicitud = ++consultaContinuidad.current;
+    const vigente = () => expedienteDetalleActual.current === expedienteId && solicitud === consultaContinuidad.current;
+    try {
+      const res = await fetch(`${API_URL}/expedientes/${encodeURIComponent(expedienteId)}/proxima-accion`);
+      if (!res.ok) throw new Error();
+      const accion: ProximaAccionExpediente = await res.json();
+      if (!vigente() || accion.expediente_id !== expedienteId) return;
+      setProximasAcciones((actuales) => ({ ...actuales, [expedienteId]: accion }));
+      if (desdeDisposicion && accion.documento_op_id === desdeDisposicion && accion.codigo === 'REGISTRAR_FORMALIZACION') return;
+      abrirDestinoAccion(accion, Boolean(documentoActual || desdeDisposicion), documentoActual);
+    } catch {
+      if (vigente()) avisar('No se pudo consultar la próxima acción. El cambio registrado se conserva.', 'error');
+    }
+  }
+
   function navegarAProximaAccion() {
     if (!proximaAccionSeleccionada) return;
-    if (proximaAccionSeleccionada.codigo === 'INCORPORAR_OP' && permiteIncorporacion) {
-      setMensaje('');
-      setTabDetalle('documentos');
-      setIncorporacion('op');
-      return;
-    }
-    const { tab, bloque } = destinoProximaAccion(
-      proximaAccionSeleccionada.codigo, proximaAccionSeleccionada.documento_op_id, circuitoLegacy,
-    );
-    if (tab === 'documentos' && proximaAccionSeleccionada.documento_op_id
-        && documentos.some((doc) => doc.id === proximaAccionSeleccionada.documento_op_id)) {
-      abrirDetalleDocumento(proximaAccionSeleccionada.documento_op_id, proximaAccionSeleccionada.codigo === 'CONTROLAR_PROVEEDOR');
-    } else if (tab === 'disposicion' && (proximaAccionSeleccionada.documento_op_id || bloque === idDisposicionLegacy)) {
-      abrirDetalleDisposicion(proximaAccionSeleccionada.documento_op_id || idDisposicionLegacy);
-    } else {
-      abrirPestanaExpediente(tab, bloque);
-    }
+    protegerNavegacion(() => abrirDestinoAccion(proximaAccionSeleccionada, true));
   }
 
   const accionPrincipal = (() => {
     if (proximaAccionSeleccionada) {
       return {
         descripcion: proximaAccionSeleccionada.descripcion,
-        etiqueta: proximaAccionSeleccionada.etiqueta,
+        etiqueta: !proximaAccionSeleccionada.circuito_legacy && ['CERRAR_EXPEDIENTE', 'ARCHIVAR_EXPEDIENTE'].includes(proximaAccionSeleccionada.codigo)
+          ? 'Ir a cierre y archivo' : proximaAccionSeleccionada.etiqueta,
         ejecutar: navegarAProximaAccion,
+        llevaAValidacion: destinoProximaAccion(
+          proximaAccionSeleccionada.codigo, proximaAccionSeleccionada.documento_op_id, proximaAccionSeleccionada.circuito_legacy,
+        ).bloque === 'expediente-validacion',
       };
     }
 
@@ -2737,6 +2824,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       return {
         descripcion: 'Los controles están completos. Corresponde validar administrativamente el expediente.',
         etiqueta: 'Validar expediente',
+        llevaAValidacion: true,
         ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
@@ -2745,6 +2833,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
       return {
         descripcion: 'La validación presenta observaciones que deben resolverse o acreditarse.',
         etiqueta: 'Completar checklist físico',
+        llevaAValidacion: true,
         ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
       };
     }
@@ -2752,6 +2841,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
     return {
       descripcion: 'El expediente requiere completar su validación administrativa.',
       etiqueta: 'Completar validación',
+      llevaAValidacion: true,
       ejecutar: () => abrirPestanaExpediente('validacion', 'expediente-validacion'),
     };
   })();
@@ -2877,49 +2967,41 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
         </Button>}
 
         {pantalla === 'nuevo' && (
-          <section className="card form-card">
-            <button className="secondary" type="button" onClick={abrirSolicitudes}>
-              <ArrowLeft aria-hidden="true" /> Volver a Solicitudes
-            </button>
-            <h3>Datos iniciales del expediente</h3>
-            <label>Tipo de trámite</label>
-            <select defaultValue="FONDO_COMPENSADOR">
-              <option value="FONDO_COMPENSADOR">Fondo Compensador</option>
-              <option value="SAE" disabled>SAE (no disponible)</option>
-              <option value="INFRAESTRUCTURA" disabled>Infraestructura (no disponible)</option>
-            </select>
-
-            <label>Expediente interno</label>
-            <input value={numeroInterno} onChange={(e) => setNumeroInterno(e.target.value)} />
-
-            <label>Expediente GDEBA</label>
-            <input value={numeroGdeba} onChange={(e) => setNumeroGdeba(e.target.value)} />
-
-            <label>ID SUNA</label>
-            <input value={idSuna} onChange={(e) => setIdSuna(e.target.value)} />
-
-            <label>Establecimiento</label>
-            <SelectorEstablecimiento filas={establecimientosSuna.filter((fila) => !establecimientoIds.includes(fila.id))}
-              valor="" actualizar={(id) => { if (id) setEstablecimientoIds((anteriores) => [...anteriores, id]); }}
-            />
-            {establecimientoIds.length > 0 ? (
-              <ul>{establecimientoIds.map((id) => (
-                <li key={id}>{establecimientosSuna.find((fila) => fila.id === id)?.nombre_abreviado ?? 'Establecimiento no disponible'}{' '}
-                  <button type="button" onClick={() => setEstablecimientoIds((anteriores) => anteriores.filter((actual) => actual !== id))}>Quitar</button>
-                </li>
-              ))}</ul>
-            ) : <input aria-label="Descripción de establecimientos" value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />}
-
-            <label>Objeto</label>
-            <textarea value={objeto} onChange={(e) => setObjeto(e.target.value)} />
-
-            <label>Ejercicio del expediente<input type="number" min={1900} max={9999}
-              value={ejercicioAlta ?? parametrosInstitucionales?.ejercicio ?? ''}
-              onChange={(evento) => setEjercicioAlta(evento.target.valueAsNumber || undefined)} /></label>
+          <section className="card expediente-alta">
+            <SectionHeader title="Datos iniciales del expediente"
+              actions={<Button onClick={abrirSolicitudes}><ArrowLeft aria-hidden="true" /> Volver a Solicitudes</Button>} />
+            <div className="expediente-alta-datos">
+              <Field label="Tipo de trámite">{(props) => <select {...props} defaultValue="FONDO_COMPENSADOR">
+                <option value="FONDO_COMPENSADOR">Fondo Compensador</option>
+                <option value="SAE" disabled>SAE (no disponible)</option>
+                <option value="INFRAESTRUCTURA" disabled>Infraestructura (no disponible)</option>
+              </select>}</Field>
+              <Field label="Expediente interno">{(props) => <input {...props} value={numeroInterno} onChange={(e) => setNumeroInterno(e.target.value)} />}</Field>
+              <Field label="Expediente GDEBA">{(props) => <input {...props} value={numeroGdeba} onChange={(e) => setNumeroGdeba(e.target.value)} />}</Field>
+              <Field label="ID SUNA">{(props) => <input {...props} value={idSuna} onChange={(e) => setIdSuna(e.target.value)} />}</Field>
+              <Field label="Ejercicio del expediente">{(props) => <input {...props} type="number" min={1900} max={9999}
+                value={ejercicioAlta ?? parametrosInstitucionales?.ejercicio ?? ''}
+                onChange={(evento) => setEjercicioAlta(evento.target.valueAsNumber || undefined)} />}</Field>
+              <div className="expediente-alta-establecimiento">
+                <span className="ds-field">Establecimiento</span>
+                <SelectorEstablecimiento filas={establecimientosSuna.filter((fila) => !establecimientoIds.includes(fila.id))}
+                  valor="" actualizar={(id) => { if (id) setEstablecimientoIds((anteriores) => [...anteriores, id]); }} />
+                {establecimientoIds.length > 0 ? (
+                  <ul>{establecimientoIds.map((id) => (
+                    <li key={id}>{establecimientosSuna.find((fila) => fila.id === id)?.nombre_abreviado ?? 'Establecimiento no disponible'}{' '}
+                      <button type="button" onClick={() => setEstablecimientoIds((anteriores) => anteriores.filter((actual) => actual !== id))}>Quitar</button>
+                    </li>
+                  ))}</ul>
+                ) : <input aria-label="Descripción de establecimientos" value={establecimiento} onChange={(e) => setEstablecimiento(e.target.value)} />}
+              </div>
+              <div className="expediente-alta-objeto"><Field label="Objeto">{(props) => <textarea {...props}
+                value={objeto} onChange={(e) => setObjeto(e.target.value)} />}</Field></div>
+            </div>
             <ContratacionesAltaTable value={contratacionesAlta} onChange={setContratacionesAlta}
-              ejercicioExpediente={ejercicioAlta ?? parametrosInstitucionales?.ejercicio} />
-
-            <button className="primary" onClick={crearExpediente} disabled={contratacionesAlta.length === 0}>Crear expediente</button>
+              ejercicioExpediente={ejercicioAlta ?? parametrosInstitucionales?.ejercicio} panoramica />
+            <div className="expediente-alta-acciones ds-actions">
+              <Button variant="primary" onClick={crearExpediente} disabled={contratacionesAlta.length === 0}>Crear expediente</Button>
+            </div>
           </section>
         )}
 
@@ -3732,8 +3814,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             <div className="e32-header">
               <SectionHeader title={seleccionado.numero_interno.trim() || 'Sin número interno asignado'}
                 detail={<>
-                  <div>{solicitudOrigenExpediente?.establecimiento || seleccionado.establecimiento || 'Establecimiento pendiente'}</div>
-                  <div>{seleccionado.objeto || 'Objeto pendiente'}</div>
+                  <div className="expediente-encabezado-contexto"><span>{solicitudOrigenExpediente?.establecimiento || seleccionado.establecimiento || 'Establecimiento pendiente'}</span>
+                  <span>{seleccionado.objeto || 'Objeto pendiente'}</span></div>
                 </>}
                 actions={<>
                   {circuitoLegacy && <span className="badge gray">Circuito histórico</span>}
@@ -3785,7 +3867,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 <div><strong>{expedienteArchivado || (expedienteTerminal && accionPrincipal.etiqueta === 'Consultar historial') ? 'Modo consulta' : 'Próxima acción'}</strong>
                   <p>{accionPrincipal.descripcion}</p></div>
                 {!expedienteArchivado && accionPrincipal.etiqueta !== 'Consultar historial' &&
-                  <Button variant="primary" onClick={accionPrincipal.ejecutar}>{accionPrincipal.etiqueta}</Button>}
+                  <Button variant={accionPrincipal.etiqueta === 'Ir a cierre y archivo' ? 'secondary' : 'primary'} onClick={accionPrincipal.ejecutar}>{accionPrincipal.etiqueta}</Button>}
               </section>
             </ExpedienteEconomia>
             {errorCargaDetalle && <Notice tone="danger" title={errorCargaDetalle} />}
@@ -3794,7 +3876,10 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
             </Notice>}
             {!circuitoLegacy && !expedienteTerminal && !validacionAdministrativaCompleta && <Notice tone="warning"
               title={`${textoValidacionAdministrativa[subiendoOP ? 'CONSULTANDO' : consultaValidacion]}. La emisión está bloqueada.`}>
-              <Button onClick={() => abrirPestanaExpediente('validacion', 'expediente-validacion')}>{consultaValidacion === 'PENDIENTE' ? 'Ir a validar o revalidar' : 'Consultar validación'}</Button>
+              {!accionPrincipal.llevaAValidacion &&
+                <Button onClick={() => abrirPestanaExpediente('validacion', 'expediente-validacion')}>
+                  {consultaValidacion === 'PENDIENTE' ? 'Ir a validar o revalidar' : 'Consultar validación'}
+                </Button>}
             </Notice>}
             {!expedienteTerminal && Boolean(analisis?.bloqueos_deterministicos?.length) && <Notice tone="danger" title="Bloqueos del análisis documental">
               <ul>{analisis?.bloqueos_deterministicos?.map((bloqueo, index) => <li key={index}>{bloqueo}</li>)}</ul>
@@ -3804,6 +3889,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                 onChange={(id) => { if (id !== tabDetalle) abrirPestanaExpediente(id); }}
                 defer items={organizarPestanas({
                 workflow: <>
+                  <div className="expediente-resumen-operativo">
                   <section className="card expediente-origin-section">
                     <h3>Datos administrativos</h3>
                     <div className="expediente-summary-grid e33-admin">
@@ -3839,6 +3925,28 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       </div>}
                     </div>
                   </section>
+            <div id="expediente-finalizacion" className="expediente-scroll-target">
+            {(!circuitoLegacy || seleccionado.estado === 'ARCHIVADO') && (
+              <CompletitudExpedienteCard
+                key={seleccionado.id}
+                revision={revisionDetalle}
+                expediente={seleccionado}
+                pendientesAdministrativos={controlesPreparacionPendientes.map((control) => control.accion)}
+                opsPendientesControl={documentosOP
+                  .filter((documento) => documento.estado_op !== 'INVALIDADA')
+                  .filter((documento) => !documento.contratacion_id || !documento.cuit_op || documento.importe_bruto_op == null)
+                  .map((documento) => `${documento.id} · ${documento.nombre_archivo}`)}
+                regularizacionContractualPendiente={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && contrataciones.length === 0}
+                puedeReabrir={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '')}
+                onFinalizado={(operacion) => {
+                  if (expedienteDetalleActual.current !== seleccionado.id) return;
+                  if (operacion === 'archivo') abrirPestanaExpediente('historial', 'expediente-historial');
+                  else desplazarABloque('expediente-finalizacion');
+                }}
+              />
+            )}
+            </div>
+                  </div>
                   <div className="e33-summary-tables">
                     <section className="card">
                       <CompactTable caption="Síntesis contractual">
@@ -3869,22 +3977,6 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       </CompactTable>
                     </section>
                   </div>
-            <div id="expediente-finalizacion" className="expediente-scroll-target">
-            {(!circuitoLegacy || seleccionado.estado === 'ARCHIVADO') && (
-              <CompletitudExpedienteCard
-                key={seleccionado.id}
-                revision={revisionDetalle}
-                expediente={seleccionado}
-                pendientesAdministrativos={controlesPreparacionPendientes.map((control) => control.accion)}
-                opsPendientesControl={documentosOP
-                  .filter((documento) => documento.estado_op !== 'INVALIDADA')
-                  .filter((documento) => !documento.contratacion_id || !documento.cuit_op || documento.importe_bruto_op == null)
-                  .map((documento) => `${documento.id} · ${documento.nombre_archivo}`)}
-                regularizacionContractualPendiente={seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && contrataciones.length === 0}
-                puedeReabrir={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion?.rol || '')}
-              />
-            )}
-            </div>
                 </>,
                 contrataciones: <>
             {seleccionado.tipo_tramite === 'FONDO_COMPENSADOR' && <ControlEconomicoContractual
@@ -4015,15 +4107,16 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         ? [`${textoValidacionAdministrativa[consultaValidacion]}. La emisión está bloqueada.`] : []),
                     ];
                     return <DetalleDocumentoExpediente key={doc.id} documento={doc} expedienteId={seleccionado.id} revision={revisionDetalle}
-                      open={open} irAControlProveedor={documentoControlProveedor === doc.id && !circuitoLegacy && !invalida}
+                      open={open} destinoOperativo={destinoDocumentoOP?.id === doc.id && !circuitoLegacy && !invalida ? destinoDocumentoOP : null}
                       tamanio={bytes(doc.tamano_bytes)} historico={expedienteTerminal}
                       contrato={contrato ? { objeto: contrato.objeto, proveedor: contrato.proveedor_razon_social, cuit: formatearCUIT(contrato.proveedor_cuit) } : undefined}
                       responsableInvalidacion={timeline.find((evento) => evento.tipo === 'OP_INVALIDADA' && evento.documento_op_id === doc.id)?.usuario || doc.invalidada_por}
                       onCerrar={() => {
                         if (volverAlDetalleDeOrigen()) return;
                         setDocumentoDetalle(null);
-                        setDocumentoControlProveedor(null);
-                        if (volverAlHistorial()) return;
+                        setDestinoDocumentoOP(null);
+                        ++consultaContinuidad.current;
+                        if (volverAlHistorial() || restaurarRetornoDetalle()) return;
                         requestAnimationFrame(() => {
                           const retorno = document.getElementById(destinoDocumento(doc.id)) || document.getElementById('expediente-documentos');
                           if (retorno) {
@@ -4037,9 +4130,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       bloqueos={bloqueos}
                       disposicion={esOP && (acto || (!circuitoLegacy && esOPCandidata(doc) && !expedienteTerminal)) ? <Button
                         data-detalle-relacionado onClick={() => abrirDetalleRelacionado('op', doc.id, doc.id)}>
-                        {acto ? 'Ver disposición' : 'Ir a Disposiciones'}
+                        {acto ? 'Ver disposición' : 'Gestionar disposición'}
                       </Button> : undefined}
-                      control={esOP && !circuitoLegacy && !invalida ? <>
+                      control={esOP && !circuitoLegacy && !invalida ? <div className="liquidacion-controles">
                         <ControlEconomicoOPCard
                           expedienteId={seleccionado.id}
                           documento={doc}
@@ -4049,6 +4142,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                           permiteAnalisis={acciones.analizar}
                           puedeGestionarContratos={responsableOP}
                           usuarioAsociacion={timeline.find((evento) => evento.tipo === 'ACTUACION_ADMINISTRATIVA' && evento.documento_op_id === doc.id)?.usuario}
+                          onAnalisisRegistrado={() => {
+                            if (documentoEnConsulta.current === doc.id) void continuarExpediente(seleccionado.id, doc.id);
+                          }}
                           onDocumentoRegistrado={(actualizado) => {
                             if (expedienteDetalleActual.current !== seleccionado.id || actualizado.id !== doc.id) return;
                             setDocumentos((actuales) => actuales.map((item) => item.id === doc.id ? { ...item, ...actualizado } : item));
@@ -4058,6 +4154,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                           expedienteId={seleccionado.id} documentoOpId={doc.id} nombreArchivo={doc.nombre_archivo}
                           seleccionadoPor={decisionUsuarioRegistrante} revisionProveedor={revisionDetalle}
                           soloLectura={soloConsulta} permiteControl={acciones.controlar} integradaEnOP
+                          onControlRegistrado={() => {
+                            if (documentoEnConsulta.current === doc.id) void continuarExpediente(seleccionado.id, doc.id);
+                          }}
                         />
                         {acciones.invalidar && <div className="op-invalidation-area">
                           {!borradorInvalidacion ? <Button variant="critical" onClick={() => void prepararInvalidacionOP(doc.id)}>Invalidar Liquidación de Pago</Button>
@@ -4080,7 +4179,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                               </div>
                             </div>}
                         </div>}
-                      </> : undefined}
+                      </div> : undefined}
                     />;
                   })}
                   {!circuitoLegacy && <details id="expediente-analisis" className="card e32-analysis" open={mostrarAnalisis || undefined} onToggle={(event) => setMostrarAnalisis(event.currentTarget.open)}>
@@ -4341,7 +4440,7 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                   referencia={seleccionado.numero_disposicion}
                   fechaFirmaLegacy={circuitoLegacy ? seleccionado.fecha_firma : undefined}
                   selected={detalleDisposicion}
-                  onSelect={(id) => protegerNavegacion(() => { setOrigenRelacionado(null); setDetalleDisposicion(id); })}
+                  onSelect={(id) => protegerNavegacion(() => { setOrigenRelacionado(null); setSeccionDisposicion('general'); setDetalleDisposicion(id); })}
                   onDescargar={(id) => {
                     const acto = disposicionesPorDocumento.get(id === idDisposicionLegacy ? null : id)
                       || (id === idDisposicionLegacy ? disposicionesEmitidas.find((item) => !item.documento_op_id) : undefined);
@@ -4354,7 +4453,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                     const onAbrirOP = doc ? () => abrirDetalleRelacionado('disposicion', fila.id, doc.id) : undefined;
                     const cerrarDetalle = () => {
                       if (volverAlDetalleDeOrigen()) return;
-                      if (volverAlHistorial()) setDetalleDisposicion(null);
+                      ++consultaContinuidad.current;
+                      if (volverAlHistorial() || restaurarRetornoDetalle()) setDetalleDisposicion(null);
                       else onCerrar();
                     };
                     if (doc && !circuitoLegacy) {
@@ -4373,6 +4473,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                         consultaValidacion={subiendoOP ? 'CONSULTANDO' : consultaValidacion}
                         onConsultarValidacion={() => { void refrescarDetalleActual(); }}
                         abierto={abierto} onCerrar={cerrarDetalle} onAbrirOP={onAbrirOP}
+                        seccionInicial={abierto ? seccionDisposicion : 'general'}
+                        alMostrarSeccion={(seccion) => { seccionDisposicionVisible.current = seccion; }}
+                        onContinuar={() => void continuarExpediente(seleccionado.id, undefined, doc.id)}
                         registrarGuardia={registrarGuardiaBorrador}
                         onBorrador={onBorrador}
                         onActoActualizado={(actualizada) => {
@@ -4387,6 +4490,8 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
                       />;
                     }
                     return <ModalDisposicion titulo={`Disposición${fila.numero ? ` ${fila.numero}` : ''}`} open={abierto} onCerrar={cerrarDetalle}
+                      seccionInicial={abierto ? seccionDisposicion : 'general'}
+                      alMostrarSeccion={(seccion) => { seccionDisposicionVisible.current = seccion; }}
                       procesando={registrandoFirma || registrandoArchivo}
                       acciones={<>{onAbrirOP && <Button data-detalle-relacionado onClick={onAbrirOP}>Ver Liquidación de Pago</Button>}
                         {acto?.ruta_docx?.trim() && <Button onClick={() => void descargarDisposicionEmitida(acto)}>Descargar Word</Button>}</>}
@@ -4511,7 +4616,7 @@ function ExpedientesTabla({
 }: {
   expedientes: Expediente[];
   proximasAcciones: Record<string, ProximaAccionExpediente>;
-  abrir: (exp: Expediente) => void;
+  abrir: (exp: Expediente, contextual?: boolean) => void;
 }) {
   if (expedientes.length === 0) return <p className="empty">No existen expedientes registrados.</p>;
   return (
@@ -4528,7 +4633,9 @@ function ExpedientesTabla({
             <td><span className={claseEstado(exp.estado)}>{etiquetaEstado(exp.estado)}</span></td>
             <td>{exp.establecimiento || '-'}</td>
             <td className="next-action-cell">
-              {proximasAcciones[exp.id]?.etiqueta || 'Consultar expediente'}
+              {proximasAcciones[exp.id] && proximasAcciones[exp.id].codigo !== 'CONSULTAR_HISTORIAL'
+                ? <button type="button" className="link" onClick={() => abrir(exp, true)}>{proximasAcciones[exp.id].etiqueta}</button>
+                : 'Consultar expediente'}
             </td>
             <td><button className="small-button" onClick={() => abrir(exp)}>Abrir</button></td>
           </tr>

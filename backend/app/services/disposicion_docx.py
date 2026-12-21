@@ -155,7 +155,7 @@ class DisposicionDocxService:
             obtenido = formatear_moneda(total) if total is not None else "no disponible"
             raise ComprobantesWordInconsistentesError(
                 f"El total de comprobantes del borrador ({obtenido}) no coincide con el importe bruto "
-                f"de la OP ({formatear_moneda(importe_bruto)}). Revise los comprobantes antes de emitir."
+                f"de la Liquidación de Pago ({formatear_moneda(importe_bruto)}). Revise los comprobantes antes de emitir."
             )
         self._agregar_parrafo(doc, f"DISPOSICIÓN N° {numero}", formatos, identificacion=True)
         self._agregar_parrafo(doc, f"EXPEDIENTE: {expediente.numero_interno}", formatos, identificacion=True)
