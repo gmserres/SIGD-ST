@@ -1,6 +1,6 @@
 # ADM-01-B · Navegación, parámetros y catálogos
 
-Implementación en `codex/adm-01`, sobre `06b9b9611f191f10d9fe11c337c2f3c58ac6ac39`. ADM-01-B cerrada con conformidad visual y de navegación de Secretaría Técnica. La integración queda reservada para ADM-01-E.
+Implementación en `codex/adm-01`, sobre `06b9b9611f191f10d9fe11c337c2f3c58ac6ac39`. ADM-01-B cerrada con conformidad visual y de navegación de Secretaría Técnica. La parte de OBS-05 correspondiente a la Unidad de Contratación se cerró en ADM-01-C1. La integración queda reservada para ADM-01-E. [Cierre de ADM-01-C1](ADM_01_C1_UNIDAD_CONTRATACION.md)
 
 ## Cambios
 

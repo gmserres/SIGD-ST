@@ -185,6 +185,9 @@ class ParametrosInstitucionalesServiceTest(unittest.TestCase):
                 self.assertEqual(cliente.get(ruta + "/parametros", headers=headers).status_code, 200)
                 self.assertEqual(cliente.get(ruta + "/uc", headers=headers).status_code, 200)
                 permitido = rol in (RolUsuario.ADMINISTRADOR, RolUsuario.SECRETARIO_TECNICO)
+                for destino in ("/uc/previsualizacion", "/uc"):
+                    respuesta_uc = cliente.post(ruta + destino, json={}, headers=headers)
+                    self.assertEqual(respuesta_uc.status_code, 422 if permitido else 403, respuesta_uc.text)
                 respuesta = cliente.put(ruta + "/parametros", json={**inicial, "motivo": "Prueba"}, headers=headers)
                 self.assertEqual(respuesta.status_code, 200 if permitido else 403, respuesta.text)
                 historial = cliente.get(ruta + "/configuracion/historial", headers=headers)

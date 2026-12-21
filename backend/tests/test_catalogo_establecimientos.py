@@ -126,7 +126,7 @@ class CatalogoProcesosPostgresTest(unittest.TestCase):
         self.addCleanup(motor.dispose)
         with motor.connect() as conexion:
             self.assertEqual(conexion.exec_driver_sql("select current_database()").scalar_one(), "sigdst_fc03_upgrade_test")
-            self.assertEqual(conexion.exec_driver_sql("select version_num from alembic_version").scalar_one(), "20261217_0036")
+            self.assertEqual(conexion.exec_driver_sql("select version_num from alembic_version").scalar_one(), "20261217_0037")
         codigo = f"PRUEBA-{uuid4().hex}"
         catalogo = CatalogoService(sessionmaker(motor))
         creado = catalogo.crear_establecimiento(datos(codigo))

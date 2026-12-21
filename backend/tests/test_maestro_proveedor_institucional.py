@@ -124,7 +124,7 @@ class MaestroProveedorPostgresTest(unittest.TestCase):
         esquema = f"b21_{uuid4().hex}"
         with motor.begin() as c:
             self.assertEqual(c.scalar(text("select current_database()")), "sigdst_fc03_upgrade_test")
-            self.assertEqual(c.scalar(text("select version_num from alembic_version")), "20261217_0036")
+            self.assertEqual(c.scalar(text("select version_num from alembic_version")), "20261217_0037")
             c.execute(text(f"CREATE SCHEMA {esquema}"))
         self.addCleanup(self._eliminar_esquema, motor, esquema)
         aislado = motor.execution_options(schema_translate_map={None: esquema})

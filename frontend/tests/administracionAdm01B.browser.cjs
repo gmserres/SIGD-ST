@@ -45,6 +45,7 @@ async function verificar() {
           return ruta.fulfill({ json: parametros });
         }
         if (recurso.endsWith('/configuracion/historial')) return ruta.fulfill({ json: historial });
+        if (recurso.endsWith('/uc/fecha-institucional')) return ruta.fulfill({ json: '2026-12-21' });
         if (recurso.endsWith('/administracion/uc')) {
           consultasUC++;
           assert.equal(req.method(), 'GET');
@@ -130,9 +131,10 @@ async function verificar() {
       }
       await boton('Volver a Administración').click();
       await boton(/^Fondos y Unidad de Contratación/).click();
+      await boton('Unidad de Contratación').click();
       await pagina.getByText(/^Norma sintética/).waitFor();
-      assert.equal(await pagina.getByText('Registrar configuración UC').count(), Number(gestiona));
-      await pagina.getByLabel('Configuración aplicable a fecha').fill('2026-03-01');
+      assert.equal(await boton('+ Nuevo valor de la UC').count(), Number(gestiona));
+      await pagina.getByLabel('Consultar valor de la UC a la fecha:').fill('2026-03-01');
       const consultaFechada = pagina.waitForResponse((respuesta) => respuesta.url().includes('/administracion/uc?fecha=2026-03-01'));
       await boton('Consultar').click();
       assert.equal((await consultaFechada).status(), 200);
@@ -141,7 +143,7 @@ async function verificar() {
       await boton('Volver a Administración').click();
       await boton(/^Usuarios y plantillas/).click();
       await pagina.getByText(/gestión de usuarios y plantillas aún no está disponible/).waitFor();
-      assert.equal(await pagina.getByText(/^Norma sintética/).isVisible(), false);
+      assert.equal(await pagina.getByRole('heading', { name: 'Valor vigente de la UC' }).isVisible(), false);
       await capturar('06-usuarios-plantillas');
       await boton('Expedientes').click();
       await boton('Administración').click();

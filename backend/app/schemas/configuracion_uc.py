@@ -57,3 +57,24 @@ class ConfiguracionUCRegistro(BaseModel):
     organismo_emisor: TextoInstitucional
     rangos: list[RangoUCRegistro] = Field(min_length=1)
     motivo: TextoInstitucional
+
+
+class NuevoValorUC(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fecha_inicio_vigencia: date
+    valor_uc: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    moneda: TextoInstitucional
+    resolucion: TextoInstitucional
+    organismo_emisor: TextoInstitucional
+
+
+class PlanNuevoValorUC(BaseModel):
+    anterior: ConfiguracionUCSchema | None
+    fecha_fin_anterior: date | None
+    nuevo: NuevoValorUC
+    fecha_institucional: date
+
+
+class ConfirmacionValorUC(BaseModel):
+    plan: PlanNuevoValorUC

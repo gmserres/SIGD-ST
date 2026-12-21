@@ -420,7 +420,7 @@ class ContratacionesService:
             self._registrar_cambio_numero(session, documento, numero, actor, "REGULARIZACION_HISTORICA")
             self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
             documento.estado_op = "VIGENTE"
-            self._asociar_configuracion_analizada(expediente, analisis)
+            self._asociar_configuracion_analizada(session, expediente, analisis)
             proveedor = session.get(ProveedorModel, contratacion.proveedor_id)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             warning = None
@@ -478,7 +478,7 @@ class ContratacionesService:
                 if numero and not documento.liquidacion_original:
                     self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
                 documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
-                self._asociar_configuracion_analizada(expediente, analisis)
+                self._asociar_configuracion_analizada(session, expediente, analisis)
                 session.commit()
                 return self._advertencia_identificacion(identificacion_pendiente)
             contratacion = session.scalar(select(ContratacionModel).where(
@@ -525,7 +525,7 @@ class ContratacionesService:
                 if documento.ejercicio_imputacion is None:
                     documento.ejercicio_imputacion = analisis.ejercicio_imputacion
             else:
-                self._asociar_configuracion_analizada(expediente, analisis)
+                self._asociar_configuracion_analizada(session, expediente, analisis)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             razon_contratada = session.get(ProveedorModel, contratacion.proveedor_id)
             warning = self._advertencia_identificacion(identificacion_pendiente)
@@ -536,12 +536,19 @@ class ContratacionesService:
             return warning
 
     @staticmethod
-    def _asociar_configuracion_analizada(expediente, analisis: AnalisisOPRead) -> None:
+    def _asociar_configuracion_analizada(session, expediente, analisis: AnalisisOPRead) -> None:
         candidata = getattr(analisis, "configuracion_uc_candidata", None)
         if candidata is None:
             return
         if expediente.configuracion_uc_id not in (None, candidata):
             raise ContratacionConflictoError("La configuración UC cambió durante el análisis. Volvé a analizar la Liquidación de Pago.")
+        if expediente.configuracion_uc_id is None:
+            session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+            uc = session.get(ConfiguracionUCModel, candidata)
+            referencia = expediente.creado.date()
+            if (uc is None or uc.fecha_inicio_vigencia > referencia
+                    or (uc.fecha_fin_vigencia and uc.fecha_fin_vigencia < referencia)):
+                raise ContratacionConflictoError("La configuración UC cambió durante el análisis. Volvé a analizar la Liquidación de Pago.")
         expediente.configuracion_uc_id = candidata
 
     @staticmethod

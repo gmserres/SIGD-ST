@@ -142,7 +142,9 @@ from app.composition.timeline_expediente import timeline_expediente_service
 from app.services.historial import historial_service
 from app.services.parametros import parametros_institucionales_service
 from app.schemas.parametros import CierreVigenciaUC
-from app.schemas.configuracion_uc import ConfiguracionUCRegistro, ConfiguracionUCSchema
+from app.schemas.configuracion_uc import (
+    ConfiguracionUCSchema, ConfirmacionValorUC, NuevoValorUC, PlanNuevoValorUC,
+)
 from app.services.texto_documento import texto_documento_service
 from app.composition.finalizacion_expediente import finalizacion_expediente_service
 from app.repositories.finalizacion_expediente_persistence import (
@@ -318,10 +320,24 @@ def consultar_uc(fecha: date | None = None):
     return parametros_institucionales_service.consultar_uc(fecha)
 
 
-@router.post("/administracion/uc", status_code=201, response_model=ConfiguracionUCSchema)
-def registrar_uc(data: ConfiguracionUCRegistro, actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)]):
+@router.get("/administracion/uc/fecha-institucional", response_model=date)
+def fecha_institucional_uc():
+    return parametros_institucionales_service.fecha_institucional()
+
+
+@router.post("/administracion/uc/previsualizacion", response_model=PlanNuevoValorUC,
+             dependencies=[Depends(requerir_responsable_contractual)])
+def previsualizar_valor_uc(data: NuevoValorUC):
     try:
-        return parametros_institucionales_service.registrar_uc(data, actor)
+        return parametros_institucionales_service.previsualizar_valor_uc(data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/administracion/uc", status_code=201, response_model=ConfiguracionUCSchema)
+def confirmar_valor_uc(data: ConfirmacionValorUC, actor: Annotated[UsuarioRead, Depends(requerir_responsable_contractual)]):
+    try:
+        return parametros_institucionales_service.confirmar_valor_uc(data.plan, actor)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

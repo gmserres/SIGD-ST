@@ -30,6 +30,8 @@ export function Administracion({ visible, rol, parametros, fondos, alActualizar,
   const [catalogosVisitados, setCatalogosVisitados] = useState([catalogo]);
   const [parametrosPendientes, setParametrosPendientes] = useState(false);
   const [ucPendiente, setUcPendiente] = useState(false);
+  const [panelFondos, setPanelFondos] = useState<'fondos' | 'uc'>('fondos');
+  const [ucVisitada, setUcVisitada] = useState(false);
   const pendienteActual = seccion === 'parametros' ? parametrosPendientes : seccion === 'fondos' && ucPendiente;
   const titulo = useRef<HTMLHeadingElement>(null);
   const cambiarFoco = useRef(false);
@@ -96,14 +98,24 @@ export function Administracion({ visible, rol, parametros, fondos, alActualizar,
       </div>}
     </div>}
     {visitadas.includes('fondos') && <div hidden={seccion !== 'fondos'}>
-      {fondos.length > 0 && <section className="card admin-fondos">
+      <div className="proveedores-filtros" role="group" aria-label="Fondos y Unidad de Contratación">
+        <button type="button" aria-pressed={panelFondos === 'fondos'} className={panelFondos === 'fondos' ? 'active' : ''}
+          onClick={() => {
+            if (!ucPendiente || window.confirm('Hay cambios pendientes en UC. ¿Conservarlos sin guardar y consultar Fondos?')) setPanelFondos('fondos');
+          }}>Fondos</button>
+        <button type="button" aria-pressed={panelFondos === 'uc'} className={panelFondos === 'uc' ? 'active' : ''}
+          onClick={() => { setPanelFondos('uc'); setUcVisitada(true); }}>Unidad de Contratación</button>
+      </div>
+      <section className="card admin-fondos" hidden={panelFondos !== 'fondos'}>
         <h4>Fondos</h4>
         <ul>{fondos.map((fondo) => <li key={fondo.codigo}>
           <strong>{fondo.denominacion}</strong> · {fondo.operativo ? 'Operativo' : 'No operativo'}
         </li>)}</ul>
-      </section>}
-      {parametros ? <ConfiguracionUC moneda={parametros.moneda} puedeGestionar={puedeGestionar} alPendiente={setUcPendiente} /> :
-        <p className="card" role="status">La configuración institucional requerida para consultar la UC no está disponible.</p>}
+      </section>
+      {ucVisitada && <div hidden={panelFondos !== 'uc'}>
+        {parametros ? <ConfiguracionUC moneda={parametros.moneda} puedeGestionar={puedeGestionar} alPendiente={setUcPendiente} /> :
+          <p className="card" role="status">La configuración institucional requerida para consultar la UC no está disponible.</p>}
+      </div>}
     </div>}
     {seccion === 'usuarios' && <p className="card">La gestión de usuarios y plantillas aún no está disponible en Administración.</p>}
   </div>;

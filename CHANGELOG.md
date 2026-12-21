@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## ADM-01-C1
+
+- Secretaría Técnica aprobó V01–V08 y los ajustes finales de consulta y auditoría de UC. La integración se reserva para ADM-01-E.
+- El alta solicita normativa, valor, fecha desde y organismo emisor. Tras la confirmación, el sistema guarda en una transacción el cierre de la vigencia anterior, el nuevo valor y la auditoría. La revisión Alembic `20261217_0037` impide vigencias superpuestas.
+- Los valores nuevos conservan automáticamente los rangos y fundamentos existentes. La administración de rangos y la visualización de equivalencias monetarias quedan para N-01. La presentación amigable del detalle JSON queda como mejora transversal de auditoría.
+
 ## ADM-01-A y ADM-01-B
 
 - Relevamiento y reorganización de Administración en cuatro secciones independientes, con ficha institucional, catálogos alternables y configuración UC en su propia sección.
