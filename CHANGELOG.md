@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## ADM-01-E
+
+- Regresión integral de Administración e instalación aislada desde PostgreSQL vacío hasta `20261217_0038`. Se comprobó el bloqueo sin rangos de UC y el circuito sintético de Fondo Compensador hasta archivo con recuperación idéntica del Word emitido.
+- Se recuperó la formulación individual de DF-ADM-04 a DF-ADM-06 y se verificó su correspondencia con la implementación. Secretaría Técnica aprobó E1 y E2 y autorizó E3 sujeto a los controles de integración.
+
 ## ADM-01-D2
 
 - Secretaría Técnica aprobó de forma definitiva el catálogo de solo consulta, sus metadatos, permisos e inmutabilidad documental el 22/12/2026. Fondo Compensador muestra un modelo textual versionado y un recurso Word sin versión propia registrada.
