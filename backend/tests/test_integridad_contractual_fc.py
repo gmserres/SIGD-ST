@@ -121,15 +121,25 @@ class IntegridadContractualFCTest(unittest.TestCase):
             self.assertEqual(session.get(DocumentoModel, 1).estado_op, "INVALIDADA")
         self.assertEqual(self.service.listar("EXP-1")[0].importe_op_validas, Decimal("0.00"))
 
-    def test_identidad_independiente_por_fondo_ejercicio_y_numero(self):
+    def test_identidad_fc_independiente_por_ejercicio_y_numero(self):
         self._registrar_analisis("DOC-000001", analisis())
         for fondo, numero in (
-            ("CUFP", "2026-1"), ("SAE", "2026-1"),
             ("FONDO_COMPENSADOR", "2027-1"), ("FONDO_COMPENSADOR", "2026-2"),
         ):
             with self.subTest(fondo=fondo, numero=numero):
                 expediente, documento = self._documento_de_otro_expediente(fondo)
                 self.service.registrar_analisis_op(expediente, documento, analisis(numero=numero), self.actor)
+
+    def test_analisis_no_incorpora_liquidaciones_de_circuitos_pendientes(self):
+        for fondo in ("CUFP", "SAE", "FP", "OTRO"):
+            with self.subTest(fondo=fondo):
+                expediente, documento = self._documento_de_otro_expediente(fondo)
+                with self.assertRaisesRegex(ContratacionConflictoError, "solo está implementado"):
+                    self.service.registrar_analisis_op(expediente, documento, analisis(), self.actor)
+                with self.factory() as session:
+                    registrado = session.scalar(select(DocumentoModel).where(DocumentoModel.expediente_id == expediente))
+                    self.assertIsNone(registrado.numero_op)
+                    self.assertIsNone(registrado.importe_bruto_op)
 
     def test_analisis_rechaza_estados_terminales_sin_persistir_datos(self):
         for estado in ("CERRADO", "ARCHIVADO", "DESISTIDO"):

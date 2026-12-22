@@ -35,7 +35,7 @@ def token_actual(credentials: Credenciales) -> str:
     return credentials.credentials
 
 
-def usuario_actual(token: Annotated[str, Depends(token_actual)]) -> UsuarioRead:
+def usuario_de_sesion(token: Annotated[str, Depends(token_actual)]) -> UsuarioRead:
     usuario = auth_service.usuario_por_token(token)
     if usuario is None:
         raise HTTPException(
@@ -43,6 +43,12 @@ def usuario_actual(token: Annotated[str, Depends(token_actual)]) -> UsuarioRead:
             detail="La sesión es inválida o expiró.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return usuario
+
+
+def usuario_actual(usuario: Annotated[UsuarioRead, Depends(usuario_de_sesion)]) -> UsuarioRead:
+    if usuario.cambio_clave_pendiente:
+        raise HTTPException(status_code=403, detail="Debés cambiar la contraseña temporal para continuar.")
     return usuario
 
 

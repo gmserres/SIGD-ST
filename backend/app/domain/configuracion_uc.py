@@ -79,11 +79,6 @@ class ConfiguracionUC:
             raise ValueError("El organismo emisor es obligatorio.")
         if not self.estado.strip():
             raise ValueError("El estado es obligatorio.")
-        if not self.rangos:
-            raise ValueError(
-                "La Configuración UC debe contener al menos un rango."
-            )
-
         rangos_ordenados = tuple(
             sorted(
                 self.rangos,

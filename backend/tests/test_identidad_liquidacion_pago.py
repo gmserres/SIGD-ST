@@ -101,7 +101,9 @@ class IdentidadLiquidacionConcurrenteTest(unittest.TestCase):
         ganador = ids[resultados.index(None)]
         self.assertIn(ganador, next(error for error in resultados if error))
         with factory.begin() as session:
-            for distrito, fondo in (("034", "FONDO_COMPENSADOR"), ("033", "CUFP")):
+            for distrito, fondo in (
+                ("034", "FONDO_COMPENSADOR"), ("033", "CUFP"), ("033", "SAE"), ("033", "FP"), ("033", "OTRO"),
+            ):
                 session.get(ParametrosInstitucionalesModel, 1).codigo_distrito = distrito
                 expediente = ExpedienteModel(
                     id=f"LIQ-{distrito}-{fondo}", numero_interno=f"{distrito}/2026",
@@ -116,8 +118,21 @@ class IdentidadLiquidacionConcurrenteTest(unittest.TestCase):
                 )
                 session.add(documento)
                 session.flush()
-                service._fijar_liquidacion(session, expediente, documento, numero, numero)
-                documento.estado_op = "VIGENTE"
+                if fondo == "FONDO_COMPENSADOR":
+                    service._fijar_liquidacion(session, expediente, documento, numero, numero)
+                    documento.estado_op = "VIGENTE"
+                else:
+                    with self.assertRaisesRegex(ContratacionConflictoError, "solo está implementado"):
+                        service._fijar_liquidacion(session, expediente, documento, numero, numero)
+                    self.assertIsNone(documento.numero_op)
+                    self.assertIsNone(documento.liquidacion_fondo)
+                    if fondo == "CUFP":
+                        # Referencia histórica sintética para probar el ámbito del índice, sin habilitar el circuito.
+                        documento.numero_op = numero
+                        documento.liquidacion_original = numero
+                        documento.liquidacion_distrito = distrito
+                        documento.liquidacion_fondo = fondo
+                        documento.estado_op = "VIGENTE"
             ambitos = session.execute(select(
                 DocumentoModel.liquidacion_distrito, DocumentoModel.liquidacion_fondo,
             ).where(DocumentoModel.numero_op == numero, DocumentoModel.estado_op == "VIGENTE")).all()

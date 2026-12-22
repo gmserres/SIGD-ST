@@ -68,6 +68,7 @@ class AuthServiceTest(unittest.TestCase):
             self.service.crear_usuario(self.data)
 
     def test_desactivar_revoca_sesiones(self):
+        self.service.crear_usuario(self.data.model_copy(update={"email": "otro@example.invalid"}))
         user = self.service.crear_usuario(self.data)
         token, _, _ = self.service.autenticar(self.data.email, self.data.password)
         actualizado = self.service.actualizar_estado(user.id, False)

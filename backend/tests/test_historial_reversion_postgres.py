@@ -73,7 +73,7 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
                 connection.exec_driver_sql(
                     "select version_num from alembic_version"
                 ).scalar_one(),
-                "20261217_0036",
+                "20261217_0038",
             )
         self.factory = sessionmaker(bind=self.engine, expire_on_commit=False)
         registrar_hooks_historial_transaccional()
@@ -81,13 +81,13 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
     def tearDown(self):
         self.engine.dispose()
 
-    def _seed(self):
+    def _seed(self, con_uc=True):
         token = uuid4().hex
         ids = {
             "expediente": f"E21B-{token[:25]}",
             "proveedor": str(uuid4()),
             "contratacion": str(uuid4()),
-            "configuracion": f"E21B-{token[:30]}",
+            "configuracion": f"E21B-{token[:30]}" if con_uc else None,
             "disposicion": str(uuid4()),
             "usuario": str(uuid4()),
             "cuit": f"30{int(token[:9], 16) % 1000000000:09d}",
@@ -107,13 +107,14 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
                 insert into proveedores (id_proveedor,cuit,razon_social,activo)
                 values (:id,:cuit,:razon,true)
             """), {"id": ids["proveedor"], "cuit": ids["cuit"], "razon": "Proveedor Ficticio E21B"})
-            connection.execute(text("""
-                insert into configuraciones_uc
-                    (id_configuracion,fecha_inicio_vigencia,fecha_fin_vigencia,
-                     valor_uc,moneda,resolucion,organismo_emisor,estado)
-                values (:id,:inicio,null,1,'ARS','Resolución ficticia E21B',
-                        'Prueba aislada','VIGENTE')
-            """), {"id": ids["configuracion"], "inicio": date(2026, 1, 1)})
+            if con_uc:
+                connection.execute(text("""
+                    insert into configuraciones_uc
+                        (id_configuracion,fecha_inicio_vigencia,fecha_fin_vigencia,
+                         valor_uc,moneda,resolucion,organismo_emisor,estado)
+                    values (:id,:inicio,null,1,'ARS','Resolución ficticia E21B',
+                            'Prueba aislada','VIGENTE')
+                """), {"id": ids["configuracion"], "inicio": date(2026, 1, 1)})
             connection.execute(text("""
                 insert into expedientes
                     (id,numero_interno,tipo_tramite,estado,establecimiento,objeto,
@@ -161,27 +162,28 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
                 "contratacion": ids["contratacion"], "cuit": ids["cuit"],
                 "numero": f"E21B-EM-{token[:12]}",
             }).scalar_one()
-            connection.execute(text("""
-                insert into disposiciones
-                    (id_disposicion,expediente_id,configuracion_uc_id,
-                     numero_disposicion,fecha_emision,fondo_interviniente,
-                     numero_op,proveedor,cuit,importe,objeto,establecimiento,
-                     valor_uc_aplicado,cantidad_uc,procedimiento_contratacion,
-                     norma_uc,texto_emitido,ruta_docx,documento_op_secuencia,
-                     contratacion_id)
-                values (:id,:exp,:config,:numero,:fecha,'FONDO_COMPENSADOR',
-                        :op,'Proveedor Ficticio E21B',:cuit,1000,'Objeto ficticio',
-                        'EP Ficticia',1,1000,'Procedimiento de prueba',
-                        'Normativa ficticia','Texto ficticio','ficticio/disposicion.docx',
-                        :secuencia,:contratacion)
-            """), {
-                "id": ids["disposicion"], "exp": ids["expediente"],
-                "config": ids["configuracion"],
-                "numero": f"E21B-DISP-{token[:12]}", "fecha": now,
-                "op": f"E21B-{token[:12]}", "cuit": ids["cuit"],
-                "secuencia": ids["documento_secuencia"],
-                "contratacion": ids["contratacion"],
-            })
+            if con_uc:
+                connection.execute(text("""
+                    insert into disposiciones
+                        (id_disposicion,expediente_id,configuracion_uc_id,
+                         numero_disposicion,fecha_emision,fondo_interviniente,
+                         numero_op,proveedor,cuit,importe,objeto,establecimiento,
+                         valor_uc_aplicado,cantidad_uc,procedimiento_contratacion,
+                         norma_uc,texto_emitido,ruta_docx,documento_op_secuencia,
+                         contratacion_id)
+                    values (:id,:exp,:config,:numero,:fecha,'FONDO_COMPENSADOR',
+                            :op,'Proveedor Ficticio E21B',:cuit,1000,'Objeto ficticio',
+                            'EP Ficticia',1,1000,'Procedimiento de prueba',
+                            'Normativa ficticia','Texto ficticio','ficticio/disposicion.docx',
+                            :secuencia,:contratacion)
+                """), {
+                    "id": ids["disposicion"], "exp": ids["expediente"],
+                    "config": ids["configuracion"],
+                    "numero": f"E21B-DISP-{token[:12]}", "fecha": now,
+                    "op": f"E21B-{token[:12]}", "cuit": ids["cuit"],
+                    "secuencia": ids["documento_secuencia"],
+                    "contratacion": ids["contratacion"],
+                })
         return ids, now
 
     def _install_failing_history_trigger(self):
@@ -433,8 +435,8 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
                 self._assert_failure_rolls_back(case)
 
     def test_regularizacion_serializa_duplicados_y_revierte_si_falla_el_historial(self):
-        primero, _ = self._seed()
-        segundo, _ = self._seed()
+        primero, _ = self._seed(con_uc=False)
+        segundo, _ = self._seed(con_uc=False)
         ids = [primero["expediente"], segundo["expediente"]]
         repo = PostgresExpedienteRepository(self.factory)
         numero = f"FC03-C1-{uuid4()}"

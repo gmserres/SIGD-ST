@@ -18,11 +18,10 @@ class LoginCreate(BaseModel):
         return value
 
 
-class UsuarioCreate(BaseModel):
+class UsuarioDatos(BaseModel):
     nombre: str = Field(min_length=2, max_length=255)
     email: str = Field(max_length=320)
     rol: RolUsuario
-    password: str = Field(min_length=12, max_length=1024)
 
     @field_validator("nombre")
     @classmethod
@@ -41,6 +40,14 @@ class UsuarioCreate(BaseModel):
         return value
 
 
+class UsuarioCreate(UsuarioDatos):
+    password: str = Field(min_length=12, max_length=1024, repr=False)
+
+
+class UsuarioClaveUpdate(BaseModel):
+    password: str = Field(min_length=12, max_length=1024, repr=False)
+
+
 class UsuarioRead(BaseModel):
     id: str
     nombre: str
@@ -48,6 +55,7 @@ class UsuarioRead(BaseModel):
     rol: RolUsuario
     activo: bool
     creado_en: datetime
+    cambio_clave_pendiente: bool = False
 
 
 class UsuarioEstadoUpdate(BaseModel):

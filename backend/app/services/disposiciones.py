@@ -38,6 +38,7 @@ from app.services.control_proveedor_op_service import (
 )
 from app.services.historial import historial_service
 from app.core.settings import get_database_url
+from app.core.plantillas_documentales import PLANTILLA_TEXTO_FC, VERSION_TEXTO_FC
 from app.domain.disposicion import normalizar_numero_disposicion
 from app.infrastructure.database.repositories.borrador_disposicion_postgres import PostgresBorradorDisposicionRepository
 from app.infrastructure.database.session import crear_fabrica_sesiones, crear_motor
@@ -89,8 +90,8 @@ class DisposicionService:
     def __init__(self, repositorio=None) -> None:
         self._repositorio = repositorio
         self._borradores: dict[tuple[str, str], DisposicionRead] = {}
-        self._plantilla_fc = Path(__file__).resolve().parents[3] / "storage" / "templates" / "disposicion_fc_v2026.md"
-        self._plantilla_version = "Disposición FC 2026.2"
+        self._plantilla_fc = PLANTILLA_TEXTO_FC
+        self._plantilla_version = VERSION_TEXTO_FC
 
     def generar_borrador(
         self,

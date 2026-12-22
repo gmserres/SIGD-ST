@@ -1,4 +1,4 @@
-import { EstablecimientosAdmin, SelectorEstablecimiento, type Establecimiento } from './components/EstablecimientosAdmin';
+import { SelectorEstablecimiento, type Establecimiento } from './components/EstablecimientosAdmin';
 import { MesaControl, type ReferenciaMesa } from './components/MesaControl';
 import { RespaldoSuna, useVistaPng } from './components/RespaldoSuna';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -46,9 +46,8 @@ import { TextoDisposicion } from './components/disposiciones/TextoDisposicion';
 import { etiquetaFondoInterviniente } from './utils/fondos';
 import { esOPCandidata, estadoDisposicion } from './utils/disposicionesVista';
 import { ProveedorActualCard } from './components/proveedores/ProveedorActualCard';
-import { ProveedoresAdmin } from './components/proveedores/ProveedoresAdmin';
 import { CompletitudExpedienteCard } from './components/expedientes/CompletitudExpedienteCard';
-import { ConfiguracionInstitucional } from './components/expedientes/ConfiguracionInstitucional';
+import { Administracion } from './components/Administracion';
 import { rutaConfiguracion } from './api/configuracionInstitucional';
 import type { ParametrosInstitucionales } from './api/configuracionInstitucional';
 import { ContratacionesAltaTable } from './components/expedientes/ContratacionesAltaTable';
@@ -543,13 +542,17 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
   const registrarGuardiaBorrador = useCallback((guardia: typeof guardiaBorrador.current) => {
     guardiaBorrador.current = guardia;
   }, []);
-  function protegerNavegacion(continuar: () => void) {
+  const [administracionPendiente, setAdministracionPendiente] = useState(false);
+  function protegerNavegacion(continuar: () => void, cerrarSesion = false) {
+    if ((pantalla === 'administracion' || cerrarSesion) && administracionPendiente &&
+      !window.confirm(cerrarSesion ? 'Hay cambios pendientes. ¿Cerrar sesión y descartarlos?' :
+        'Hay cambios pendientes. ¿Salir de Administración y conservarlos sin guardar?')) return;
     ++consultaContinuidad.current;
     if (guardiaBorrador.current) guardiaBorrador.current(continuar);
     else continuar();
   }
   async function salirConGuardia() {
-    protegerNavegacion(() => { void onLogout(); });
+    protegerNavegacion(() => { void onLogout(); }, true);
   }
   const [tabDetalle, setTabDetalle] = useState<TabDetalle>('workflow');
   const [seccionDisposicion, setSeccionDisposicion] = useState<SeccionDisposicion>('general');
@@ -2922,7 +2925,9 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
           <button><Building2 aria-hidden="true" />SAE</button>
           <button><Building2 aria-hidden="true" />Infraestructura</button>
           <button><Bus aria-hidden="true" />Transporte</button>
-          <button className={pantalla === 'administracion' ? 'active' : ''} onClick={() => protegerNavegacion(() => setPantalla('administracion'))}><Settings aria-hidden="true" />Administración</button>
+          <button className={pantalla === 'administracion' ? 'active' : ''} onClick={() => {
+            if (pantalla !== 'administracion') protegerNavegacion(() => setPantalla('administracion'));
+          }}><Settings aria-hidden="true" />Administración</button>
         </nav>
 
         <div className="version">v1.0.0</div>
@@ -4548,49 +4553,13 @@ function App({ usuarioSesion, onLogout }: { usuarioSesion: UsuarioSesion; onLogo
           </section>
         )}
 
-        {pantalla === 'administracion' && (
-          <div className="administracion-page">
-            <section className="card administracion-summary">
-              <div className="card-title administracion-summary-heading">
-                <div>
-                  <h3>Administración</h3>
-                  <p className="muted">
-                    Configuración institucional y catálogos del sistema.
-                  </p>
-                </div>
-                <span className="badge blue">Configuración</span>
-              </div>
-
-              <div className="admin-grid">
-                <div>
-                  <strong>Parámetros institucionales</strong>
-                  <span>Datos del organismo, distrito y localidad.</span>
-                </div>
-                <div>
-                  <strong>Catálogos administrativos</strong>
-                  <span>Autoridades, resultados y datos auxiliares.</span>
-                </div>
-                <div>
-                  <strong>Fondos y Unidad de Contratación</strong>
-                  <span>Configuración institucional de fondos y UC.</span>
-                </div>
-                <div>
-                  <strong>Usuarios y plantillas</strong>
-                  <span>Permisos y plantillas documentales.</span>
-                </div>
-              </div>
-            </section>
-
-            {parametrosInstitucionales && <ConfiguracionInstitucional parametros={parametrosInstitucionales}
-              alActualizar={(parametros) => {
-                configurarZonaHorariaInstitucional(parametros.zona_horaria);
-                setParametrosInstitucionales(parametros);
-              }}
-              puedeGestionar={['ADMINISTRADOR', 'SECRETARIO_TECNICO'].includes(usuarioSesion.rol)} />}
-            {usuarioSesion.rol === 'ADMINISTRADOR' && <EstablecimientosAdmin actualizarCatalogo={() => void cargarCatalogosIntervencion()} />}
-            <ProveedoresAdmin puedeGestionar={usuarioSesion.rol === 'ADMINISTRADOR' || usuarioSesion.rol === 'SECRETARIO_TECNICO'} />
-          </div>
-        )}
+        <Administracion visible={pantalla === 'administracion'} rol={usuarioSesion.rol} usuarioId={usuarioSesion.id}
+          parametros={parametrosInstitucionales} alPendiente={setAdministracionPendiente}
+          alActualizar={(parametros) => {
+            configurarZonaHorariaInstitucional(parametros.zona_horaria);
+            setParametrosInstitucionales(parametros);
+          }}
+          actualizarCatalogo={() => void cargarCatalogosIntervencion()} />
       </section>
       <ChecklistFisicoModal
         open={mostrarChecklistFisico && !expedienteTerminal && puedeOperarDocumentos && tabDetalle === 'validacion'}

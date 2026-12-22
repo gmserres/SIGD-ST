@@ -62,7 +62,7 @@ class CierreContractualHttpPostgresTest(unittest.TestCase):
             ).one() == ("sigdst_fc03_test", "sigdst_fc03_upgrade_test")
             assert connection.exec_driver_sql(
                 "select version_num from alembic_version"
-            ).scalar_one() == "20261217_0036"
+            ).scalar_one() == "20261217_0038"
 
     @classmethod
     def tearDownClass(cls):

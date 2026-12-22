@@ -132,6 +132,21 @@ class ArchivosProtegidosTest(unittest.TestCase):
             self.assertEqual(self.client.get("/disposiciones/DISP-1/descargar", headers=self.headers).status_code, 404)
             generar.assert_not_called()
 
+    def test_descarga_emitida_preserva_bytes_si_cambian_los_recursos_del_catalogo(self):
+        ruta = "/disposiciones/DISP-1/descargar"
+        anterior = self.client.get(ruta, headers=self.headers)
+        self.assertEqual(anterior.status_code, 200)
+        with (
+            patch("app.core.plantillas_documentales.PLANTILLA_PRESENTACION", Path("otro-modelo.docx")),
+            patch("app.core.plantillas_documentales.VERSION_TEXTO_FC", "Versión sintética de prueba"),
+            patch("app.services.disposicion_docx.DisposicionDocxService.generar_docx_definitivo") as generar,
+        ):
+            posterior = self.client.get(ruta, headers=self.headers)
+        self.assertEqual(posterior.status_code, 200)
+        self.assertEqual(posterior.content, anterior.content)
+        self.assertEqual(posterior.content, self.docx.read_bytes())
+        generar.assert_not_called()
+
     def test_preview_autenticada_proyecta_el_borrador_guardado_sin_emision(self):
         ruta = self.ruta + "/disposicion/borrador/vista-previa"
         campos = {"visto": "VISTO", "considerando": "CONSIDERANDO", "dispone": "DISPONE"}

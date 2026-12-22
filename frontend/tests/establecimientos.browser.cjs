@@ -44,6 +44,7 @@ async function verificar() {
     await page.getByLabel('Contraseña').fill('prueba');
     await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
     await page.getByRole('button', { name: 'Administración', exact: true }).click();
+    await page.getByRole('button', { name: /^Catálogos administrativos/ }).click();
     const admin = page.getByRole('region', { name: 'Administración de establecimientos' });
     await admin.getByText('PRE-B1-005', { exact: true }).waitFor();
     await admin.getByRole('button', {name:'Nuevo establecimiento'}).click();
@@ -58,7 +59,7 @@ async function verificar() {
     await admin.getByText('Sin establecimientos para esta búsqueda.').waitFor();
     await buscar.fill('005');
     await admin.getByText('EP N° 5', { exact: true }).waitFor();
-    await admin.getByText('Carga inicial desde CSV').click();
+    await admin.getByRole('button', { name: 'Importar desde CSV' }).click();
     await admin.getByLabel('Archivo CSV UTF-8').setInputFiles({
       name: 'prueba.csv', mimeType: 'text/csv', buffer: Buffer.from('clave_provincial,nombre_completo,nombre_abreviado,tipo\nPRE-B1-006,Prueba,EP N° 6,EP'),
     });

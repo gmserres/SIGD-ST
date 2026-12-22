@@ -195,16 +195,15 @@ export function ProveedoresAdmin({ puedeGestionar }: { puedeGestionar: boolean }
   return (
     <>
       <section className="card proveedores-admin">
-        <div className="card-title proveedores-admin-heading">
+        <div className="card-title admin-catalogo-cabecera">
           <div>
-            <span className="eyebrow">Maestro persistente</span>
             <h3>Proveedores</h3>
             <p className="muted">
               Consulte y administre los proveedores habilitados para
               los circuitos administrativos.
             </p>
           </div>
-          {puedeGestionar && <div className="actions">
+          {puedeGestionar && <div className="admin-acciones">
           <button className="secondary" type="button" onClick={() => setImportando(true)}>Importar desde CSV</button>
           <button
             className="primary"

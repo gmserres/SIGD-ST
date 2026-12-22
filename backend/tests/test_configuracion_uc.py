@@ -103,12 +103,8 @@ class ConfiguracionUCTest(unittest.TestCase):
 
         self.assertEqual(configuracion.estado, "ESTADO_DE_PRUEBA")
 
-    def test_rechaza_configuracion_sin_rangos(self) -> None:
-        with self.assertRaisesRegex(
-            ValueError,
-            "debe contener al menos un rango",
-        ):
-            self._crear_configuracion(rangos=())
+    def test_valor_puede_existir_sin_rangos_normativos(self) -> None:
+        self.assertEqual(self._crear_configuracion(rangos=()).rangos, ())
 
     def test_rechaza_rango_con_limites_incoherentes(self) -> None:
         with self.assertRaisesRegex(

@@ -185,6 +185,12 @@ class ContratacionesService:
             ))
             if expediente is None or documento is None:
                 return (["No se encontró el expediente o la Liquidación de Pago analizada."], [])
+            if not documento.liquidacion_original:
+                try:
+                    _, fondo = self._ambito_liquidacion(session, expediente)
+                    self._validar_circuito_liquidacion(expediente, fondo)
+                except ContratacionConflictoError as error:
+                    return ([str(error)], [])
             if expediente.tipo_tramite != "FONDO_COMPENSADOR":
                 return ([], [])
             if documento.estado_op == "INVALIDADA":
@@ -420,7 +426,7 @@ class ContratacionesService:
             self._registrar_cambio_numero(session, documento, numero, actor, "REGULARIZACION_HISTORICA")
             self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
             documento.estado_op = "VIGENTE"
-            self._asociar_configuracion_analizada(expediente, analisis)
+            self._asociar_configuracion_analizada(session, expediente, analisis)
             proveedor = session.get(ProveedorModel, contratacion.proveedor_id)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             warning = None
@@ -453,6 +459,9 @@ class ContratacionesService:
                 raise KeyError(documento_id)
             if documento.estado_op == "INVALIDADA":
                 raise ContratacionConflictoError("La Liquidación de Pago está invalidada y no puede habilitar continuidad administrativa.")
+            if not documento.liquidacion_original:
+                _, fondo = self._ambito_liquidacion(session, expediente)
+                self._validar_circuito_liquidacion(expediente, fondo)
             importe_bruto = getattr(analisis, "importe_bruto", None)
             cuit_analisis = getattr(analisis, "cuit", None)
             if importe_bruto is None or importe_bruto <= 0 or not cuit_analisis:
@@ -478,7 +487,7 @@ class ContratacionesService:
                 if numero and not documento.liquidacion_original:
                     self._fijar_liquidacion(session, expediente, documento, numero, analisis.liquidacion)
                 documento.estado_op = "PENDIENTE_IDENTIFICACION" if identificacion_pendiente else "VIGENTE"
-                self._asociar_configuracion_analizada(expediente, analisis)
+                self._asociar_configuracion_analizada(session, expediente, analisis)
                 session.commit()
                 return self._advertencia_identificacion(identificacion_pendiente)
             contratacion = session.scalar(select(ContratacionModel).where(
@@ -525,7 +534,7 @@ class ContratacionesService:
                 if documento.ejercicio_imputacion is None:
                     documento.ejercicio_imputacion = analisis.ejercicio_imputacion
             else:
-                self._asociar_configuracion_analizada(expediente, analisis)
+                self._asociar_configuracion_analizada(session, expediente, analisis)
             razon_op = (getattr(analisis, "proveedor", None) or "").strip().casefold()
             razon_contratada = session.get(ProveedorModel, contratacion.proveedor_id)
             warning = self._advertencia_identificacion(identificacion_pendiente)
@@ -536,12 +545,19 @@ class ContratacionesService:
             return warning
 
     @staticmethod
-    def _asociar_configuracion_analizada(expediente, analisis: AnalisisOPRead) -> None:
+    def _asociar_configuracion_analizada(session, expediente, analisis: AnalisisOPRead) -> None:
         candidata = getattr(analisis, "configuracion_uc_candidata", None)
         if candidata is None:
             return
         if expediente.configuracion_uc_id not in (None, candidata):
             raise ContratacionConflictoError("La configuración UC cambió durante el análisis. Volvé a analizar la Liquidación de Pago.")
+        if expediente.configuracion_uc_id is None:
+            session.get(ParametrosInstitucionalesModel, 1, with_for_update=True)
+            uc = session.get(ConfiguracionUCModel, candidata)
+            referencia = expediente.creado.date()
+            if (uc is None or uc.fecha_inicio_vigencia > referencia
+                    or (uc.fecha_fin_vigencia and uc.fecha_fin_vigencia < referencia)):
+                raise ContratacionConflictoError("La configuración UC cambió durante el análisis. Volvé a analizar la Liquidación de Pago.")
         expediente.configuracion_uc_id = candidata
 
     @staticmethod
@@ -616,6 +632,7 @@ class ContratacionesService:
 
     def _fijar_liquidacion(self, session, expediente, documento, numero, original):
         distrito, fondo = self._ambito_liquidacion(session, expediente)
+        self._validar_circuito_liquidacion(expediente, fondo)
         if distrito is None:
             raise ContratacionConflictoError("Configurá el distrito institucional antes de identificar la Liquidación de Pago.")
         # Serializa altas e invalidaciones del mismo identificador entre expedientes.
@@ -632,6 +649,13 @@ class ContratacionesService:
         documento.liquidacion_original = original
         documento.liquidacion_distrito = distrito
         documento.liquidacion_fondo = fondo
+
+    @staticmethod
+    def _validar_circuito_liquidacion(expediente, fondo):
+        if expediente.tipo_tramite != "FONDO_COMPENSADOR" or fondo != "FONDO_COMPENSADOR":
+            raise ContratacionConflictoError(
+                "El circuito de Liquidaciones de Pago solo está implementado para Fondo Compensador."
+            )
 
     def regularizar_identificacion_op(
         self, expediente_id: str, documento_id: str,

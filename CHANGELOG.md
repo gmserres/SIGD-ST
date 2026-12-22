@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## ADM-01-E
+
+- Regresión integral de Administración e instalación aislada desde PostgreSQL vacío hasta `20261217_0038`. Se comprobó el bloqueo sin rangos de UC y el circuito sintético de Fondo Compensador hasta archivo con recuperación idéntica del Word emitido.
+- Se recuperó la formulación individual de DF-ADM-04 a DF-ADM-06 y se verificó su correspondencia con la implementación. Secretaría Técnica aprobó E1 y E2 y autorizó E3 sujeto a los controles de integración.
+
+## ADM-01-D2
+
+- Secretaría Técnica aprobó de forma definitiva el catálogo de solo consulta, sus metadatos, permisos e inmutabilidad documental el 22/12/2026. Fondo Compensador muestra un modelo textual versionado y un recurso Word sin versión propia registrada.
+- OBS-01 aprobada. Usuarios y Plantillas documentales se presentan por separado y la regresión de Usuarios en Chrome quedó completada. Alembic permanece en `20261217_0038`.
+
+## ADM-01-D1
+
+- Secretaría Técnica aprobó funcionalmente la gestión de usuarios tras ocho pruebas manuales. Se ajustó el espaciado de formularios y se diferenció el detalle expandido del historial.
+- ADM-01-D1 cerrada con conformidad visual definitiva del 22/12/2026. La recuperación excepcional del administrador sintético quedó auditada en la actuación 17 y preservó los usuarios y la auditoría previa.
+- La presentación de valores anteriores y posteriores queda como referencia para una mejora transversal de auditoría. Plantillas queda pendiente y la integración se reserva para ADM-01-E.
+
+## ADM-01-C3
+
+- Secretaría Técnica dio por satisfecha la validación integrada de Fondos y Unidad de Contratación con la evidencia acumulada de ADM-01-C1 y ADM-01-C2.
+
+## ADM-01-C2
+
+- Secretaría Técnica aprobó DF-ADM-03 a DF-ADM-06 y la vista de consulta del catálogo institucional FC, CUFP, SAE y FP. Fondo Compensador conserva el único circuito disponible. OTRO permanece como clasificación interna.
+- La identificación de nuevas liquidaciones queda limitada al circuito de Fondo Compensador. Se preservan las referencias históricas y la unicidad por distrito, fondo y número canónico.
+- Se alinearon verticalmente los títulos y el botón de regreso en el encabezado compartido de Administración. Queda pendiente confirmar posibles series paralelas de SICOINCE. La integración se reserva para ADM-01-E.
+
+## ADM-01-C1
+
+- Secretaría Técnica aprobó V01–V08 y los ajustes finales de consulta y auditoría de UC. La integración se reserva para ADM-01-E.
+- El alta solicita normativa, valor, fecha desde y organismo emisor. Tras la confirmación, el sistema guarda en una transacción el cierre de la vigencia anterior, el nuevo valor y la auditoría. La revisión Alembic `20261217_0037` impide vigencias superpuestas.
+- Los valores nuevos conservan automáticamente los rangos y fundamentos existentes. La administración de rangos y la visualización de equivalencias monetarias quedan para N-01. La presentación amigable del detalle JSON queda como mejora transversal de auditoría.
+
+## ADM-01-A y ADM-01-B
+
+- Relevamiento y reorganización de Administración en cuatro secciones independientes, con ficha institucional, catálogos alternables y configuración UC en su propia sección.
+- Secretaría Técnica aprobó la interfaz y navegación de ADM-01-B. OBS-01 a OBS-04 verificadas manualmente, OBS-05 diferida a ADM-01-C y OBS-06 descartada. La integración se reserva para ADM-01-E.
+
 ## PRE-01-B2.2-B — B22-CIERRE-01
 
 - Cierre técnico y funcional tras la aceptación de B22-V01 a V06 y la conformidad manual de V04 del 19/12/2026. B22-INC-01 aceptada integralmente.

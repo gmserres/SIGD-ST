@@ -1,48 +1,131 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { formatearFechaHoraArgentina } from '../../utils/fechas';
 import { apiRequest } from '../../api/apiError';
 import { rutaConfiguracion } from '../../api/configuracionInstitucional';
 import type { ParametrosInstitucionales } from '../../api/configuracionInstitucional';
 
-type Rango = {
-  limite_inferior: string; limite_superior: string; limite_inferior_inclusivo: boolean;
-  limite_superior_inclusivo: boolean; procedimiento: string; articulo: string; inciso: string; referencia_normativa: string;
+type UC = { id_configuracion: string; valor_uc: string; moneda: string; resolucion: string; organismo_emisor: string; estado: string;
+  fecha_inicio_vigencia: string; fecha_fin_vigencia: string | null };
+type Actuacion = {
+  accion: string; registrada_en: string; usuario_id: string; usuario_nombre?: string | null; motivo: string;
+  anterior: { fecha_fin_vigencia?: string | null } | null; nuevo: { fecha_fin_vigencia?: string | null };
 };
-type UC = { id_configuracion: string; valor_uc: string; moneda: string; resolucion: string; organismo_emisor: string;
-  fecha_inicio_vigencia: string; fecha_fin_vigencia: string | null; rangos: Rango[] };
-type Actuacion = { accion: string; registrada_en: string; usuario_id: string; motivo: string; anterior: object | null; nuevo: object };
-import { formatearFechaHoraArgentina } from '../../utils/fechas';
+
 
 const campos = {
   organismo: 'Denominación', codigo_distrito: 'Código de distrito', distrito: 'Distrito', localidad: 'Localidad de emisión',
   provincia: 'Provincia', dependencia: 'Dependencia', moneda: 'Moneda', zona_horaria: 'Zona horaria',
 } as const;
-const camposUC = { valor_uc: 'Valor UC', resolucion: 'Resolución', organismo_emisor: 'Organismo emisor',
-  fecha_inicio_vigencia: 'Desde', fecha_fin_vigencia: 'Hasta' } as const;
-const camposRango = { limite_inferior: 'Límite inferior', limite_superior: 'Límite superior',
-  procedimiento: 'Procedimiento', articulo: 'Artículo', inciso: 'Inciso', referencia_normativa: 'Fundamento' } as const;
-const rangoVacio: Rango = { limite_inferior: '', limite_superior: '', limite_inferior_inclusivo: true,
-  limite_superior_inclusivo: true, procedimiento: '', articulo: '', inciso: '', referencia_normativa: '' };
-const ucVacia = { valor_uc: '', resolucion: '', organismo_emisor: '', fecha_inicio_vigencia: '', fecha_fin_vigencia: '' };
+const camposUC = { resolucion: 'Normativa', valor_uc: 'Valor de la UC', fecha_inicio_vigencia: 'Fecha desde',
+  organismo_emisor: 'Organismo emisor' } as const;
+const ucVacia = { valor_uc: '', resolucion: '', organismo_emisor: '', fecha_inicio_vigencia: '' };
+type PlanUC = {
+  anterior: UC | null; fecha_fin_anterior: string | null;
+  nuevo: typeof ucVacia & { moneda: string }; fecha_institucional: string;
+};
+const fechaVisible = (fecha: string | null) => fecha?.split('-').reverse().join('/') ?? 'Sin vencimiento';
+const valorVisible = (valor: string, moneda: string) =>
+  new Intl.NumberFormat('es-AR', moneda === 'ARS' ? {
+    style: 'currency', currency: moneda, minimumFractionDigits: 2, maximumFractionDigits: 4,
+  } : { maximumFractionDigits: 4 }).format(Number(valor)) + (moneda === 'ARS' ? '' : ' ' + moneda);
 const opciones = (method: string, body: object) => ({ method, body: JSON.stringify(body) });
 
-export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActualizar }: {
-  parametros: ParametrosInstitucionales; puedeGestionar: boolean; alActualizar: (nuevos: ParametrosInstitucionales) => void;
+export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActualizar, alPendiente }: {
+  parametros: ParametrosInstitucionales; puedeGestionar: boolean;
+  alActualizar: (nuevos: ParametrosInstitucionales) => void; alPendiente: (pendiente: boolean) => void;
 }) {
-  const [datos, setDatos] = useState(parametros);
+  const [borrador, setBorrador] = useState<ParametrosInstitucionales | null>(null);
   const [motivo, setMotivo] = useState('');
-  const [motivoUC, setMotivoUC] = useState('');
+  const [error, setError] = useState('');
+  const [mensaje, setMensaje] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const datos = borrador ?? parametros;
+  const formularioId = useId();
+  const pendiente = borrador !== null && (JSON.stringify(borrador) !== JSON.stringify(parametros) || Boolean(motivo));
+  useEffect(() => alPendiente(pendiente || ocupado), [alPendiente, ocupado, pendiente]);
+
+  function cancelar() {
+    if (pendiente && !window.confirm('¿Descartar los cambios pendientes de los parámetros?')) return;
+    setBorrador(null);
+    setMotivo('');
+    setError('');
+  }
+
+  async function ejecutar(operacion: () => Promise<void>) {
+    setOcupado(true); setError(''); setMensaje('');
+    try { await operacion(); }
+    catch (causa) { setError(causa instanceof Error ? causa.message : 'No se pudo completar la operación.'); }
+    finally { setOcupado(false); }
+  }
+
+  return <section className="card">
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {mensaje && <p role="status" className="notice ok">{mensaje}</p>}
+    {borrador && puedeGestionar ? <form id={formularioId} onSubmit={(evento) => {
+      evento.preventDefault();
+      void ejecutar(async () => {
+        const guardado = await apiRequest<ParametrosInstitucionales>(rutaConfiguracion + '/parametros',
+          opciones('PUT', { ...datos, motivo }));
+        alActualizar(guardado);
+        setBorrador(null);
+        setMotivo('');
+        setMensaje('Parámetros guardados.');
+      });
+    }}>
+      <fieldset disabled={ocupado} className="admin-parametros-grid">
+        {Object.entries(campos).map(([llave, titulo]) => {
+          const campo = llave as keyof typeof campos;
+          return <label key={campo} className={campo === 'organismo' || campo === 'zona_horaria' ? 'admin-campo-amplio' : ''}>
+            {titulo}<input required value={datos[campo]}
+              onChange={(evento) => setBorrador({ ...datos, [campo]: evento.target.value })} />
+          </label>;
+        })}
+        <label className="admin-ejercicio">Ejercicio vigente<input type="number" min={1900} max={9999} required value={datos.ejercicio || ''}
+          onChange={(evento) => setBorrador({ ...datos, ejercicio: Number(evento.target.value) })} /></label>
+        <label className="admin-campo-amplio">Motivo<input required value={motivo}
+          onChange={(evento) => setMotivo(evento.target.value)} /></label>
+      </fieldset>
+    </form> :
+      <dl className="admin-parametros-grid">
+        {Object.entries(campos).map(([campo, titulo]) => <div key={campo}
+          className={campo === 'organismo' || campo === 'zona_horaria' ? 'admin-campo-amplio' : ''}>
+          <dt>{titulo}</dt><dd>{parametros[campo as keyof typeof campos]}</dd>
+        </div>)}
+        <div><dt>Ejercicio vigente</dt><dd>{parametros.ejercicio}</dd></div>
+      </dl>
+    }
+    {puedeGestionar && <HistorialConfiguracion acciones={borrador ? <>
+      <button type="button" className="secondary" disabled={ocupado} onClick={cancelar}>Cancelar</button>
+      <button type="submit" form={formularioId} className="primary" disabled={ocupado}>Guardar parámetros</button>
+    </> : <button type="button" className="primary"
+      onClick={() => { setMensaje(''); setBorrador(parametros); }}>Editar parámetros</button>} />}
+  </section>;
+}
+
+export function ConfiguracionUC({ moneda, puedeGestionar, alPendiente }: {
+  moneda: string; puedeGestionar: boolean; alPendiente: (pendiente: boolean) => void;
+}) {
   const [lista, setLista] = useState<UC[]>([]);
-  const [historial, setHistorial] = useState<Actuacion[] | null>(null);
+  const [hoy, setHoy] = useState('');
+  const [consulta, setConsulta] = useState<{ fecha: string; valor?: UC }>();
+  const [editando, setEditando] = useState(false);
+  const [plan, setPlan] = useState<PlanUC | null>(null);
   const [nueva, setNueva] = useState(ucVacia);
-  const [rangos, setRangos] = useState([rangoVacio]);
   const [fecha, setFecha] = useState('');
-  const [cierre, setCierre] = useState({ id: '', fecha_fin_vigencia: '', motivo: '' });
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
-  async function consultar(dia = '') {
-    setLista(await apiRequest<UC[]>(rutaConfiguracion + '/uc' + (dia ? '?fecha=' + dia : '')));
+  const pendiente = nueva !== ucVacia;
+  useEffect(() => alPendiente(pendiente || ocupado), [alPendiente, ocupado, pendiente]);
+
+  async function consultar() {
+    const [valores, fechaInstitucional] = await Promise.all([
+      apiRequest<UC[]>(rutaConfiguracion + '/uc'),
+      apiRequest<string>(rutaConfiguracion + '/uc/fecha-institucional'),
+    ]);
+    setLista([...valores].sort((a, b) => b.fecha_inicio_vigencia.localeCompare(a.fecha_inicio_vigencia)));
+    setHoy(fechaInstitucional);
   }
   useEffect(() => {
     void consultar().catch((causa: unknown) => setError(causa instanceof Error ? causa.message : 'No se pudo consultar la UC.'));
@@ -55,87 +138,125 @@ export function ConfiguracionInstitucional({ parametros, puedeGestionar, alActua
     finally { setOcupado(false); }
   }
 
-  return <section className="card">
-    <h3>Configuración institucional</h3>
+  return <section className="card admin-uc">
     {error && <p role="alert" className="notice error">{error}</p>}
     {mensaje && <p role="status" className="notice ok">{mensaje}</p>}
-    <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
-      const guardado = await apiRequest<ParametrosInstitucionales>(rutaConfiguracion + '/parametros',
-        opciones('PUT', { ...datos, motivo }));
-      alActualizar(guardado); setDatos(guardado); setMotivo(''); setMensaje('Parámetros guardados.');
+    <h4>Valor vigente de la UC</h4>
+    {hoy && (() => {
+      const vigente = lista.find((uc) => uc.estado === 'VIGENTE' && uc.fecha_inicio_vigencia <= hoy &&
+        (!uc.fecha_fin_vigencia || hoy <= uc.fecha_fin_vigencia));
+      return vigente ? <>
+        <p className="admin-uc-importe"><strong>{valorVisible(vigente.valor_uc, vigente.moneda)}</strong></p>
+        <dl className="admin-parametros-grid">
+          <div><dt>Normativa</dt><dd>{vigente.resolucion}</dd></div>
+          <div><dt>Organismo emisor</dt><dd>{vigente.organismo_emisor}</dd></div>
+          <div><dt>Vigente desde</dt><dd>{fechaVisible(vigente.fecha_inicio_vigencia)}</dd></div>
+          <div><dt>Vigente hasta</dt><dd>{fechaVisible(vigente.fecha_fin_vigencia)}</dd></div>
+        </dl>
+      </> :
+        <p>Sin valor aplicable al {fechaVisible(hoy)}.</p>;
+    })()}
+    {puedeGestionar && !editando && <button type="button" className="primary" onClick={() => setEditando(true)}>+ Nuevo valor de la UC</button>}
+    <form className="admin-acciones admin-uc-consulta" onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
+      const valores = await apiRequest<UC[]>(rutaConfiguracion + '/uc?fecha=' + fecha);
+      setConsulta({ fecha, valor: valores[0] });
     }); }}>
-      <fieldset disabled={!puedeGestionar || ocupado}>
-        {Object.entries(campos).map(([llave, titulo]) => {
-          const campo = llave as keyof typeof campos;
-          return <label key={campo}>{titulo}<input required value={datos[campo]}
-            onChange={(evento) => setDatos({ ...datos, [campo]: evento.target.value })} /></label>;
-        })}
-        <label>Ejercicio vigente<input type="number" min={1900} max={9999} required value={datos.ejercicio || ''}
-          onChange={(evento) => setDatos({ ...datos, ejercicio: Number(evento.target.value) })} /></label>
-        {puedeGestionar && <><label>Motivo<input required value={motivo} onChange={(evento) => setMotivo(evento.target.value)} /></label>
-          <button className="primary">Guardar parámetros</button></>}
-      </fieldset>
+      <label>Consultar valor de la UC a la fecha:<input type="date" required value={fecha} onChange={(evento) => setFecha(evento.target.value)} /></label>
+      <button className="secondary" disabled={ocupado}>Consultar</button>
     </form>
-    <h4>Unidad de Contratación</h4>
-    <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(() => consultar(fecha)); }}>
-      <label>Configuración aplicable a fecha<input type="date" value={fecha} onChange={(evento) => setFecha(evento.target.value)} /></label>
-      <button disabled={ocupado}>Consultar</button>
-      <button type="button" disabled={ocupado} onClick={() => { setFecha(''); void ejecutar(() => consultar()); }}>Ver todas las vigencias</button>
-    </form>
-    {!lista.length && <p>Sin configuración UC para la consulta.</p>}
-    {lista.map((uc) => <details key={uc.id_configuracion}>
-      <summary>{uc.resolucion} · {uc.valor_uc} {uc.moneda} · {uc.fecha_inicio_vigencia} a {uc.fecha_fin_vigencia ?? 'sin fin'}</summary>
-      <p>{uc.organismo_emisor}</p>
-      <ul>{uc.rangos.map((rango, indice) => <li key={indice}>
-        {rango.procedimiento} · {rango.limite_inferior_inclusivo ? '[' : '('}{rango.limite_inferior}, {rango.limite_superior}{rango.limite_superior_inclusivo ? ']' : ')'} UC · Art. {rango.articulo} inc. {rango.inciso} · {rango.referencia_normativa}
-      </li>)}</ul>
-      {puedeGestionar && <button type="button" onClick={() => setCierre({ id: uc.id_configuracion, fecha_fin_vigencia: uc.fecha_fin_vigencia ?? '', motivo: '' })}>Editar fin de vigencia</button>}
-    </details>)}
-    {puedeGestionar && cierre.id && <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
-      await apiRequest(rutaConfiguracion + '/uc/' + cierre.id + '/vigencia', opciones('PATCH', { fecha_fin_vigencia: cierre.fecha_fin_vigencia, motivo: cierre.motivo }));
-      setCierre({ id: '', fecha_fin_vigencia: '', motivo: '' }); await consultar(fecha); setMensaje('Vigencia actualizada.');
-    }); }}>
-      <label>Fin de vigencia<input type="date" required value={cierre.fecha_fin_vigencia} onChange={(evento) => setCierre({ ...cierre, fecha_fin_vigencia: evento.target.value })} /></label>
-      <label>Motivo de vigencia<input required value={cierre.motivo} onChange={(evento) => setCierre({ ...cierre, motivo: evento.target.value })} /></label>
-      <button disabled={ocupado}>Guardar vigencia</button>
-    </form>}
-    {puedeGestionar && <details>
-      <summary>Registrar configuración UC</summary>
+    {consulta && <p role="status">{fechaVisible(consulta.fecha)} · {consulta.valor ?
+      valorVisible(consulta.valor.valor_uc, consulta.valor.moneda) + ' · ' + consulta.valor.resolucion : 'Sin valor aplicable'}</p>}
+    <h4>Historial de valores y vigencias</h4>
+    <table className="admin-uc-vigencias">
+      <thead><tr><th>Normativa</th><th>Organismo</th><th>Valor UC</th><th>Desde</th><th>Hasta</th><th>Estado</th></tr></thead>
+      <tbody>{lista.map((uc) => <tr key={uc.id_configuracion}>
+        <td>{uc.resolucion}</td><td>{uc.organismo_emisor}</td><td>{valorVisible(uc.valor_uc, uc.moneda)}</td>
+        <td>{fechaVisible(uc.fecha_inicio_vigencia)}</td><td>{fechaVisible(uc.fecha_fin_vigencia)}</td>
+        <td>{hoy && (uc.estado !== 'VIGENTE' ? 'Histórica' : uc.fecha_inicio_vigencia > hoy ? 'Futura' :
+          uc.fecha_fin_vigencia && uc.fecha_fin_vigencia < hoy ? 'Histórica' : 'Vigente')}</td>
+      </tr>)}</tbody>
+    </table>
+    {puedeGestionar && editando && !plan && <section>
+      <h4>Nuevo valor de la UC</h4>
       <form onSubmit={(evento) => { evento.preventDefault(); void ejecutar(async () => {
-        await apiRequest(rutaConfiguracion + '/uc', opciones('POST', {
-          ...nueva, fecha_fin_vigencia: nueva.fecha_fin_vigencia || null, moneda: parametros.moneda, rangos, motivo: motivoUC,
-        }));
-        setNueva(ucVacia); setMotivoUC(''); setRangos([rangoVacio]); await consultar(fecha); setMensaje('Configuración UC registrada.');
+        setPlan(await apiRequest<PlanUC>(rutaConfiguracion + '/uc/previsualizacion', opciones('POST', {
+          ...nueva, valor_uc: nueva.valor_uc.trim().replace(',', '.'), moneda,
+        })));
       }); }}>
+        <div className="admin-parametros-grid">
         {Object.entries(camposUC).map(([llave, titulo]) => {
           const campo = llave as keyof typeof camposUC;
-          return <label key={campo}>{titulo}<input required={campo !== 'fecha_fin_vigencia'}
+          return <label key={campo}>{titulo}<input required inputMode={campo === 'valor_uc' ? 'decimal' : undefined}
             type={campo.startsWith('fecha_') ? 'date' : 'text'} value={nueva[campo]}
             onChange={(evento) => setNueva({ ...nueva, [campo]: evento.target.value })} /></label>;
         })}
-        {rangos.map((rango, indice) => <fieldset key={indice}><legend>Rango {indice + 1}</legend>
-          {Object.entries(camposRango).map(([llave, titulo]) => {
-            const campo = llave as keyof typeof camposRango;
-            return <label key={campo}>{titulo}<input required value={rango[campo]}
-              onChange={(evento) => setRangos(rangos.map((item, i) => i === indice ? { ...item, [campo]: evento.target.value } : item))} /></label>;
-          })}
-          {(['limite_inferior_inclusivo', 'limite_superior_inclusivo'] as const).map((campo) =>
-            <label key={campo}><input type="checkbox" checked={rango[campo]}
-              onChange={(evento) => setRangos(rangos.map((item, i) => i === indice ? { ...item, [campo]: evento.target.checked } : item))} />
-              {campo === 'limite_inferior_inclusivo' ? 'Incluye el límite inferior' : 'Incluye el límite superior'}</label>)}
-          {rangos.length > 1 && <button type="button" onClick={() => setRangos(rangos.filter((_, i) => i !== indice))}>Quitar rango</button>}
-        </fieldset>)}
-        <button type="button" onClick={() => setRangos([...rangos, rangoVacio])}>Agregar rango</button>
-        <label>Motivo del alta UC<input required value={motivoUC} onChange={(evento) => setMotivoUC(evento.target.value)} /></label>
-        <button className="primary" disabled={ocupado}>Registrar UC</button>
+        </div>
+        <button className="primary" disabled={ocupado}>Revisar nuevo valor</button>
+        <button type="button" className="secondary" disabled={ocupado} onClick={() => {
+          if (pendiente && !window.confirm('¿Descartar el nuevo valor sin registrar?')) return;
+          setEditando(false); setNueva(ucVacia);
+        }}>Cancelar</button>
       </form>
-    </details>}
-    {puedeGestionar && <button type="button" disabled={ocupado} onClick={() => void ejecutar(async () => {
-      setHistorial(await apiRequest<Actuacion[]>(rutaConfiguracion + '/configuracion/historial'));
-    })}>Consultar historial de configuración</button>}
-    {historial && <ul>{historial.map((item, indice) => <li key={indice}><details>
-      <summary>{item.accion} · {formatearFechaHoraArgentina(item.registrada_en, true, { segundos: true })} · {item.motivo}</summary>
-      <p>Usuario {item.usuario_id}</p><pre>{JSON.stringify({ anterior: item.anterior, nuevo: item.nuevo }, null, 2)}</pre>
-    </details></li>)}</ul>}
+    </section>}
+    {plan && <section aria-label="Confirmar nuevo valor de la UC">
+      <h4>Confirmar nuevo valor de la UC</h4>
+      {plan.anterior ? <p>Valor anterior {valorVisible(plan.anterior.valor_uc, plan.anterior.moneda)}
+        {' · '}{fechaVisible(plan.anterior.fecha_inicio_vigencia)} a {fechaVisible(plan.fecha_fin_anterior)}</p> :
+        <p>Primer valor registrado.</p>}
+      <p>Nuevo valor {valorVisible(plan.nuevo.valor_uc, plan.nuevo.moneda)}
+        {' · '}{fechaVisible(plan.nuevo.fecha_inicio_vigencia)} a Sin vencimiento</p>
+      {plan.anterior && <p>Variación {((Number(plan.nuevo.valor_uc) / Number(plan.anterior.valor_uc) - 1) * 100)
+        .toLocaleString('es-AR', { signDisplay: 'always', maximumFractionDigits: 2 })} %</p>}
+      <p>Se conservarán los rangos y fundamentos existentes. Al confirmar se volverán a comprobar las vigencias y las liquidaciones afectadas.</p>
+      <div className="admin-acciones">
+        <button type="button" className="secondary" disabled={ocupado} onClick={() => setPlan(null)}>Cancelar confirmación</button>
+        <button type="button" className="primary" disabled={ocupado} onClick={() => void ejecutar(async () => {
+          await apiRequest(rutaConfiguracion + '/uc', opciones('POST', { plan }));
+          setPlan(null); setEditando(false); setNueva(ucVacia);
+          await consultar(); setMensaje('Nuevo valor de la UC registrado.');
+        })}>Confirmar nuevo valor</button>
+      </div>
+    </section>}
+    {puedeGestionar && <HistorialConfiguracion />}
   </section>;
+}
+
+function tituloActuacion(item: Actuacion) {
+  if (item.accion === 'ALTA_UC') return 'Alta de nuevo valor de la UC';
+  if (item.accion === 'VIGENCIA_UC') {
+    return item.anterior?.fecha_fin_vigencia === null && item.nuevo.fecha_fin_vigencia
+      ? 'Cierre de vigencia anterior' : 'Ajuste de fin de vigencia';
+  }
+  return item.accion;
+}
+
+function HistorialConfiguracion({ acciones }: { acciones?: ReactNode }) {
+  const [historial, setHistorial] = useState<Actuacion[] | null>(null);
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  async function ejecutar(operacion: () => Promise<void>) {
+    setOcupado(true);
+    setError('');
+    try { await operacion(); }
+    catch (causa) { setError(causa instanceof Error ? causa.message : 'No se pudo consultar el historial.'); }
+    finally { setOcupado(false); }
+  }
+
+  return <div className="admin-historial">
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {historial?.length === 0 && <p>Sin cambios registrados.</p>}
+    <div className="admin-acciones">
+      {acciones}
+      <button type="button" className="secondary" disabled={ocupado} onClick={() => void ejecutar(async () => {
+        setHistorial(await apiRequest<Actuacion[]>(rutaConfiguracion + '/configuracion/historial'));
+      })}>Consultar historial de configuración</button>
+    </div>
+    {historial && <ul>{historial.map((item, indice) => <li key={indice}><details>
+      <summary>{tituloActuacion(item)} · {formatearFechaHoraArgentina(item.registrada_en, true, { segundos: true })} · {item.motivo}</summary>
+      <p>Usuario {item.usuario_nombre?.trim() || item.usuario_id}
+        {item.usuario_nombre?.trim() && <> · ID <code>{item.usuario_id}</code></>}</p>
+      <pre>{JSON.stringify({ anterior: item.anterior, nuevo: item.nuevo }, (clave, valor: unknown) => clave === 'rangos' ? undefined : valor, 2)}</pre>
+    </details></li>)}</ul>}
+  </div>;
 }

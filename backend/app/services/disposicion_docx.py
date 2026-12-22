@@ -18,14 +18,12 @@ from docx.oxml.ns import qn
 
 from app.services.disposiciones import disposicion_service
 from app.composition.expediente import expediente_service
+from app.core.plantillas_documentales import PLANTILLA_PRESENTACION
 from app.services.historial import historial_service
 from app.services.template_engine import formatear_moneda
 from app.modules.documentos.extractor_datos import normalizar_importe
 
 
-# Derivada de DISPOSICION_OFICIAL_FC_2026_BASE(1).docx. Conserva la
-# configuración de página y el membrete del maestro con campos de presentación.
-PLANTILLA_PRESENTACION = Path(__file__).resolve().parents[3] / "storage/templates/disposicion_fc_presentacion.docx"
 ARTICULO = re.compile(r"^(ART[ÍI]CULO\s+([1-5])\s*[°ºo]?\s*[.:-]?)\s*", re.IGNORECASE)
 
 
