@@ -487,6 +487,17 @@ dialog.d-modal[open] { display: flex; flex-direction: column; gap: 8px; overflow
 .admin-catalogo-cabecera .admin-acciones > button { min-height: 40px; padding: 10px 15px; font: inherit; font-weight: 700; }
 .admin-historial { margin-top: 12px; }
 .admin-historial pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-usuarios-formulario label { display: grid; gap: 7px; }
+.admin-usuarios-historial > details {
+  margin-block: 8px;
+  border: 1px solid #dbe1ea;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.admin-usuarios-historial summary { padding: 8px 12px; cursor: pointer; }
+.admin-usuarios-historial details[open] > summary { background: #f1f5f9; border-radius: 8px 8px 0 0; }
+.admin-usuarios-historial-detalle { padding: 4px 12px; border-top: 1px solid #dbe1ea; }
+.admin-usuarios-historial-detalle p { margin-block: 6px; }
 .admin-fondos { margin-bottom: 12px; }
 .admin-uc-importe { font-size: 1.55rem; margin: .4rem 0 .85rem; }
 .admin-uc-consulta { align-items: end; }

@@ -9,6 +9,7 @@ export type UsuarioSesion = {
   email: string;
   rol: 'ADMINISTRADOR' | 'SECRETARIO_TECNICO' | 'OPERADOR' | 'CONSULTA';
   activo: boolean;
+  cambio_clave_pendiente?: boolean;
 };
 
 export function getToken(): string | null {

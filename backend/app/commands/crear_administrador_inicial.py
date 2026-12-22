@@ -14,7 +14,7 @@ def main() -> None:
     try:
         usuario = auth_service.crear_usuario(UsuarioCreate(
             nombre=nombre, email=email, password=password, rol=RolUsuario.ADMINISTRADOR
-        ))
+        ), temporal=True)
     except EmailDuplicadoError as exc:
         raise SystemExit(str(exc)) from exc
     print(f"Administrador creado: {usuario.email}")

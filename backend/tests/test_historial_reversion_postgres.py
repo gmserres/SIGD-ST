@@ -73,7 +73,7 @@ class HistorialReversionOperacionesPostgresTest(unittest.TestCase):
                 connection.exec_driver_sql(
                     "select version_num from alembic_version"
                 ).scalar_one(),
-                "20261217_0037",
+                "20261217_0038",
             )
         self.factory = sessionmaker(bind=self.engine, expire_on_commit=False)
         registrar_hooks_historial_transaccional()

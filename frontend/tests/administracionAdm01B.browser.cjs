@@ -164,7 +164,8 @@ async function verificar() {
       await boton('Volver a Administración').click();
       await boton(/^Usuarios y plantillas/).click();
       await verificarCabecera();
-      await pagina.getByText(/gestión de usuarios y plantillas aún no está disponible/).waitFor();
+      if (rol === 'ADMINISTRADOR') await boton('+ Nuevo usuario').waitFor();
+      else await pagina.getByText(/gestión de usuarios requiere el rol Administrador/).waitFor();
       assert.equal(await pagina.getByRole('heading', { name: 'Valor vigente de la UC' }).isVisible(), false);
       await capturar('06-usuarios-plantillas');
       await boton('Expedientes').click();

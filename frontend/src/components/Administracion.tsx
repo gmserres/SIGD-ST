@@ -4,6 +4,7 @@ import type { ParametrosInstitucionales } from '../api/configuracionInstituciona
 import { EstablecimientosAdmin } from './EstablecimientosAdmin';
 import { ConfiguracionInstitucional, ConfiguracionUC } from './expedientes/ConfiguracionInstitucional';
 import { ProveedoresAdmin } from './proveedores/ProveedoresAdmin';
+import { UsuariosAdmin } from './UsuariosAdmin';
 
 const secciones = {
   parametros: ['Parámetros institucionales', 'Identidad, localidad y ejercicio vigente.'],
@@ -15,9 +16,10 @@ type Seccion = keyof typeof secciones;
 type Catalogo = 'establecimientos' | 'proveedores';
 type FondoInstitucional = { codigo: string; denominacion: string; operativo: boolean };
 
-export function Administracion({ visible, rol, parametros, alActualizar, actualizarCatalogo, alPendiente }: {
+export function Administracion({ visible, rol, usuarioId, parametros, alActualizar, actualizarCatalogo, alPendiente }: {
   visible: boolean;
   rol: string;
+  usuarioId: string;
   parametros: ParametrosInstitucionales | null;
   alActualizar: (parametros: ParametrosInstitucionales) => void;
   actualizarCatalogo: () => void;
@@ -137,6 +139,8 @@ export function Administracion({ visible, rol, parametros, alActualizar, actuali
           <p className="card" role="status">La configuración institucional requerida para consultar la UC no está disponible.</p>}
       </div>}
     </div>}
-    {seccion === 'usuarios' && <p className="card">La gestión de usuarios y plantillas aún no está disponible en Administración.</p>}
+    {visible && seccion === 'usuarios' && (administrador
+      ? <UsuariosAdmin usuarioActual={usuarioId} />
+      : <p className="card">La gestión de usuarios requiere el rol Administrador.</p>)}
   </div>;
 }

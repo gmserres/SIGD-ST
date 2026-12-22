@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## ADM-01-D1
+
+- Secretaría Técnica aprobó funcionalmente la gestión de usuarios tras ocho pruebas manuales. Se ajustó el espaciado de formularios y se diferenció el detalle expandido del historial.
+- ADM-01-D1 cerrada con conformidad visual definitiva del 22/12/2026. La recuperación excepcional del administrador sintético quedó auditada en la actuación 17 y preservó los usuarios y la auditoría previa.
+- La presentación de valores anteriores y posteriores queda como referencia para una mejora transversal de auditoría. Plantillas queda pendiente y la integración se reserva para ADM-01-E.
+
+## ADM-01-C3
+
+- Secretaría Técnica dio por satisfecha la validación integrada de Fondos y Unidad de Contratación con la evidencia acumulada de ADM-01-C1 y ADM-01-C2.
+
 ## ADM-01-C2
 
 - Secretaría Técnica aprobó DF-ADM-03 a DF-ADM-06 y la vista de consulta del catálogo institucional FC, CUFP, SAE y FP. Fondo Compensador conserva el único circuito disponible. OTRO permanece como clasificación interna.

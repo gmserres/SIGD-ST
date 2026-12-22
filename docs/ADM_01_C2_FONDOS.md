@@ -27,7 +27,7 @@ Antes de habilitar otro circuito, queda pendiente confirmar si SICOINCE utiliza 
 
 ### Continuidad del plan
 
-El plan original de ADM-01-A agrupaba Fondos y UC en ADM-01-C. La planificación posterior de ADM-01-C1 distinguió C1 para UC, C2 para Fondos y C3 para validación integrada. La evidencia disponible cubre el alcance de C3 como comprobación: navegación entre ambas pestañas, consulta autenticada, regresión de UC y auditoría, rechazo de circuitos pendientes y regresión de Fondo Compensador. Se propone dar por satisfecha esa instancia reutilizando la evidencia, sujeta a confirmación de Secretaría Técnica.
+El plan original de ADM-01-A agrupaba Fondos y UC en ADM-01-C. La planificación posterior distinguió C1 para UC, C2 para Fondos y C3 para validación integrada. **ADM-01-C3 cerrada por conformidad expresa de Secretaría Técnica.** Se aceptó la evidencia acumulada de navegación entre ambas pestañas, consulta autenticada, regresión de UC y auditoría, rechazo de circuitos pendientes y regresión de Fondo Compensador. El cierre reutilizó las verificaciones previas.
 
 ADM-01-D preveía exponer las operaciones de usuarios ya soportadas por la API y definir la consulta de plantillas, su visibilidad, metadatos y responsables. La edición de roles existentes, la administración de permisos y el reemplazo de plantillas requerían definición funcional propia. ADM-01-D queda pendiente de instrucción.
 

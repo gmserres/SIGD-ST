@@ -1,9 +1,11 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { apiRequest } from '../api/apiError';
 import {
   cerrarSesion,
   iniciarSesion,
   obtenerSesion,
   UsuarioSesion,
+  clearToken,
 } from '../api/auth';
 
 
@@ -14,6 +16,8 @@ export function AuthGate({ children }: { children: (usuario: UsuarioSesion, sali
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [nueva, setNueva] = useState('');
+  const [confirmacion, setConfirmacion] = useState('');
 
   useEffect(() => {
     obtenerSesion().then(setUsuario).finally(() => setCargando(false));
@@ -53,6 +57,36 @@ export function AuthGate({ children }: { children: (usuario: UsuarioSesion, sali
         </form>
       </main>
     );
+  }
+  if (usuario.cambio_clave_pendiente) {
+    return <main className="auth-screen">
+      <form className="auth-card" onSubmit={async (evento) => {
+        evento.preventDefault();
+        if (nueva !== confirmacion) { setError('Las contraseñas deben coincidir.'); return; }
+        setEnviando(true);
+        setError('');
+        try {
+          await apiRequest('/auth/cambiar-clave', { method: 'POST', body: JSON.stringify({ password: nueva }) });
+          clearToken();
+          setUsuario(null);
+          setNueva('');
+          setConfirmacion('');
+        } catch (causa) {
+          setError(causa instanceof Error ? causa.message : 'No se pudo cambiar la contraseña.');
+        } finally { setEnviando(false); }
+      }}>
+        <h1>Cambiar contraseña temporal</h1>
+        {error && <div className="notice error" role="alert">{error}</div>}
+        <label>Nueva contraseña<input type="password" autoComplete="new-password" required minLength={12} maxLength={1024}
+          value={nueva} onChange={(evento) => setNueva(evento.target.value)} /></label>
+        <label>Confirmar contraseña<input type="password" autoComplete="new-password" required minLength={12} maxLength={1024}
+          value={confirmacion} onChange={(evento) => setConfirmacion(evento.target.value)} /></label>
+        <button className="primary" disabled={enviando}>Cambiar contraseña</button>
+        <button type="button" className="secondary" disabled={enviando} onClick={() => void cerrarSesion().finally(() => {
+          clearToken(); setUsuario(null); setNueva(''); setConfirmacion('');
+        })}>Cerrar sesión</button>
+      </form>
+    </main>;
   }
   return children(usuario, async () => { await cerrarSesion(); setUsuario(null); });
 }
