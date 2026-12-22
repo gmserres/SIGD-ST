@@ -20,6 +20,7 @@ async function verificar() {
       let historial = [];
       let guardados = 0;
       let consultasUC = 0;
+      let consultasPlantillas = 0;
       let consultasEstablecimientos = 0;
       await pagina.route('**/src/api/config.ts', (ruta) => ruta.fulfill({
         contentType: 'text/javascript', body: 'export const API_URL = ""',
@@ -54,6 +55,14 @@ async function verificar() {
         if (recurso === '/catalogos/fondos-operativos') return ruta.fulfill({
           json: [{ codigo: 'FONDO_COMPENSADOR', denominacion: 'Fondo Compensador', operativo: true }],
         });
+        if (recurso === '/catalogos/plantillas-documentales') {
+          consultasPlantillas++;
+          return ruta.fulfill({ json: [{
+            denominacion: 'Disposición de Fondo Compensador', documento: 'Disposición', fondo: 'Fondo Compensador',
+            estado: 'Implementada', formato_salida: 'DOCX', responsable: 'Secretaría Técnica',
+            recursos: [{ identificador: 'disposicion_fc_presentacion.docx', funcion: 'Modelo Word', version: null }],
+          }] });
+        }
         if (recurso === '/catalogos/fondos-institucionales') return ruta.fulfill({ json: [
           { codigo: 'FC', denominacion: 'Fondo Compensador', operativo: true },
           { codigo: 'CUFP', denominacion: 'Cuenta Única de Fondos Presupuestarios', operativo: false },
@@ -164,10 +173,35 @@ async function verificar() {
       await boton('Volver a Administración').click();
       await boton(/^Usuarios y plantillas/).click();
       await verificarCabecera();
-      if (rol === 'ADMINISTRADOR') await boton('+ Nuevo usuario').waitFor();
-      else await pagina.getByText(/gestión de usuarios requiere el rol Administrador/).waitFor();
+      const plantillas = pagina.getByRole('region', { name: 'Plantillas documentales' });
+      if (rol === 'ADMINISTRADOR') {
+        await boton('+ Nuevo usuario').waitFor();
+        assert.equal(await boton('Usuarios').getAttribute('aria-pressed'), 'true');
+        assert.equal(await plantillas.count(), 0);
+        assert.equal(consultasPlantillas, 0);
+        await boton('Plantillas documentales').click();
+        assert.equal(await boton('+ Nuevo usuario').count(), 0);
+      } else {
+        assert.equal(await boton('Usuarios').count(), 0);
+        assert.equal(await boton('Plantillas documentales').count(), 0);
+      }
+      if (gestiona) {
+        await plantillas.getByText('Sin versión registrada', { exact: true }).waitFor();
+        assert.equal(await plantillas.getByRole('button').count(), 0);
+        assert.equal(await plantillas.getByRole('link').count(), 0);
+        assert.equal(consultasPlantillas, 1);
+      } else {
+        assert.equal(await plantillas.count(), 0);
+        assert.equal(consultasPlantillas, 0);
+      }
       assert.equal(await pagina.getByRole('heading', { name: 'Valor vigente de la UC' }).isVisible(), false);
       await capturar('06-usuarios-plantillas');
+      if (rol === 'ADMINISTRADOR') {
+        await boton('Usuarios').click();
+        await boton('+ Nuevo usuario').waitFor();
+        assert.equal(await plantillas.count(), 0);
+        await capturar('06-usuarios');
+      }
       await boton('Expedientes').click();
       await boton('Administración').click();
       await pagina.getByRole('heading', { name: 'Usuarios y plantillas' }).waitFor();

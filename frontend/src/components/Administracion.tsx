@@ -5,6 +5,7 @@ import { EstablecimientosAdmin } from './EstablecimientosAdmin';
 import { ConfiguracionInstitucional, ConfiguracionUC } from './expedientes/ConfiguracionInstitucional';
 import { ProveedoresAdmin } from './proveedores/ProveedoresAdmin';
 import { UsuariosAdmin } from './UsuariosAdmin';
+import { PlantillasDocumentales } from './PlantillasDocumentales';
 
 const secciones = {
   parametros: ['Parámetros institucionales', 'Identidad, localidad y ejercicio vigente.'],
@@ -34,6 +35,7 @@ export function Administracion({ visible, rol, usuarioId, parametros, alActualiz
   const [parametrosPendientes, setParametrosPendientes] = useState(false);
   const [ucPendiente, setUcPendiente] = useState(false);
   const [panelFondos, setPanelFondos] = useState<'fondos' | 'uc'>('fondos');
+  const [panelUsuarios, setPanelUsuarios] = useState<'usuarios' | 'plantillas'>('usuarios');
   const [ucVisitada, setUcVisitada] = useState(false);
   const [fondos, setFondos] = useState<FondoInstitucional[] | null>(null);
   const [errorFondos, setErrorFondos] = useState(false);
@@ -139,8 +141,19 @@ export function Administracion({ visible, rol, usuarioId, parametros, alActualiz
           <p className="card" role="status">La configuración institucional requerida para consultar la UC no está disponible.</p>}
       </div>}
     </div>}
-    {visible && seccion === 'usuarios' && (administrador
-      ? <UsuariosAdmin usuarioActual={usuarioId} />
-      : <p className="card">La gestión de usuarios requiere el rol Administrador.</p>)}
+    {visible && seccion === 'usuarios' && <>
+      {administrador && <>
+        <div className="proveedores-filtros" role="group" aria-label="Usuarios y plantillas">
+          <button type="button" aria-pressed={panelUsuarios === 'usuarios'} className={panelUsuarios === 'usuarios' ? 'active' : ''}
+            onClick={() => setPanelUsuarios('usuarios')}>Usuarios</button>
+          <button type="button" aria-pressed={panelUsuarios === 'plantillas'} className={panelUsuarios === 'plantillas' ? 'active' : ''}
+            onClick={() => setPanelUsuarios('plantillas')}>Plantillas documentales</button>
+        </div>
+        <div hidden={panelUsuarios !== 'usuarios'}><UsuariosAdmin usuarioActual={usuarioId} /></div>
+      </>}
+      {puedeGestionar && (!administrador || panelUsuarios === 'plantillas') && <PlantillasDocumentales />}
+      {!puedeGestionar && <p className="card">La gestión de usuarios requiere el rol Administrador.
+        La consulta de plantillas requiere el rol Administrador o Secretaría Técnica.</p>}
+    </>}
   </div>;
 }

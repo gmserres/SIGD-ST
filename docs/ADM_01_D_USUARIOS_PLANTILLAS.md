@@ -2,6 +2,8 @@
 
 ## Decisiones aprobadas
 
+ADM-01-D2 quedó cerrada el 22/12/2026 con conformidad funcional y visual a DF-ADM-13 a DF-ADM-17, V01 a V04 y OBS-01. Secretaría Técnica confirmó acceso para Administrador y Secretaría Técnica. La integración queda pendiente de ADM-01-E. [Cierre de Plantillas](ADM_01_D2_PLANTILLAS.md)
+
 | Decisión | Alcance | Etapa |
 | --- | --- | --- |
 | DF-ADM-07 | Alta y modificación de usuarios con identidad estable. | D1 |

@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## ADM-01-D2
+
+- Secretaría Técnica aprobó de forma definitiva el catálogo de solo consulta, sus metadatos, permisos e inmutabilidad documental el 22/12/2026. Fondo Compensador muestra un modelo textual versionado y un recurso Word sin versión propia registrada.
+- OBS-01 aprobada. Usuarios y Plantillas documentales se presentan por separado y la regresión de Usuarios en Chrome quedó completada. Alembic permanece en `20261217_0038`.
+
 ## ADM-01-D1
 
 - Secretaría Técnica aprobó funcionalmente la gestión de usuarios tras ocho pruebas manuales. Se ajustó el espaciado de formularios y se diferenció el detalle expandido del historial.

@@ -42,7 +42,8 @@ async function verificar() {
       const fila = pagina.getByRole('row', { name: new RegExp(email) });
       await fila.waitFor();
       await pagina.getByLabel('Buscar usuario').fill(email);
-      assert.equal(await pagina.getByRole('row').count(), 2);
+      const tablaUsuarios = pagina.getByRole('table').filter({ has: pagina.getByRole('columnheader', { name: 'Apellido y nombre' }) });
+      assert.equal(await tablaUsuarios.getByRole('row').count(), 2);
       await boton('Consultar historial de usuarios').click();
       await pagina.locator('.admin-historial summary').first().waitFor();
       await pagina.locator('.admin-usuarios-historial summary').first().click();
@@ -77,7 +78,7 @@ async function verificar() {
       await iniciar(sujeto, email, definitiva);
       await sujeto.getByRole('button', { name: 'Administración', exact: true }).click();
       await sujeto.getByRole('button', { name: /^Usuarios y plantillas/ }).click();
-      await sujeto.getByText(/requiere el rol Administrador/).waitFor();
+      await sujeto.getByText(/^La gestión de usuarios requiere el rol Administrador\./).waitFor();
       await sujeto.close();
       await fila.getByRole('button', { name: 'Deshabilitar', exact: true }).click();
       await pagina.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();

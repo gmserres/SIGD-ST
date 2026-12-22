@@ -1,7 +1,8 @@
 import csv
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from app.core.security import requerir_administrador
+from app.core.security import requerir_administrador, requerir_responsable_contractual
+from app.core.plantillas_documentales import catalogo_plantillas_documentales
 from app.schemas.establecimiento import EstablecimientoCreate, EstablecimientoRead, EstablecimientoUpdate, EstadoEstablecimiento
 from app.services.catalogos import LIMITE_CSV, CodigoEstablecimientoDuplicado, catalogo_service
 
@@ -105,3 +106,8 @@ def listar_catalogo_fondos():
 @router.get("/fondos-institucionales")
 def listar_fondos_institucionales():
     return FONDOS_INSTITUCIONALES
+
+
+@router.get("/plantillas-documentales", dependencies=[Depends(requerir_responsable_contractual)])
+def listar_plantillas_documentales():
+    return catalogo_plantillas_documentales()
